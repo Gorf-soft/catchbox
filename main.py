@@ -3009,7 +3009,9 @@ def start():
                 get_autostart_enabled=lambda: bool(
                     app_state.config.get("autostart_enabled", False)
                 ),
-                icon_path=BUNDLE_DIR / "assets" / "v2" / "system" / "tray.ico",
+                # Phase 6-U43 (2026-05-26): tray.ico 가 _존재하지 않는 파일_ 이었음 →
+                #   _generated fallback icon_ (파란 원 + C) 로 떨어짐. app.ico 로 통일.
+                icon_path=BUNDLE_DIR / "assets" / "v2" / "system" / "app.ico",
                 api_port=port,
             )
             _tray_manager.start()

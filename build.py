@@ -1,10 +1,15 @@
 """
 CatchBox v1.0 — PyInstaller 자동 빌드 스크립트
 사용법: python build.py
+
+Phase 6-U42 (2026-05-26): 빌드 크래시 진단 강화 — 모든 출력을 _build.log_ 에도
+  복제 저장. PyInstaller 가 segfault 등으로 cmd 닫혀도 build.log 로 _직전까지의
+  단계_ 확인 가능. + 사전 검증 (add-data 파일 존재 여부) 으로 잘못된 인자 _빌드 시작 전_ 차단.
 """
 
 import shutil
 import sys
+import traceback
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -21,6 +26,32 @@ ICON_PATH = ROOT_DIR / "assets" / "v2" / "system" / "app.ico"
 # PyInstaller 옵션
 # ---------------------------------------------------------------------------
 def build():
+    # Phase 6-U42 (2026-05-26): tee stdout/stderr 로 _build.log_ 동시 저장.
+    #   PyInstaller crash 시 cmd 창이 닫혀도 로그는 _남음_ → 사후 진단 가능.
+    log_path = ROOT_DIR / "build.log"
+    log_file = open(log_path, "w", encoding="utf-8")
+
+    class _Tee:
+        def __init__(self, *streams):
+            self.streams = streams
+        def write(self, s):
+            for st in self.streams:
+                try:
+                    st.write(s)
+                    st.flush()
+                except Exception:
+                    pass
+        def flush(self):
+            for st in self.streams:
+                try: st.flush()
+                except Exception: pass
+
+    _orig_stdout, _orig_stderr = sys.stdout, sys.stderr
+    sys.stdout = _Tee(_orig_stdout, log_file)
+    sys.stderr = _Tee(_orig_stderr, log_file)
+
+    print(f"📝 빌드 로그 저장 위치: {log_path}\n")
+
     try:
         import PyInstaller.__main__
     except ImportError:
@@ -32,6 +63,31 @@ def build():
     print("  CatchBox v1.0 — PyInstaller 빌드 시작")
     print("=" * 60)
 
+    # Phase 6-U42 (2026-05-26): add-data 파일 사전 검증 — 누락 시 빌드 시작 전 차단.
+    #   PyInstaller 는 add-data 파일 없을 때 _경고만_ 내고 진행하다가 _런타임_ 에 깨짐.
+    _add_data_files = [
+        ROOT_DIR / "frontend",
+        ROOT_DIR / "assets" / "v2" / "system" / "app.ico",
+        ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.png",
+        ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.svg",
+        ROOT_DIR / "assets" / "v2" / "logo" / "logo-primary-black.svg",
+        ROOT_DIR / "assets" / "alert.wav",
+        ICON_PATH,
+    ]
+    _missing = [p for p in _add_data_files if not p.exists()]
+    if _missing:
+        print("❌ 필수 자산 누락 — 빌드 중단:")
+        for p in _missing:
+            print(f"   - {p}")
+        sys.exit(1)
+    print(f"✅ 자산 검증 완료 ({len(_add_data_files)}개 파일/폴더)")
+
+    # Phase 6-U41 (2026-05-26): v1 가벼운 출시 빌드.
+    #   사용자 요청 3가지:
+    #     1. data/ 제외 — PyInstaller add-data 에 _애초에 없음_ 이라 자동 제외 ✓
+    #     2. 이미지 = 트레이 아이콘 + 게스트 공유 페이지 필수 4개만 (옛 assets 200+ 폐기)
+    #     3. ffmpeg/ 제외 — 영상 썸네일 안 만들음 (사용자 결정)
+    #   추가: v4 sub-router 모듈 hidden-import 제거 (U33 에서 폐기), tkinter 제외
     args = [
         str(ENTRY_POINT),
         "--noconfirm",
@@ -39,26 +95,34 @@ def build():
         "--windowed",
         "--name=CatchBox",
         f"--icon={ICON_PATH}",
-        # 2026-05-17: CWD 무관하게 항상 catchbox-mvp/ 안에 출력.
-        #   이전엔 PyInstaller 가 호출자 CWD 의 dist/ 로 떨어져서 후처리가 폴더를 못 찾고 실패.
         f"--distpath={ROOT_DIR / 'dist'}",
         f"--workpath={ROOT_DIR / 'build'}",
         f"--specpath={ROOT_DIR}",
-        # 2026-05-17: ROOT_DIR 를 PyInstaller 모듈 검색 경로에 추가.
-        #   api_v4*.py 5개 모듈이 backend/ 가 아닌 root 의 top-level 모듈이라 필요.
         f"--paths={ROOT_DIR}",
-        # 프론트엔드 + 에셋 번들링
+        # 프론트엔드 — 전체 번들 (HTML/JS/CSS 모두 필요)
         f"--add-data={ROOT_DIR / 'frontend'};frontend",
-        f"--add-data={ROOT_DIR / 'assets'};assets",
-        # hidden imports — 런타임에 동적으로 import되는 모듈
+        # 자산 — _진짜 사용되는 파일만_ 화이트리스트 (옛 assets 폐기)
+        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'system' / 'app.ico'};assets/v2/system",
+        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.png'};assets/v2/logo",
+        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.svg'};assets/v2/logo",
+        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
+        f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
+        # hidden imports — 런타임 동적 import
         "--hidden-import=pystray",
         "--hidden-import=pystray._win32",
         "--hidden-import=PIL",
         "--hidden-import=PIL.Image",
         "--hidden-import=PIL.ImageDraw",
+        "--hidden-import=PIL.ImageOps",
+        "--hidden-import=PIL.ImageFile",
+        "--hidden-import=PIL.WebPImagePlugin",
+        "--hidden-import=PIL.JpegImagePlugin",
+        "--hidden-import=PIL.PngImagePlugin",
+        "--hidden-import=PIL.GifImagePlugin",
+        "--hidden-import=PIL.BmpImagePlugin",
+        "--hidden-import=PIL.TiffImagePlugin",
+        "--hidden-import=PIL._webp",
         "--hidden-import=winotify",
-        # v4.11.8 — win11toast (on_click 콜백 토스트). native_notify.py 에서
-        #   try/except ImportError 로 로드하므로 PyInstaller 가 못 잡을 수 있음 → 명시.
         "--hidden-import=win11toast",
         "--hidden-import=webview",
         "--hidden-import=clr_loader",
@@ -75,36 +139,24 @@ def build():
         "--hidden-import=uvicorn.lifespan",
         "--hidden-import=uvicorn.lifespan.on",
         "--hidden-import=websockets",
-        "--hidden-import=mutagen",
         "--hidden-import=qrcode",
         "--hidden-import=psutil",
-        # 2026-05-13: feedparser 제거 — channel_monitor.py 가 RSS 폴링에 쓰던 유일한 의존성.
-        #   channel_monitor 폐기됐으므로 feedparser 도 번들에서 제외 → ~2MB 절감.
         "--hidden-import=requests",
-        "--hidden-import=tkinter",
-        # OG preview — curl_cffi (Cloudflare 우회) + metadata_parser (메인 파서)
+        # OG preview — curl_cffi (Cloudflare 우회) + metadata_parser
         "--hidden-import=_cffi_backend",
         "--collect-all=curl_cffi",
         "--hidden-import=metadata_parser",
-        # backend 패키지 — PyInstaller가 동적 import를 놓칠 수 있음
+        # backend 패키지
         "--hidden-import=backend",
         "--hidden-import=backend.api",
         "--hidden-import=backend.config",
-        # 2026-05-17: root 의 v4 sub-router 모듈들 — api_v4.py 의 _include_optional 이
-        #   __import__(name) 동적 호출이라 PyInstaller 가 정적 분석으로 못 잡음. 명시 필수.
-        #   누락 시 /api/v4/box/folders, /api/v4/phone/status 등이 404 → 폴더/QR/추가 모두 깨짐.
-        "--hidden-import=api_v4",
-        "--hidden-import=api_v4_phone",
-        "--hidden-import=api_v4_tube",
-        "--hidden-import=api_v4_box",
-        "--hidden-import=api_v4_tv",
         "--hidden-import=backend.tray",
         "--hidden-import=backend.notifier",
         "--hidden-import=backend.native_notify",
         "--hidden-import=backend.mobile_transfer",
         "--hidden-import=backend.utils",
         "--hidden-import=backend.updater",
-        # ── 불필요 모듈 제외 (설치 용량 ~50MB 절감) ──
+        # ── 불필요 모듈 제외 (설치 용량 절감) ──
         "--exclude-module=numpy",
         "--exclude-module=scipy",
         "--exclude-module=pandas",
@@ -137,13 +189,34 @@ def build():
         "--exclude-module=tzdata",
         # 구문 하이라이팅 — 수백 개 언어 파서 포함, 앱 미사용
         "--exclude-module=pygments",
+        # Phase 6-U41 (2026-05-26): tkinter 제외 — backend/tray.py 의 floating icon
+        #   fallback 에만 import (try/except 보호). 제거로 ~25MB + 인스톨러 시간 단축.
+        "--exclude-module=tkinter",
+        "--exclude-module=_tkinter",
+        "--exclude-module=Tkinter",
+        # 추가: mutagen (음악 메타데이터), feedparser (RSS) — MVP 정체성과 무관
+        "--exclude-module=mutagen",
+        "--exclude-module=feedparser",
     ]
 
     print("\n📦 PyInstaller 실행 중...\n")
-    PyInstaller.__main__.run(args)
+    try:
+        PyInstaller.__main__.run(args)
+    except SystemExit as e:
+        # PyInstaller 가 정상 종료 SystemExit(0) 또는 에러 시 SystemExit(N).
+        if e.code not in (None, 0):
+            print(f"\n❌ PyInstaller SystemExit code={e.code}")
+            print(f"   상세는 {log_path} 의 마지막 부분 + build/CatchBox/warn-CatchBox.txt 확인")
+            sys.exit(e.code)
+    except Exception as e:
+        print(f"\n❌ PyInstaller 예외 발생: {type(e).__name__}: {e}")
+        traceback.print_exc()
+        print(f"\n   상세 traceback 은 {log_path} 확인")
+        sys.exit(1)
 
     if not OUTPUT_DIR.exists():
         print("❌ 빌드 실패 — dist/CatchBox 폴더가 생성되지 않았습니다.")
+        print(f"   상세는 {log_path} + build/CatchBox/warn-CatchBox.txt 확인")
         sys.exit(1)
 
     print("\n✅ PyInstaller 빌드 완료")
@@ -186,24 +259,21 @@ def build():
             "numpy", "numpy.libs", "numpy._core", "numpy.core",
             "tornado", "watchfiles", "pygments",
             "setuptools", "wheel",
-            "tzdata",  # zoneinfo 모듈은 pydantic 필수이므로 유지
+            "tzdata",
             "test", "tests", "lib2to3", "idlelib", "turtledemo",
+            # Phase 6-U41 (2026-05-26): tkinter 완전 제거 — 인스톨러 시간 단축
+            "_tcl_data", "_tk_data", "tcl", "tk", "tcl8", "tcl8.6",
+            "Tkinter", "_tkinter",
+            "mutagen", "feedparser",
         ]
         for name in _folder_targets:
             for match in internal_dir.glob(name):
                 _rm(match)
 
-        # ── 1b. Tcl/Tk 데이터 — 루트 .tcl 파일은 유지, 대용량 하위 폴더만 삭제 ──
-        # _tcl_data/init.tcl 등은 tkinter 초기화(tk.Tk())에 필수
-        _tcl_data = internal_dir / "_tcl_data"
-        if _tcl_data.exists():
-            for sub in ["tzdata", "msgs", "encoding", "http1.0", "opt0.4"]:
-                _rm(_tcl_data / sub)
-        _tk_data = internal_dir / "_tk_data"
-        if _tk_data.exists():
-            for sub in ["msgs", "images"]:
-                _rm(_tk_data / sub)
-        _rm(internal_dir / "tcl8")
+        # Phase 6-U41: Tcl/Tk DLL 직접 제거 (tkinter 폐기로 불필요)
+        for pat in ["tcl86t.dll", "tk86t.dll", "_tkinter.pyd", "tcl*.dll", "tk*.dll"]:
+            for match in internal_dir.glob(pat):
+                _rm(match)
 
         # ── 2. .dist-info 메타데이터 폴더 (런타임 불필요) ──
         # curl_cffi는 dist-info 내 METADATA를 런타임에 참조할 수 있으므로 보존
@@ -221,7 +291,9 @@ def build():
         _rm(internal_dir / "clr_loader" / "ffi" / "dlls" / "x86")
 
         # ── 4. PIL 불필요 플러그인 ──
-        for name in ["_imagingtk", "_imagingcms", "_imagingmath", "_avif", "_webp"]:
+        # ⚠ _webp 절대 삭제 금지: 썸네일 _generate_image_thumb 가 WebP 로 저장 (Phase 5.5b).
+        # _avif 도 사용자 사진이 .avif 면 디코딩 필요 — 보수적으로 유지.
+        for name in ["_imagingtk", "_imagingcms", "_imagingmath"]:
             for f in internal_dir.glob(f"PIL/{name}*"):
                 _rm(f)
 
@@ -243,29 +315,9 @@ def build():
 
     print(f"\n   ✅ 정리 완료: {cleaned_files}개 파일 삭제, {cleaned_mb:.1f} MB 절감")
 
-    # ------------------------------------------------------------------
-    # 빌드 후처리: 외부 파일 복사
-    # ------------------------------------------------------------------
-    print("\n📂 빌드 후처리 — 외부 파일 복사")
-
-    # 2026-05-14 (FAST-SEEK v1.0): ffmpeg.exe 단일 바이너리 번들링 복원.
-    #   영상 썸네일을 fast-seek (-ss 00:00:01 -i ... -vframes 1) 으로 ~50ms 안에 생성.
-    #   ffprobe / ffplay 는 미사용 → 번들 제외 (~200MB 절감).
-    #   결과 ffmpeg/bin/ffmpeg.exe ≈ 97MB.
-    ffmpeg_src = ROOT_DIR / "ffmpeg"
-    if ffmpeg_src.exists() and ffmpeg_src.is_dir():
-        ffmpeg_dst = OUTPUT_DIR / "ffmpeg"
-        if ffmpeg_dst.exists():
-            shutil.rmtree(ffmpeg_dst)
-        shutil.copytree(ffmpeg_src, ffmpeg_dst)
-        print(f"   ✅ ffmpeg 폴더 복사 완료")
-    else:
-        print(f"   ⚠️  경고: ffmpeg 폴더가 루트에 없습니다. ffmpeg/bin/ffmpeg.exe 를 수동 배치하세요.")
-
-    # 2026-05-17: Cloudflare 자격 자동 주입 블록 제거.
-    #   Proxy Worker 모델 (catchbox-router /api/register) 으로 전환되어
-    #   PC 클라이언트가 더 이상 Cloudflare API token 필요 없음.
-    #   빌드된 앱이 _아무 자격 없이도_ Worker 통해 KV 등록 가능.
+    # Phase 6-U41 (2026-05-26): ffmpeg 번들링 폐기 — 사용자 결정 "영상 썸네일 안 만듦".
+    #   ~97MB 절감. catchbox.py 의 _find_bundled_binary 가 PATH 도 검색하지만,
+    #   사용자가 시스템 ffmpeg 안 깔면 _영상 썸네일만_ 안 됨 (다른 기능 무관).
 
     # ------------------------------------------------------------------
     # 완료
@@ -277,4 +329,19 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    # Phase 6-U42 (2026-05-26): top-level try/except — _크래시도 build.log 에 남김_.
+    try:
+        build()
+    except SystemExit:
+        raise
+    except BaseException as _e:
+        try:
+            log = ROOT_DIR / "build.log"
+            with open(log, "a", encoding="utf-8") as _lf:
+                _lf.write(f"\n\n❌ TOP-LEVEL CRASH: {type(_e).__name__}: {_e}\n")
+                traceback.print_exc(file=_lf)
+            print(f"\n❌ 빌드 크래시 — {type(_e).__name__}: {_e}")
+            print(f"   상세는 {log} 확인")
+        except Exception:
+            pass
+        sys.exit(1)
