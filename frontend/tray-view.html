@@ -1,0 +1,4384 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>캐치박스</title>
+
+<!-- Phase 6-D9 (2026-05-24): 다크/라이트 즉시 적용 — body 렌더 _전_ 에 data-theme 설정.
+     FOUC (Flash Of Unstyled Content) 방지: <head> 안에서 localStorage 읽고
+     <html> 에 data-theme 적용. body 토큰이 그 즉시 다크 또는 라이트로 결정됨. -->
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem("cb-theme");
+      if (t !== "dark" && t !== "light") t = "dark";  // 기본 = 다크
+      document.documentElement.setAttribute("data-theme", t);
+    } catch (_) {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  })();
+</script>
+
+<!-- 2026-05-24: favicon 404 방지 — pywebview 트레이뷰는 OS title bar 없으므로
+     실제 아이콘 불필요. inline data URI 로 빈 응답 → 브라우저 GET /favicon.ico 안 함. -->
+<link rel="icon" href="data:," />
+
+<!-- 채팅 모듈 의존 CSS — _먼저_ 로드해서 아래 인라인 <style> 이 우선 적용되게 -->
+<link rel="stylesheet" href="/static/app.css" />
+
+<style>
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-D9 (2026-05-24): v2.1 디자인 시스템 적용.
+     - 기본 = 다크 (캐치박스 v2.1 정체성).
+     - body[data-theme="light"] 로 라이트 모드 swap.
+     - 기존 --bg/--surface/--ink/--accent/--amber-* 토큰은 _alias_ 로 보존
+       → tray-view 내부 기존 CSS 코드 변경 0 (자동 swap).
+     참조: DESIGN_SYSTEM.md §2 (컬러 토큰), §4 (컴포넌트 패턴)
+     ──────────────────────────────────────────────────────────── */
+  :root, :root[data-theme="dark"], body[data-theme="dark"] {
+    /* 표면 (Surface) */
+    --cb-canvas:        #070B14;
+    --cb-surface:       #0F172A;
+    --cb-surface-soft:  #111827;
+    --cb-surface-deep:  #0B1322;
+    --cb-navy:          #1E293B;
+    --cb-navy-soft:     #273449;
+    /* 텍스트 (Ink) */
+    --cb-ink:           #F8FAFC;
+    --cb-ink-strong:    #F1F5F9;
+    --cb-muted-ink:     #CBD5E1;
+    --cb-sub:           #94A3B8;
+    --cb-muted:         #64748B;
+    /* 보더 */
+    --cb-line:          rgba(148, 163, 184, 0.22);
+    --cb-line-soft:     rgba(148, 163, 184, 0.14);
+    --cb-line-strong:   rgba(148, 163, 184, 0.35);
+    /* 액센트 (Cyan) */
+    --cb-accent:        #38BDF8;
+    --cb-accent-deep:   #22D3EE;
+    --cb-accent-ink:    #67E8F9;
+    --cb-accent-soft:   rgba(56, 189, 248, 0.18);
+    --cb-accent-wash:   rgba(56, 189, 248, 0.08);
+    /* 상태 */
+    --cb-success:       #22C55E;
+    --cb-success-deep:  #16A34A;
+    --cb-warn:          #F59E0B;
+    --cb-danger:        #EF4444;
+    --cb-danger-ink:    #FCA5A5;
+    --cb-danger-soft:   rgba(239, 68, 68, 0.08);
+    --cb-danger-line:   rgba(248, 113, 113, 0.38);
+    /* 그림자 / Glow */
+    --cb-shadow-sm:     0 1px 2px rgba(0,0,0,.32), 0 1px 1px rgba(0,0,0,.22);
+    --cb-shadow-md:     0 8px 24px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.32);
+    --cb-shadow-lg:     0 16px 44px rgba(0,0,0,.55), 0 4px 12px rgba(0,0,0,.35);
+    --cb-shadow-modal:  0 20px 60px rgba(0,0,0,0.55);
+    --cb-glow-accent:   0 0 0 1px rgba(56,189,248,.35), 0 10px 28px rgba(34,211,238,.24);
+    --cb-glow-success:  0 0 6px rgba(34, 197, 94, 0.35);
+  }
+
+  :root[data-theme="light"], body[data-theme="light"] {
+    --cb-canvas:        #F5F7FA;
+    --cb-surface:       #FFFFFF;
+    --cb-surface-soft:  #F8FAFC;
+    --cb-surface-deep:  #F1F5F9;
+    --cb-navy:          #E2E8F0;
+    --cb-navy-soft:     #CBD5E1;
+    --cb-ink:           #111827;
+    --cb-ink-strong:    #0F172A;
+    --cb-muted-ink:     #475569;
+    --cb-sub:           #6B7280;
+    --cb-muted:         #94A3B8;
+    --cb-line:          #DDE3EA;
+    --cb-line-soft:     #E5E7EB;
+    --cb-line-strong:   #C5CDD9;
+    --cb-accent:        #2563EB;
+    --cb-accent-deep:   #1E40AF;
+    --cb-accent-ink:    #1D4ED8;
+    --cb-accent-soft:   #DBEAFE;
+    --cb-accent-wash:   #EFF6FF;
+    --cb-success:       #16A34A;
+    --cb-success-deep:  #15803D;
+    --cb-warn:          #D97706;
+    --cb-danger:        #DC2626;
+    --cb-danger-ink:    #B91C1C;
+    --cb-danger-soft:   #FEE2E2;
+    --cb-danger-line:   #FECACA;
+    --cb-shadow-sm:     0 1px 2px rgba(0,0,0,.06);
+    --cb-shadow-md:     0 8px 24px rgba(0,0,0,.10), 0 2px 6px rgba(0,0,0,.06);
+    --cb-shadow-lg:     0 16px 44px rgba(0,0,0,.14), 0 4px 12px rgba(0,0,0,.08);
+    --cb-shadow-modal:  0 20px 60px rgba(15, 23, 42, 0.18);
+    --cb-glow-accent:   0 0 0 1px rgba(37, 99, 235, .25), 0 10px 28px rgba(37, 99, 235, .16);
+    --cb-glow-success:  0 0 6px rgba(22, 163, 74, 0.25);
+  }
+
+  /* 시그니처 그라데이션 — 모드 무관 고정 (캐치박스 정체성) */
+  :root {
+    --cb-gradient-signature: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+    --cb-gradient-progress:  linear-gradient(90deg, #38BDF8, #22D3EE, #22C55E);
+    --cb-gradient-done:      linear-gradient(90deg, #22C55E, #16A34A);
+    --cb-gradient-hero-card: radial-gradient(ellipse at 30% 0%, rgba(56,189,248,0.22) 0%, transparent 60%),
+                             linear-gradient(180deg, #0F172A 0%, #0B1322 100%);
+  }
+
+  :root, body[data-theme="dark"], body[data-theme="light"] {
+    /* 기존 트레이뷰 토큰 → v2.1 alias (코드 변경 0 으로 자동 swap) */
+    --bg:           var(--cb-canvas);
+    --surface:      var(--cb-surface);
+    --ink:          var(--cb-ink);
+    --sub:          var(--cb-sub);
+    --line:         var(--cb-line);
+    --accent:       var(--cb-accent);
+    --accent-hover: var(--cb-accent-deep);
+    --accent-wash:  var(--cb-accent-soft);
+    --success:      var(--cb-success);
+    --warn:         var(--cb-warn);
+    --danger:       var(--cb-danger);
+    --ease:         cubic-bezier(0.22, 0.61, 0.36, 1);
+    --side-w:       60px;
+    /* app.css 의 amber 잔재 — System Blue 액센트로 매핑 */
+    --amber:        var(--cb-accent);
+    --amber-soft:   var(--cb-accent-deep);
+    --amber-deep:   var(--cb-accent);
+    --amber-tint:   var(--cb-accent-soft);
+    --amber-wash:   var(--cb-accent-wash);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    font-family: "Pretendard", -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    overflow: hidden;
+    height: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ───── Header (PC Manager 패턴: 헤더 전체 흰색, 콘텐츠만 그레이) ─────
+     Phase 5-R21d (2026-05-23): frameless=True 복귀 — 헤더 자체가 _창 이동_ 영역.
+     우측 — / ✕ 버튼은 _no-drag_ (클릭 가능). */
+  header {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 0 0;
+    background: var(--surface);
+    /* border-bottom 없음 — 콘텐츠 그레이 색 차이로 자연 분리 */
+    -webkit-app-region: drag;
+  }
+  .header-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    -webkit-app-region: no-drag;
+  }
+  .header-right .conn-chip {
+    margin-right: 6px;
+  }
+  /* 커스텀 윈도우 컨트롤 — PC Manager 스타일 (높이=헤더 전체, 호버 시 배경) */
+  .win-ctrl {
+    height: 56px;
+    width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    color: var(--sub);
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.12s, color 0.12s;
+    -webkit-app-region: no-drag;
+  }
+  .win-ctrl:hover {
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .win-close:hover {
+    background: #DC2626;
+    color: #fff;
+  }
+  .win-ctrl:active {
+    background: #E2E8F0;
+  }
+  .win-close:active {
+    background: #B91C1C;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: 10px;
+    color: var(--accent);  /* 로고 SVG (currentColor) + 텍스트 동시 적용 */
+  }
+  .brand .logo {
+    width: 40px;
+    height: 40px;
+    display: block;
+  }
+  .brand .text {
+    font-size: 16px;        /* 13 → 16 (≈ +23%) */
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+  .conn-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sub);
+    -webkit-app-region: no-drag;
+  }
+  .conn-chip .dot {
+    width: 6px; height: 6px;
+    border-radius: 999px;
+    background: var(--sub);
+    transition: background 160ms var(--ease);
+  }
+  .conn-chip[data-state="online"]  .dot { background: var(--success); box-shadow: 0 0 0 3px rgba(34,197,94,.14); }
+  .conn-chip[data-state="online"]  .label { color: var(--ink); }
+  .conn-chip[data-state="busy"]    .dot { background: var(--accent); }
+  .conn-chip[data-state="offline"] .dot { background: var(--sub); }
+
+  /* ───── Body Layout ───── */
+  .body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: var(--side-w) 1fr;
+    min-height: 0;
+  }
+
+  /* ───── Sidebar ───── */
+  nav.side {
+    background: var(--surface);
+    /* border-right 제거 — box-shadow 로 자연 분리 (우측 콘텐츠 그레이와 음영 경계) */
+    box-shadow: 2px 0 6px rgba(15, 23, 42, 0.04);
+    z-index: 1;  /* shadow 가 우측 main 위로 보이게 */
+    display: flex;
+    flex-direction: column;
+    padding: 8px 4px;
+    gap: 2px;
+    -webkit-app-region: no-drag;
+  }
+  .nav-item {
+    height: 48px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--sub);
+    cursor: pointer;
+    font-size: 10px;
+    font-weight: 600;
+    user-select: none;
+    transition: background 120ms var(--ease), color 120ms var(--ease);
+  }
+  .nav-item:hover { background: #eef4ff; color: var(--ink); }
+  .nav-item svg { width: 18px; height: 18px; stroke: currentColor; }
+  .nav-item.active {
+    background: var(--accent-wash);
+    color: var(--accent);
+  }
+  .nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: 3px;
+    height: 28px;
+    background: var(--accent);
+    border-radius: 0 2px 2px 0;
+  }
+  .nav-item { position: relative; }
+
+  /* ───── Main Pane ───── */
+  main {
+    overflow: hidden;          /* main 자체 스크롤 X — 각 pane 이 자체 스크롤 */
+    display: flex;
+    flex-direction: column;
+    /* D9-ah (2026-05-25): 가로 padding 18px → 22px. 박스 폭 ↓ + 스크롤바 자리 확보. */
+    padding: 16px 22px;
+    -webkit-app-region: no-drag;
+    min-height: 0;
+  }
+  .pane { display: none; flex-direction: column; gap: 14px; }
+  .pane.active {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;          /* 일반 pane (연결/공유/설정) = 내부 스크롤 */
+    /* D9-ai (2026-05-25): 채팅 페인 패턴 답습 — 좌우 음수 margin 으로 main 가장자리까지 확장,
+       padding 으로 콘텐츠는 안쪽 위치 유지. 결과: 스크롤바 = 창 가장자리, 카드 = padding 안.
+       박스와 스크롤바 겹침 _완전_ 해결. */
+    margin: 0 -22px;
+    padding: 0 22px;
+  }
+
+  /* ─── 공유 QR 모달 (V4.Share 가 토큰별 QR 띄움)
+       옛 ui 는 app.html 의 인라인 <style> 에 정의돼있어 app.css 에 없음 →
+       tray-view 에 직접 정의. 기본 hidden, .show 클래스로 토글. */
+  .share-qr-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    -webkit-app-region: no-drag;
+  }
+  .share-qr-backdrop.show { display: flex; }
+  .share-qr-popup {
+    background: var(--bg);
+    border-radius: 14px;
+    box-shadow: 0 20px 60px rgba(15,23,42,0.35);
+    padding: 22px 22px 18px;
+    width: 300px;
+    max-width: 92%;
+    position: relative;
+    text-align: center;
+  }
+  .share-qr-close {
+    position: absolute; top: 8px; right: 8px;
+    width: 32px; height: 32px; border-radius: 999px;
+    background: transparent; border: 0; cursor: pointer;
+    font-size: 20px; color: var(--sub);
+  }
+  .share-qr-close:hover { background: rgba(15,23,42,0.06); color: var(--ink); }
+  .share-qr-title {
+    font-size: 15px; font-weight: 700; color: var(--ink);
+    margin-bottom: 12px;
+  }
+  .share-qr-canvas-wrap {
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 12px;
+  }
+  .share-qr-canvas-wrap canvas { border-radius: 8px; }
+  .share-qr-url {
+    font-size: 11px; color: var(--sub);
+    word-break: break-all;
+    padding: 6px 10px;
+    background: rgba(15,23,42,0.04);
+    border-radius: 6px;
+    margin-bottom: 8px;
+  }
+  .share-qr-hint {
+    font-size: 11px; color: var(--sub);
+  }
+
+  /* ─── Pane: 연결 ─── */
+  .pane-title {
+    font-size: 22px;            /* PC Manager 본문 헤드 위계 — 로고(16) > 사이드바(10) 보다 큼 */
+    font-weight: 800;
+    color: var(--ink);          /* sub gray → ink (강조) */
+    letter-spacing: -0.4px;
+    text-transform: none;       /* 한글이라 uppercase 의미 없음 */
+  }
+  .qr-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .qr-card img {
+    width: 160px;
+    height: 160px;
+    display: block;
+    border-radius: 6px;
+    /* Phase 6-D9-w (2026-05-25): 흰 배경 제거 — backend QR 이 투명 PNG 라
+       qr-card 의 다크 surface 가 비쳐 텔레그램 패턴 (밝은 도트 on 다크) 완성. */
+    background: transparent;
+  }
+  /* Phase 6-D9-v (2026-05-25): 옛 중앙 로고 overlay 폐기.
+     사용자 피드백: "로고가 작게 보이고 박스만 커서 눈에도 안 띄고 정확도 갉아먹음".
+     시그니처 표현은 backend QR 자체의 _큐브 마커 3개 + cyan→green 그라데이션_ 으로 흡수.
+     #qr-slot 의 position:relative 는 보존 (다른 overlay 가 필요할 때 대비). */
+  #qr-slot { position: relative; display: block; }
+  .qr-card .qr-skel {
+    width: 160px; height: 160px;
+    background: linear-gradient(135deg, #eef2f7 25%, #e2e8f0 50%, #eef2f7 75%);
+    background-size: 200% 100%;
+    animation: skel 1.2s linear infinite;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--sub);
+    font-size: 10px;
+    font-family: "Cascadia Code", monospace;
+  }
+  @keyframes skel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  .qr-hint {
+    font-size: 12px;
+    color: var(--sub);
+    text-align: center;
+    line-height: 1.5;
+  }
+  .qr-hint b { color: var(--ink); font-weight: 700; }
+  .qr-addr {
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 11px;
+    color: var(--ink);
+    background: var(--bg);
+    padding: 4px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+  }
+
+  /* Phase 6-D9-w (2026-05-25): URL 박스를 대체하는 주소 복사 + 새로고침 두 버튼. */
+  .qr-actions {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    margin-top: 2px;
+  }
+  .qr-action-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--cb-line);
+    background: var(--cb-surface);
+    color: var(--cb-ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, transform 0.08s;
+  }
+  .qr-action-btn:hover {
+    border-color: var(--cb-accent);
+    background: rgba(56, 189, 248, 0.10);
+    color: var(--cb-accent);
+  }
+  .qr-action-btn:active { transform: scale(0.97); }
+  .qr-action-btn.copied {
+    border-color: var(--cb-accent);
+    background: var(--cb-accent);
+    color: #0F172A;
+  }
+  .qr-action-ic { font-size: 13px; line-height: 1; }
+
+  .info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .info-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 12px;
+    /* <button> 으로 사용될 때 reset */
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    text-align: left;
+    transition: border-color 120ms var(--ease), background 120ms var(--ease);
+  }
+  button.info-card { cursor: pointer; }
+  button.info-card:hover { border-color: var(--accent); background: var(--accent-wash); }
+
+  /* ─── 채팅 모듈 (app.css 의 hardcoded 컬러) System Blue override ─── */
+  .send-workbench {
+    background: var(--surface) !important;
+    border-bottom: 1px solid var(--line) !important;
+  }
+  .send-workbench-actions button {
+    border-color: var(--line) !important;
+    background: var(--surface) !important;
+    color: var(--accent) !important;
+  }
+  .send-workbench-actions button:first-child {
+    background: var(--accent) !important;
+    color: #fff !important;
+    border-color: transparent !important;
+  }
+  .ci-send {
+    background: var(--accent) !important;
+  }
+  .ci-send:hover {
+    background: var(--accent-hover) !important;
+  }
+  .ci-input:focus {
+    border-color: var(--accent) !important;
+  }
+
+  /* ─── 채팅 pane 만 — flex 1 height 채우기 + 입력창 하단 고정 ─── */
+  .pane[data-pane="chat"].active {
+    flex: 1;
+    min-height: 0;
+    gap: 0;
+    padding: 0;
+    margin: -16px -22px;  /* main 의 padding 무효화 — 채팅창 가장자리까지 (D9-ah: 22px) */
+    overflow: hidden;     /* main.pane.active 의 overflow-y: auto override — chat-body 만 스크롤 */
+  }
+  /* Phase 6-D9-s (2026-05-25): 사용자 요청 — "채팅" 타이틀 텍스트 제거 (공간 차지).
+     module-title 자체를 숨김 — 좌측 nav 의 [채팅] 칩으로 컨텍스트 충분. */
+  .pane[data-pane="chat"] .module-title { display: none !important; }
+  .pane[data-pane="chat"] #view-catchtube {
+    flex: 1;
+    display: flex !important;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pane[data-pane="chat"] .chat-layout,
+  .pane[data-pane="chat"] .chat-main {
+    flex: 1;
+    display: flex !important;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* Phase 6-D9-s (2026-05-25): .chat-main 의 _프레임 노이즈_ 제거.
+     app.css 의 `border:1px solid var(--border); border-radius:18px; box-shadow`
+     가 트레이 480px 폭 안에서 _또 다른 사각형 프레임_ 을 만들어 흰색 노이즈 선 + fit 손상.
+     트레이뷰에선 pane 자체가 프레임 역할 → chat-main 은 _순수 컨테이너_ 로. */
+  .pane[data-pane="chat"] .chat-main {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  .pane[data-pane="chat"] .chat-body {
+    flex: 1 !important;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .pane[data-pane="chat"] .chat-input {
+    flex-shrink: 0;
+  }
+
+  /* Phase 6-D9-t (2026-05-25): + 버튼을 input 라운드 테두리 안에 묶기.
+     ci-input-wrap = ci-clip + textarea 를 감싸는 단일 pill. */
+  .pane[data-pane="chat"] .ci-input-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 40px;
+    padding: 0 4px 0 4px;
+    background: var(--cb-surface-soft);
+    border: 1.5px solid var(--cb-line);
+    border-radius: 22px;
+    transition: border-color 120ms var(--ease);
+  }
+  .pane[data-pane="chat"] .ci-input-wrap:focus-within {
+    border-color: var(--cb-accent);
+  }
+  /* wrap 안의 ci-input 은 자체 border 제거 — wrap 이 통합 테두리 */
+  .pane[data-pane="chat"] .ci-input-wrap .ci-input {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    flex: 1;
+    min-width: 0;
+    padding: 8px 8px !important;
+  }
+  .pane[data-pane="chat"] .ci-input-wrap .ci-input:focus {
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  /* ci-clip — wrap 안에 들어가니 크기 축소 + hover 배경 부드럽게 */
+  .pane[data-pane="chat"] .ci-input-wrap .ci-clip {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    color: var(--cb-sub);
+  }
+  .pane[data-pane="chat"] .ci-input-wrap .ci-clip:hover {
+    background: rgba(56, 189, 248, 0.10);
+    color: var(--cb-accent);
+  }
+
+  /* Phase 6-D9-u (2026-05-25): 드래그 hint pill 박스 완전 제거.
+     사용자 요청: "테두리에 점선만 있어도 되겠어".
+     바깥 .tdrop-hint 의 3px dashed accent border + tinted background 만 유지. */
+  .tdrop-hint-inner { display: none !important; }
+
+  /* Phase 6-D9-t (2026-05-25): 비밀번호 input 을 토글 옆에 인라인 배치.
+     actsheet-opt-row 의 gap:10px 가 자동 spacing 처리 → margin 불필요. */
+  .pane[data-pane="chat"] .actsheet-pw-inline {
+    width: 100px;
+    text-align: center;
+    font-size: 13px;
+    padding: 6px 10px;
+    flex-shrink: 0;
+  }
+
+  /* Phase 6-D9-t (2026-05-25): 채팅 사진 hover 시 돋보기 커서 제거 — 기본 커서. */
+  .pane[data-pane="chat"] .tl-thumb-cell,
+  .pane[data-pane="chat"] .tl-thumb-cell img,
+  .pane[data-pane="chat"] .tl-bubble img,
+  .pane[data-pane="chat"] .tl-thumb-grid .tl-thumb-cell {
+    cursor: default !important;
+  }
+
+  /* ─── 트레이 미니 뷰 폭에 맞춘 이미지 축소 ─── */
+  /* 채팅 썸네일 grid 50% 축소 (기본 320 → 160, 단일 460 → 230) */
+  .tl-thumb-grid { max-width: 160px; }
+  .tl-thumb-grid.single,
+  .tl-thumb-grid.bundle { max-width: 230px; }
+  /* OG 카드 (링크 프리뷰) 이미지 20% 축소 (180 → 144) */
+  .link-preview .vc-thumb.big { height: 144px; }
+  /* 단일 미디어 카드 폭도 썸네일에 맞춤 (484 → 260, 썸네일 single 230 + padding).
+     2026-05-21: single 은 세로 사진 적응 위해 max-width 로. bundle 은 16/9 고정 유지. */
+  .tl-bubble:has(.tl-thumb-grid.single) { max-width: 260px; width: auto; }
+  .tl-bubble:has(.tl-thumb-grid.bundle) { width: 260px; }
+  /* 트레이 좁은 폭 — 세로 사진 max-height 도 화면에 맞게 살짝 줄임 */
+  .tl-thumb-grid.single .tl-thumb-cell img { max-height: 50vh; }
+  /* 발신 카드 배경 — 라이트웜톤(#fff7e0) → System Blue wash */
+  .chat-bubble.tl-bubble {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+  }
+  /* 도착 카드 안쪽 phone origin 뱃지만 제거 — 시간 옆 💻/📱 아이콘은 유지 (PC/모바일 발신 구분 신호) */
+  .tl-origin-chip { display: none !important; }
+  /* 이미지 카드 — 썸네일을 카드 중앙 정렬 (모바일 채팅 UI 패턴) + 패딩 축소 */
+  .tl-bubble:has(.tl-thumb-grid.single),
+  .tl-bubble:has(.tl-thumb-grid.bundle) { padding: 6px; }
+  .tl-thumb-grid { margin: 0 auto; }
+  /* 이미지 카드 안 텍스트 (제목·용량·메타·X장 카운트) 숨김 — 이미지만 표시 */
+  .tl-bubble:has(.tl-thumb-grid.single) .tl-single-title,
+  .tl-bubble:has(.tl-thumb-grid.single) .tl-meta,
+  .tl-bubble:has(.tl-thumb-grid.bundle) .tl-single-title,
+  .tl-bubble:has(.tl-thumb-grid.bundle) .tl-meta,
+  .tl-bubble:has(.tl-thumb-grid) .tl-file-meta { display: none; }
+
+  /* 영상 썸네일 자동 디코딩 폐지 — 아이콘 + 파일명 카드 */
+  .tl-video-card {
+    width: 100%;
+    height: 100%;
+    background: #1f2937;
+    color: #e5e7eb;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  .tl-video-icon { opacity: 0.85; flex-shrink: 0; }
+  .tl-video-name {
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    word-break: break-all;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: 100%;
+  }
+  .info-card .lbl {
+    font-size: 10px;
+    color: var(--sub);
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  .info-card .val {
+    font-size: 14px;
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .state-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .state-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .state-row .pip {
+    width: 6px; height: 6px;
+    border-radius: 999px;
+  }
+  .state-row.ok   .pip { background: var(--success); }
+  .state-row.warn .pip { background: var(--warn); }
+
+  .btn-row { display: flex; gap: 8px; margin-top: 4px; }
+  .btn {
+    flex: 1;
+    padding: 9px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    transition: background 120ms var(--ease);
+  }
+  .btn:hover { background: var(--bg); }
+  .btn.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  /* ─── Placeholder ─── */
+  .placeholder {
+    background: var(--surface);
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    padding: 40px 18px;
+    text-align: center;
+    color: var(--sub);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .placeholder .ico { display: block; margin: 0 auto 8px; opacity: 0.6; }
+  .placeholder b { color: var(--ink); font-size: 13px; }
+
+  /* ─────────────────────────────────────────────────────────────
+     Phase 5-R9 (2026-05-23): 통합 액션 시트 카드 — 단순화.
+       발급 후 결과 화면 (URL/QR) 폐기 — 채팅 메시지로 결과 흐름 흡수.
+       옵션 폼은 _발급 전_ 접힘으로 이동 + localStorage 에 default 저장.
+
+     drop hint overlay (시각 피드백) — full-screen subtle 표시. 분할 X.
+     색상 변수는 _tray-view 의 :root_ 토큰만 사용 (System Blue).
+     ──────────────────────────────────────────────────────────── */
+  .tdrop-hint {
+    position: fixed; inset: 0;
+    z-index: 99998;
+    display: none;
+    align-items: center; justify-content: center;
+    background: rgba(37, 99, 235, 0.12);
+    border: 3px dashed rgba(37, 99, 235, 0.55);
+    box-sizing: border-box;
+    pointer-events: none;
+    color: var(--accent);
+    font-size: 18px; font-weight: 700;
+    letter-spacing: -0.3px;
+    -webkit-app-region: no-drag;
+  }
+  .tdrop-hint.active { display: flex; }
+  .tdrop-hint-inner {
+    background: var(--surface);
+    padding: 18px 24px;
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .tdrop-hint-icon { font-size: 26px; }
+
+  /* 액션 시트 카드 — 채팅 입력란 _위_ 에 sticky.
+     위치: 채팅 pane 활성 시 chat-input 위에. (chat pane 외부에선 표시 X) */
+  .actsheet {
+    display: none;
+    position: absolute;
+    left: 14px; right: 14px;
+    bottom: 64px;            /* chat-input 위 (대략 입력란 높이 + 여백) */
+    z-index: 200;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.20);
+    padding: 12px 14px 14px;
+    animation: actsheet-in 0.18s ease-out;
+  }
+  .actsheet.show { display: block; }
+  @keyframes actsheet-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .actsheet-head {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 10px;
+  }
+  .actsheet-title {
+    flex: 1; min-width: 0;
+    font-size: 13px; font-weight: 700; color: var(--ink);
+    letter-spacing: -0.2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .actsheet-close {
+    flex-shrink: 0;
+    width: 26px; height: 26px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--sub);
+    font: inherit; font-size: 13px;
+    cursor: pointer;
+  }
+  .actsheet-close:hover { background: var(--bg); color: var(--ink); }
+
+  /* 파일 카드 — 썸네일 + 이름 + 크기 */
+  .actsheet-file {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px;
+    background: var(--bg);
+    border-radius: 10px;
+    margin-bottom: 10px;
+  }
+  .actsheet-thumb {
+    width: 40px; height: 40px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+  }
+  .actsheet-meta { flex: 1; min-width: 0; }
+  .actsheet-name {
+    font-size: 12.5px; font-weight: 600; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .actsheet-sub {
+    font-size: 11px; color: var(--sub);
+    letter-spacing: -0.1px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* 액션 버튼 */
+  .actsheet-actions {
+    display: flex; gap: 8px;
+  }
+  .actsheet-btn {
+    flex: 1;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer;
+    letter-spacing: -0.2px;
+    transition: background 0.12s, border-color 0.12s;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .actsheet-btn:hover { background: var(--bg); border-color: #c8d3e3; }
+  .actsheet-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .actsheet-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .actsheet-btn.primary:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+
+  /* 옵션 폼 — 발급 전 접힘 (저장 시 localStorage default 갱신) */
+  .actsheet-opts {
+    margin-top: 10px;
+    border-top: 1px solid var(--line);
+    padding-top: 6px;
+  }
+  .actsheet-opt-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 2px;
+    font-size: 12px; font-weight: 600; color: var(--sub);
+    cursor: pointer;
+    user-select: none;
+  }
+  .actsheet-opt-head:hover { color: var(--ink); }
+  .actsheet-opt-head .caret { transition: transform 0.15s; }
+  .actsheet-opts.expanded .actsheet-opt-head .caret { transform: rotate(180deg); }
+  /* Phase 6-D9-f: 기본 노출 (암호/업로드) — 항상 표시, 토글 없이 */
+  .actsheet-opt-always { display: block; padding-top: 2px; }
+  /* 고급 옵션 — 접기/펼치기 */
+  .actsheet-opt-body { display: none; padding-top: 4px; }
+  .actsheet-opts.expanded .actsheet-opt-body { display: block; }
+  .actsheet-opt-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 7px 4px;
+    font-size: 12px; color: var(--ink);
+  }
+  .actsheet-opt-row + .actsheet-opt-row { border-top: 1px solid var(--line); }
+  /* always 와 body 사이엔 separator 없음 — head 가 시각 구분 */
+  .actsheet-opt-always + .actsheet-opt-head { margin-top: 4px; }
+  .actsheet-opt-label { flex: 1; letter-spacing: -0.2px; }
+  /* 토글 */
+  .actsheet-tog {
+    appearance: none; -webkit-appearance: none;
+    width: 32px; height: 19px;
+    background: #e2e8f0;
+    border: 1px solid #c8d3e3;
+    border-radius: 999px;
+    cursor: pointer; position: relative; margin: 0;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .actsheet-tog::after {
+    content: ""; position: absolute; top: 1px; left: 1px;
+    width: 15px; height: 15px;
+    background: #fff; border-radius: 50%;
+    transition: transform 0.15s;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+  }
+  .actsheet-tog:checked { background: var(--accent); border-color: var(--accent); }
+  .actsheet-tog:checked::after { transform: translateX(13px); }
+  .actsheet-sel {
+    padding: 3px 6px;
+    border: 1px solid #c8d3e3;
+    border-radius: 6px;
+    background: var(--surface);
+    font: inherit; font-size: 11.5px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .actsheet-pw {
+    width: 100px;
+    padding: 3px 7px;
+    border: 1px solid #c8d3e3;
+    border-radius: 6px;
+    font: inherit; font-size: 11.5px;
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    letter-spacing: 0.5px;
+    color: var(--ink);
+    background: var(--surface);
+  }
+  .actsheet-pw:focus { outline: 2px solid var(--accent-wash); border-color: var(--accent); }
+  .actsheet-pw.invalid { border-color: var(--danger); }
+  /* mini toast (액션 시트 안 piggyback) */
+  .actsheet-toast {
+    margin-top: 8px; padding: 6px 10px;
+    background: rgba(15,23,42,0.92); color: #fff;
+    font-size: 11.5px; border-radius: 6px;
+    text-align: center;
+    display: none;
+  }
+  .actsheet-toast.show { display: block; }
+
+  /* ─────────────────────────────────────────────────────────────
+     Phase 5-R12 (2026-05-23): 외부 공유 마스터 스위치 (공유 pane 상단)
+     ──────────────────────────────────────────────────────────── */
+  .master-switch {
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .master-switch.is-on { border-color: var(--accent); background: var(--accent-wash); }
+  .ms-row {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .ms-icon { font-size: 24px; flex-shrink: 0; line-height: 1; }
+  .ms-body { flex: 1; min-width: 0; }
+  .ms-title {
+    font-size: 14px; font-weight: 700; color: var(--ink);
+    letter-spacing: -0.2px;
+  }
+  .ms-sub {
+    font-size: 12px; color: var(--sub);
+    letter-spacing: -0.1px; margin-top: 2px;
+  }
+  .ms-toggle {
+    appearance: none; -webkit-appearance: none;
+    width: 44px; height: 24px;
+    background: #e2e8f0;
+    border: 1px solid #c8d3e3;
+    border-radius: 999px;
+    cursor: pointer; position: relative; margin: 0;
+    transition: background 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+  }
+  .ms-toggle::after {
+    content: ""; position: absolute; top: 1px; left: 1px;
+    width: 20px; height: 20px;
+    background: #fff; border-radius: 50%;
+    transition: transform 0.15s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.16);
+  }
+  .ms-toggle:checked { background: var(--accent); border-color: var(--accent); }
+  .ms-toggle:checked::after { transform: translateX(20px); }
+  .ms-toggle:disabled { opacity: 0.55; cursor: wait; }
+  .ms-notice {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: #FEF3C7;
+    border-left: 3px solid #F59E0B;
+    border-radius: 6px;
+    font-size: 12px; line-height: 1.5;
+    color: #78350F;
+    letter-spacing: -0.1px;
+  }
+
+  /* Phase 5-R14e (2026-05-23): 마스터 ON + ready=false 경고 (공유기 끊김 등) */
+  .ms-warn {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: #FEF2F2;
+    border: 1px solid #FCA5A5;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ms-warn-icon {
+    flex-shrink: 0;
+    width: 24px; height: 24px;
+    display: inline-flex;
+    align-items: center; justify-content: center;
+    background: #DC2626; color: #fff;
+    border-radius: 50%;
+    font-size: 14px; font-weight: 700;
+    line-height: 1;
+  }
+  .ms-warn-text { flex: 1; min-width: 0; }
+  .ms-warn-title {
+    font-size: 12.5px; font-weight: 700;
+    color: #991B1B;
+    letter-spacing: -0.2px;
+    line-height: 1.3;
+  }
+  .ms-warn-sub {
+    font-size: 11px; color: #B91C1C;
+    letter-spacing: -0.1px;
+    line-height: 1.4;
+    margin-top: 1px;
+  }
+  .ms-warn-btn {
+    flex-shrink: 0;
+    padding: 6px 10px;
+    background: #DC2626; color: #fff;
+    border: none; border-radius: 7px;
+    font: inherit; font-size: 11.5px; font-weight: 700;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .ms-warn-btn:hover { background: #B91C1C; }
+  .ms-warn-btn:disabled { opacity: 0.55; cursor: wait; }
+
+  /* Phase 5-R17b (2026-05-23): 박스 메타 cloud_urls 카드 (마스터 스위치 아래) */
+  .cloud-urls-card {
+    margin: 0 0 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .cu-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.12s;
+  }
+  .cu-head:hover { background: var(--accent-wash); }
+  .cu-icon { font-size: 18px; flex-shrink: 0; line-height: 1; }
+  .cu-title {
+    flex: 1;
+    font-size: 13.5px; font-weight: 700; color: var(--ink);
+    letter-spacing: -0.2px;
+  }
+  .cu-count {
+    flex-shrink: 0;
+    padding: 1px 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+    color: var(--sub);
+  }
+  .cu-caret {
+    flex-shrink: 0;
+    color: var(--sub);
+    font-size: 12px;
+    transition: transform 0.2s;
+  }
+  .cloud-urls-card.is-expanded .cu-caret { transform: rotate(180deg); }
+  .cu-body {
+    display: none;
+    padding: 0 14px 14px;
+    border-top: 1px solid var(--line);
+    background: rgba(241, 245, 249, 0.4);
+  }
+  .cloud-urls-card.is-expanded .cu-body { display: block; }
+  .cu-desc {
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: var(--sub);
+    line-height: 1.5;
+    letter-spacing: -0.1px;
+  }
+  .cu-desc code {
+    background: #e2e8f0;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--ink);
+  }
+  .cu-list {
+    margin: 10px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cu-list:empty { display: none; }
+  .cu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .cu-item-icon {
+    flex-shrink: 0;
+    width: 24px; height: 24px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+  .cu-item-icon img {
+    width: 20px; height: 20px;
+    border-radius: 3px;
+    object-fit: contain;
+  }
+  .cu-item-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .cu-item-name {
+    font-size: 12.5px; font-weight: 600; color: var(--ink);
+    letter-spacing: -0.1px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .cu-item-url {
+    font-size: 10.5px; color: var(--sub);
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    margin-top: 1px;
+  }
+  .cu-item-remove {
+    flex-shrink: 0;
+    width: 26px; height: 26px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--sub);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .cu-item-remove:hover {
+    background: #FEF2F2;
+    border-color: #FCA5A5;
+    color: #DC2626;
+  }
+  .cu-add-btn {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    background: transparent;
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    color: var(--sub);
+    font: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .cu-add-btn:hover {
+    background: var(--accent-wash);
+    border-color: var(--accent);
+    color: var(--accent);
+    border-style: solid;
+  }
+
+  /* 추가 폼 */
+  .cu-add-form {
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+  }
+  .cu-form-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .cu-form-label {
+    flex-shrink: 0;
+    width: 50px;
+    font-size: 11px; font-weight: 600; color: var(--ink);
+  }
+  .cu-form-sel, .cu-form-input {
+    flex: 1;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    font: inherit; font-size: 12px;
+    color: var(--ink);
+  }
+  .cu-form-input:focus, .cu-form-sel:focus {
+    outline: 2px solid var(--accent-wash);
+    border-color: var(--accent);
+  }
+  .cu-form-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+  .cu-form-cancel, .cu-form-save {
+    padding: 6px 14px;
+    border-radius: 7px;
+    font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .cu-form-cancel {
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--sub);
+  }
+  .cu-form-cancel:hover { background: #f1f5f9; color: var(--ink); }
+  .cu-form-save {
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #fff;
+  }
+  .cu-form-save:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .cu-form-save:disabled { opacity: 0.55; cursor: wait; }
+
+  /* ─────────────────────────────────────────────────────────────
+     Phase 5-R14 (2026-05-23): UPnP/IPv6 실패 시 두 가지 해결법 카드.
+       (옛 메인 V4.Settings.changeExtMode manual 모드 UI 이식)
+     ──────────────────────────────────────────────────────────── */
+  .ms-help {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ms-help-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .ms-help-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 12px;
+    background: var(--accent-wash);
+    border-bottom: 1px solid var(--line);
+  }
+  .ms-help-num {
+    display: inline-flex;
+    align-items: center; justify-content: center;
+    width: 20px; height: 20px;
+    background: var(--accent); color: #fff;
+    border-radius: 50%;
+    font-size: 11px; font-weight: 700;
+    flex-shrink: 0;
+  }
+  .ms-help-title {
+    font-size: 12.5px; font-weight: 700; color: var(--ink);
+    letter-spacing: -0.2px;
+  }
+  .ms-help-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    background: var(--accent); color: #fff;
+    border-radius: 999px;
+    font-size: 10px; font-weight: 700;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+  .ms-help-body {
+    padding: 10px 12px;
+    font-size: 11.5px; line-height: 1.65;
+    color: var(--sub);
+    letter-spacing: -0.1px;
+  }
+  .ms-help-body code {
+    background: #e2e8f0;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--ink);
+  }
+  .ms-help-body b { color: var(--ink); }
+  /* Phase 5-R14d: 카드 _밖_ 공통 [연결 확인] 버튼 */
+  .ms-help-retry {
+    display: block;
+    width: 100%;
+    margin-top: 2px;
+    padding: 9px 10px;
+    background: var(--accent); color: #fff;
+    border: none; border-radius: 8px;
+    font: inherit; font-size: 12.5px; font-weight: 700;
+    letter-spacing: -0.2px;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .ms-help-retry:hover { background: var(--accent-hover); }
+  .ms-help-retry:disabled { opacity: 0.5; cursor: wait; }
+
+  /* Phase 5-R14d: 공식 카페 안내 */
+  .ms-help-cafe {
+    margin-top: 4px;
+    padding: 8px 10px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--sub);
+    line-height: 1.5;
+    letter-spacing: -0.1px;
+  }
+  .ms-help-cafe a {
+    display: inline-block;
+    margin-top: 2px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .ms-help-cafe a:hover { text-decoration: underline; }
+
+  /* 포트포워딩 3가지 정보 그리드 */
+  .pf-grid {
+    margin: 10px 0 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pf-row {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .pf-lab {
+    flex-shrink: 0;
+    width: 56px;
+    font-size: 11px; font-weight: 600; color: var(--ink);
+  }
+  .pf-val {
+    flex: 1;
+    padding: 5px 9px;
+    background: #f1f5f9;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--ink);
+    user-select: text;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pf-cp {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font: inherit; font-size: 12px;
+    color: var(--sub);
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .pf-cp:hover {
+    background: var(--accent-wash);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .pf-hint {
+    margin-top: 4px;
+    font-size: 11px; color: var(--sub);
+    letter-spacing: -0.1px;
+  }
+
+  /* Phase 5-R14f: 카드 ② 안의 [수동 모드 적용] 버튼 (명시적 사용자 액션) */
+  .ms-help-manual {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    padding: 7px 10px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    border-radius: 7px;
+    color: var(--accent);
+    font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .ms-help-manual:hover { background: var(--accent-wash); }
+  .ms-help-manual:disabled { opacity: 0.5; cursor: wait; }
+  .ms-help-manual-msg {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--sub);
+    letter-spacing: -0.1px;
+    min-height: 1.4em;
+  }
+  .ms-help-manual-msg.is-ok { color: #047857; font-weight: 600; }
+  .ms-help-manual-msg.is-err { color: #B91C1C; }
+
+  /* Phase 5-R14c (2026-05-23): 인라인 성공 배너 (MS PC Manager 톤)
+       가로 한 줄 · 라이트 그린 · 약속/위협 단어 없음 · 우측 × 버튼 */
+  .ms-success {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ms-success-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center; justify-content: center;
+    width: 24px; height: 24px;
+    background: #10b981; color: #fff;
+    border-radius: 50%;
+    font-size: 14px; font-weight: 700;
+    line-height: 1;
+  }
+  .ms-success-text { flex: 1; min-width: 0; }
+  .ms-success-title {
+    font-size: 12.5px; font-weight: 700;
+    color: #065f46;
+    letter-spacing: -0.2px;
+    line-height: 1.3;
+  }
+  .ms-success-sub {
+    font-size: 11px; color: #047857;
+    letter-spacing: -0.1px;
+    line-height: 1.4;
+    margin-top: 1px;
+  }
+  .ms-success-x {
+    flex-shrink: 0;
+    width: 22px; height: 22px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    color: #047857;
+    font-size: 16px; line-height: 1;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .ms-success-x:hover { background: rgba(16, 185, 129, 0.15); }
+
+  /* Phase 5-R14c (2026-05-23): OFF 확인 인라인 카드 (native confirm 폐기) */
+  .ms-confirm {
+    margin-top: 10px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .ms-confirm-text { margin-bottom: 10px; }
+  .ms-confirm-title {
+    font-size: 12.5px; font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.2px;
+    line-height: 1.3;
+  }
+  .ms-confirm-sub {
+    font-size: 11px; color: var(--sub);
+    letter-spacing: -0.1px;
+    line-height: 1.4;
+    margin-top: 2px;
+  }
+  .ms-confirm-sub b { color: var(--ink); font-weight: 700; }
+  .ms-confirm-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  .ms-cf-cancel, .ms-cf-go {
+    padding: 6px 14px;
+    border-radius: 7px;
+    font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .ms-cf-cancel {
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--sub);
+  }
+  .ms-cf-cancel:hover { background: #f1f5f9; color: var(--ink); }
+  .ms-cf-go {
+    background: var(--accent); color: #fff;
+    border: 1px solid var(--accent);
+  }
+  .ms-cf-go:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  /* Polling 상태 ms-notice 미니 진행 표시 */
+  .ms-notice.is-polling {
+    background: #DBEAFE;
+    border-left-color: var(--accent);
+    color: #1E3A8A;
+  }
+  .ms-notice.is-polling::after {
+    content: "";
+    display: inline-block;
+    width: 10px; height: 10px;
+    margin-left: 6px;
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    border-radius: 50%;
+    vertical-align: middle;
+    animation: ms-spin 0.7s linear infinite;
+  }
+  @keyframes ms-spin { to { transform: rotate(360deg); } }
+
+  /* ─────────────────────────────────────────────────────────────
+     Phase 5-R13 (2026-05-23): 공유 카드 단순화 — 한 줄 + 확장 패턴.
+       옛 디자인 (5 버튼 주렁주렁) 폐기 → 한 줄 요약 + ▼ 누르면 펼침.
+       다중 선택 (체크박스) + 일괄 정지/삭제 액션바.
+     ──────────────────────────────────────────────────────────── */
+
+  /* 일괄 선택 액션바 (1+ 선택 시 표시) */
+  .share-bulk-bar {
+    display: none;
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    background: var(--accent-wash);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    align-items: center; gap: 8px;
+    font-size: 12.5px;
+  }
+  .share-bulk-bar.show { display: flex; }
+  .share-bulk-count {
+    flex: 1; color: var(--accent-hover);
+    font-weight: 700; letter-spacing: -0.2px;
+  }
+  .share-bulk-btn {
+    padding: 5px 10px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  }
+  .share-bulk-btn:hover { background: var(--accent-wash); }
+  .share-bulk-btn.danger {
+    border-color: #FCA5A5; color: #B91C1C;
+  }
+  .share-bulk-btn.danger:hover { background: #FEF2F2; }
+
+  /* Phase 5-R13b (2026-05-23): toolbar 디자인 통일 — System Blue v2 */
+  .share-mgmt-toolbar {
+    display: flex; align-items: center; gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .share-filter-chips {
+    display: flex; gap: 4px;
+    flex: 1; flex-wrap: wrap;
+  }
+  .share-chip {
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--sub);
+    font: inherit; font-size: 11.5px; font-weight: 600;
+    letter-spacing: -0.1px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .share-chip:hover { background: var(--accent-wash); color: var(--accent-hover); border-color: var(--accent); }
+  .share-chip.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .share-chip-count {
+    margin-left: 4px;
+    opacity: 0.85;
+  }
+  .share-mgmt-actions {
+    display: flex; gap: 6px;
+    position: relative;
+  }
+  /* Phase 5-R15: ＋ 만들기 드롭다운 메뉴 */
+  .share-create-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    min-width: 130px;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+    z-index: 20;
+  }
+  .share-create-menu-item {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    text-align: left;
+    font: inherit; font-size: 12.5px; font-weight: 500;
+    color: var(--ink);
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .share-create-menu-item:hover { background: var(--accent-wash); color: var(--accent-hover); }
+  .share-mgmt-btn {
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+    letter-spacing: -0.1px;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .share-mgmt-btn:hover { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-hover); }
+  .share-mgmt-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .share-mgmt-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .share-mgmt-btn.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--sub);
+  }
+  .share-mgmt-btn.ghost:hover { background: var(--bg); color: var(--ink); }
+
+  /* 카드 — 한 줄 layout */
+  .share-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    overflow: hidden;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .share-card:hover { border-color: #c8d3e3; }
+  .share-card.is-selected { border-color: var(--accent); background: var(--accent-wash); }
+  .share-card.share-card-paused { background: #FFFBEB; opacity: 0.92; }
+  .share-card.share-card-expired,
+  .share-card.share-card-exhausted { background: #F8FAFC; opacity: 0.7; }
+
+  /* 헤더 (한 줄) — 항상 보임 */
+  .share-card-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .share-card-check {
+    appearance: none; -webkit-appearance: none;
+    width: 16px; height: 16px;
+    border: 1.5px solid #c8d3e3;
+    border-radius: 4px;
+    background: var(--surface);
+    cursor: pointer;
+    position: relative;
+    flex-shrink: 0;
+    margin: 0;
+  }
+  .share-card-check:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .share-card-check:checked::after {
+    content: "✓"; position: absolute;
+    top: -2px; left: 1px;
+    color: #fff; font-size: 13px; font-weight: 700;
+  }
+  .share-card-status {
+    flex-shrink: 0;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.2px;
+    padding: 3px 8px; border-radius: 999px; line-height: 1;
+  }
+  /* Phase 5-R20b (2026-05-23): System Blue v2 톤으로 통일.
+     활성 = accent (마스터 ON 토글과 동일 신호), 차단/만료/정지 = 회색.
+     모든 배지 _동일 shape_ (pill), 색만 다름. */
+  .share-status-active { background: var(--accent-wash); color: var(--accent); }
+  .share-status-paused, .share-status-blocked,
+  .share-status-expired, .share-status-exhausted { background: #F1F5F9; color: var(--sub); }
+  .share-card-name {
+    flex: 1; min-width: 0;
+    font-size: 13px; font-weight: 600; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    letter-spacing: -0.2px;
+  }
+  .share-card-caret {
+    flex-shrink: 0;
+    color: var(--sub); font-size: 14px;
+    transition: transform 0.15s;
+  }
+  .share-card.is-expanded .share-card-caret { transform: rotate(180deg); }
+
+  /* 확장 body (펼침 시) */
+  .share-card-body {
+    display: none;
+    padding: 4px 12px 12px;
+    border-top: 1px solid var(--line);
+    background: rgba(241, 245, 249, 0.4);
+  }
+  .share-card.is-expanded .share-card-body { display: block; }
+  .share-card-url {
+    /* Phase 5-R13d (2026-05-23): <button> 으로 변경됨 — reset + width 보장 */
+    display: block;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    margin: 10px 0 8px;
+    padding: 7px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-size: 11.5px;
+    color: var(--ink);
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .share-card-url:hover {
+    background: var(--accent-wash);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+  }
+  .share-card-actions {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    margin-bottom: 8px;
+  }
+  .share-card-btn {
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer; font: inherit;
+    font-size: 11.5px; font-weight: 600;
+    letter-spacing: -0.1px;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .share-card-btn:hover { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-hover); }
+  .share-card-btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+  .share-card-btn[disabled]:hover { background: var(--surface); border-color: var(--line); color: var(--ink); }
+  .share-card-btn.danger { color: #B91C1C; }
+  .share-card-btn.danger:hover { background: #FEF2F2; border-color: #FCA5A5; }
+  .share-card-meta {
+    display: flex; flex-wrap: wrap; gap: 4px 10px;
+    font-size: 11px; color: var(--sub);
+    letter-spacing: -0.1px;
+  }
+  .share-meta-item { display: inline-flex; align-items: center; }
+  .share-meta-item + .share-meta-item::before {
+    content: "·";
+    margin: 0 6px 0 0; color: #cbd5e1;
+  }
+
+  /* 카드 내 옵션 폼 (⚙ 옵션 클릭 시 토글) */
+  .share-card-opts {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .share-opt-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 6px 2px;
+    font-size: 11.5px; color: var(--ink);
+  }
+  .share-opt-row + .share-opt-row { border-top: 1px solid var(--line); }
+  .share-opt-label { flex: 1; letter-spacing: -0.2px; }
+  .share-opt-tog {
+    appearance: none; -webkit-appearance: none;
+    width: 30px; height: 18px;
+    background: #e2e8f0;
+    border: 1px solid #c8d3e3;
+    border-radius: 999px;
+    cursor: pointer; position: relative; margin: 0;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .share-opt-tog::after {
+    content: ""; position: absolute; top: 1px; left: 1px;
+    width: 14px; height: 14px;
+    background: #fff; border-radius: 50%;
+    transition: transform 0.15s;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+  }
+  .share-opt-tog:checked { background: var(--accent); border-color: var(--accent); }
+  .share-opt-tog:checked::after { transform: translateX(12px); }
+  .share-opt-sel {
+    padding: 3px 6px;
+    border: 1px solid #c8d3e3;
+    border-radius: 6px;
+    background: var(--surface);
+    font: inherit; font-size: 11px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .share-opt-pw {
+    width: 90px;
+    padding: 3px 7px;
+    border: 1px solid #c8d3e3;
+    border-radius: 6px;
+    font: inherit; font-size: 11px;
+    font-family: ui-monospace, Consolas, monospace;
+    letter-spacing: 0.5px;
+    color: var(--ink); background: var(--surface);
+  }
+  .share-opt-pw:focus { outline: 2px solid var(--accent-wash); border-color: var(--accent); }
+  .share-opt-pw.invalid { border-color: var(--danger); }
+
+  /* ─────────────────────────────────────────────────────────
+     Phase 6-D4 (2026-05-24): 설정 pane — 옛 메인 V4.Settings 의 필수 5항목 이식.
+     자동실행 / 알림 / 앱버전+업데이트 / 로그 내보내기 / 공식 카페.
+     ───────────────────────────────────────────────────────── */
+  .settings-section {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .settings-section-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0 0 12px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .settings-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .settings-row:first-of-type { border-top: 0; padding-top: 4px; }
+  .settings-row-main {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .settings-row-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .settings-row-desc {
+    font-size: 11.5px;
+    color: var(--sub);
+    line-height: 1.4;
+  }
+  .settings-inline-tag {
+    display: inline-block;
+    padding: 1px 7px;
+    margin-left: 4px;
+    border-radius: 8px;
+    background: var(--accent-wash);
+    color: var(--accent-hover);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .settings-inline-tag.is-ok   { background: #DCFCE7; color: #166534; }
+  .settings-inline-tag.is-warn { background: #FEF3C7; color: #92400E; }
+  .settings-inline-tag.is-err  { background: #FEE2E2; color: #991B1B; }
+  .settings-inline-btn {
+    padding: 6px 12px;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: #fff;
+    font-size: 12px; font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 120ms var(--ease);
+    white-space: nowrap;
+  }
+  .settings-inline-btn:hover { background: var(--accent-hover); }
+  .settings-inline-btn.ghost {
+    background: var(--surface);
+    color: var(--accent);
+  }
+  .settings-inline-btn.ghost:hover { background: var(--accent-wash); }
+
+  /* Phase 6-U24 (2026-05-26): 저장 경로 표시 박스 + 액션 row */
+  .save-path-display {
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 11.5px;
+    color: var(--sub);
+    margin-top: 4px;
+    padding: 6px 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+    max-height: 3em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .save-path-display.is-fallback {
+    color: var(--warn, #f59e0b);
+    border-color: rgba(245, 158, 11, 0.45);
+  }
+  .save-path-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .settings-inline-msg {
+    font-size: 11.5px;
+    color: var(--sub);
+    margin-top: 8px;
+    min-height: 14px;
+  }
+  .settings-inline-msg.ok  { color: var(--success); }
+  .settings-inline-msg.err { color: var(--danger); }
+  .settings-switch {
+    position: relative;
+    width: 40px; height: 22px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .settings-switch input { opacity: 0; width: 0; height: 0; }
+  .settings-switch-slider {
+    position: absolute; inset: 0;
+    background: #cbd5e1;
+    border-radius: 999px;
+    transition: background 160ms var(--ease);
+  }
+  .settings-switch-slider::before {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 18px; height: 18px;
+    background: #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 2px rgba(0,0,0,.18);
+    transition: transform 160ms var(--ease);
+  }
+  .settings-switch input:checked + .settings-switch-slider { background: var(--accent); }
+  .settings-switch input:checked + .settings-switch-slider::before { transform: translateX(18px); }
+
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-D9-b (2026-05-24): 다크 모드 override.
+     기존 트레이뷰 CSS 의 _라이트 하드코딩 색상_ 을 다크에서만 swap.
+     라이트 모드는 원래 정의 그대로 (변경 0).
+     ──────────────────────────────────────────────────────────── */
+
+  /* nav-item hover: #eef4ff (라이트 블루) → 다크 accent-soft */
+  :root[data-theme="dark"] .nav-item:hover {
+    background: var(--cb-accent-soft);
+    color: var(--cb-ink);
+  }
+
+  /* QR skeleton placeholder: #eef2f7/#e2e8f0 → 다크 navy 그라데이션 */
+  :root[data-theme="dark"] .qr-card .qr-skel {
+    background: linear-gradient(135deg, #1E293B 25%, #273449 50%, #1E293B 75%);
+    background-size: 200% 100%;
+  }
+  /* QR 이미지 배경 #fff 는 _그대로 유지_ — QR 코드 가독성 위해 흰 캔버스 필요 */
+
+  /* ms-help 영역 (Phase 5 연결 진단 카드) — 다크에선 채도 낮추고 텍스트 밝게 */
+  :root[data-theme="dark"] .ms-help-manual-msg.is-ok { color: #34D399; }
+  :root[data-theme="dark"] [style*="background: #FEF3C7"],
+  :root[data-theme="dark"] [style*="background:#FEF3C7"] {
+    background: rgba(245, 158, 11, 0.10) !important;
+    color: var(--cb-warn) !important;
+  }
+
+  /* share-card variants */
+  :root[data-theme="dark"] .share-card.share-card-paused {
+    background: rgba(245, 158, 11, 0.06);
+    opacity: 0.85;
+  }
+  :root[data-theme="dark"] .share-card.share-card-exhausted {
+    background: var(--cb-surface-soft);
+    opacity: 0.6;
+  }
+  :root[data-theme="dark"] .share-bulk-btn.danger:hover {
+    background: var(--cb-danger-soft);
+  }
+  :root[data-theme="dark"] .share-card-btn.danger:hover {
+    background: var(--cb-danger-soft);
+    border-color: var(--cb-danger-line);
+  }
+
+  /* settings-inline-tag — 다크 채도 조정 */
+  :root[data-theme="dark"] .settings-inline-tag {
+    background: var(--cb-accent-soft);
+    color: var(--cb-accent-ink);
+  }
+  :root[data-theme="dark"] .settings-inline-tag.is-ok {
+    background: rgba(34, 197, 94, 0.14);
+    color: #4ADE80;
+  }
+  :root[data-theme="dark"] .settings-inline-tag.is-warn {
+    background: rgba(245, 158, 11, 0.14);
+    color: #FBBF24;
+  }
+  :root[data-theme="dark"] .settings-inline-tag.is-err {
+    background: var(--cb-danger-soft);
+    color: var(--cb-danger-ink);
+  }
+
+  /* settings section 카드 — 다크에서 surface-soft 배경, line 보더 */
+  :root[data-theme="dark"] .settings-section {
+    background: var(--cb-surface);
+    border-color: var(--cb-line);
+  }
+  :root[data-theme="dark"] .settings-row {
+    border-top-color: var(--cb-line-soft);
+  }
+  :root[data-theme="dark"] .settings-switch-slider {
+    background: var(--cb-navy);
+  }
+  :root[data-theme="dark"] .settings-inline-btn.ghost {
+    background: var(--cb-surface);
+    color: var(--cb-accent);
+  }
+  :root[data-theme="dark"] .settings-inline-btn.ghost:hover {
+    background: var(--cb-accent-wash);
+  }
+  :root[data-theme="dark"] .settings-inline-msg.ok  { color: var(--cb-success); }
+  :root[data-theme="dark"] .settings-inline-msg.err { color: var(--cb-danger-ink); }
+
+  /* settings-inline-btn primary — 시그니처 그라데이션 적용 */
+  :root[data-theme="dark"] .settings-inline-btn:not(.ghost) {
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+    color: #051018;
+  }
+  :root[data-theme="dark"] .settings-inline-btn:not(.ghost):hover {
+    background: var(--cb-accent-deep);
+  }
+
+  /* conn-chip 다크 영역 */
+  :root[data-theme="dark"] .conn-chip {
+    background: var(--cb-surface);
+    border-color: var(--cb-line);
+  }
+
+  /* Phase 6-D9-f (2026-05-25): share-card 펼침 영역 다크 위계 정리.
+     기존 .share-card-opts 가 카드와 _같은 surface_ 라 시각 구분 안 됨.
+     surface-soft 로 한 단계 더 깊게 + 다크 토글/체크박스 톤 정합. */
+  :root[data-theme="dark"] .share-card {
+    background: var(--cb-surface);
+    border-color: var(--cb-line);
+  }
+  :root[data-theme="dark"] .share-card:hover { border-color: var(--cb-line-strong); }
+  :root[data-theme="dark"] .share-card.is-selected {
+    background: var(--cb-accent-wash);
+    border-color: var(--cb-accent);
+  }
+  /* ★ .share-card-body 의 라이트 wash (rgba(241,245,249,0.4)) 가
+        카드 펼침 영역을 _밝은 회색_ 으로 만들어 우리 override 가려짐.
+        다크에선 wash 제거 + 카드와 같은 surface 유지 → 일관성. */
+  :root[data-theme="dark"] .share-card-body {
+    background: transparent;
+    border-top-color: var(--cb-line-soft);
+  }
+  :root[data-theme="dark"] .share-card-opts {
+    background: var(--cb-canvas);
+    border-color: var(--cb-line-soft);
+  }
+  :root[data-theme="dark"] .share-card-check {
+    background: var(--cb-surface-soft);
+    border-color: var(--cb-line-strong);
+  }
+  :root[data-theme="dark"] .share-card-check:checked {
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+  }
+  :root[data-theme="dark"] .share-card-name { color: var(--cb-ink); }
+  :root[data-theme="dark"] .share-card-status { color: var(--cb-muted-ink); }
+  :root[data-theme="dark"] .share-card-caret { color: var(--cb-muted); }
+  :root[data-theme="dark"] .share-card-url {
+    background: var(--cb-canvas);
+    border: 1px solid var(--cb-line-soft);
+    color: var(--cb-muted-ink);
+  }
+  :root[data-theme="dark"] .share-card-url:hover {
+    background: var(--cb-surface-soft);
+    color: var(--cb-accent);
+  }
+  :root[data-theme="dark"] .share-card-btn {
+    background: var(--cb-surface);
+    border-color: var(--cb-line);
+    color: var(--cb-muted-ink);
+  }
+  :root[data-theme="dark"] .share-card-btn:hover {
+    background: var(--cb-accent-wash);
+    border-color: var(--cb-accent);
+    color: var(--cb-accent);
+  }
+  :root[data-theme="dark"] .share-card-btn.danger { color: var(--cb-danger-ink); }
+  :root[data-theme="dark"] .share-card-btn.danger:hover {
+    background: var(--cb-danger-soft);
+    border-color: var(--cb-danger-line);
+    color: var(--cb-danger-ink);
+  }
+  :root[data-theme="dark"] .share-card-meta {
+    color: var(--cb-sub);
+  }
+  :root[data-theme="dark"] .share-meta-item { color: var(--cb-muted-ink); }
+
+  /* share-opt 토글 / select / input — 다크 톤 */
+  :root[data-theme="dark"] .share-opt-row { color: var(--cb-ink); }
+  :root[data-theme="dark"] .share-opt-row + .share-opt-row {
+    border-top-color: var(--cb-line-soft);
+  }
+  :root[data-theme="dark"] .share-opt-tog {
+    background: var(--cb-navy);
+    border-color: var(--cb-line);
+  }
+  :root[data-theme="dark"] .share-opt-tog:checked {
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+  }
+  :root[data-theme="dark"] .share-opt-sel,
+  :root[data-theme="dark"] .share-opt-pw {
+    background: var(--cb-surface);
+    border-color: var(--cb-line);
+    color: var(--cb-ink);
+  }
+  :root[data-theme="dark"] .share-opt-pw::placeholder { color: var(--cb-muted); }
+  :root[data-theme="dark"] .share-opt-pw:focus {
+    outline-color: var(--cb-accent-soft);
+    border-color: var(--cb-accent);
+  }
+
+  /* actsheet 의 같은 패턴 — 토글/select/input 다크 톤 */
+  :root[data-theme="dark"] .actsheet-tog {
+    background: var(--cb-navy);
+    border-color: var(--cb-line);
+  }
+  :root[data-theme="dark"] .actsheet-tog:checked {
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+  }
+  :root[data-theme="dark"] .actsheet-opt-row + .actsheet-opt-row {
+    border-top-color: var(--cb-line-soft);
+  }
+
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-D9-c (2026-05-24): 채팅 영역 전수 다크 override.
+     사용자 보고: "채팅글이랑 입력칸이 흰색이라서 메시지 안 보임"
+     app.css + app-v4-tube.js 의 라이트 가정 selectors 전부 override.
+     ──────────────────────────────────────────────────────────── */
+
+  /* 채팅 module-title — pane-title 패턴과 정렬 일치 (다른 pane 과 같은 시작점) */
+  .pane[data-pane="chat"] .module-title {
+    padding: 16px 18px 12px;   /* 다른 pane 의 main padding 과 일치 */
+    margin: 0;
+    background: transparent;
+    border: 0;
+  }
+  .pane[data-pane="chat"] .module-title h1 {
+    font-size: 22px; font-weight: 800;
+    color: var(--cb-ink-strong);
+    letter-spacing: -0.4px;
+    margin: 0;
+  }
+  /* 트레이뷰 480px 폭에서 .tag 인라인 helper 가 깨짐 → 숨김 (chip 으로 충분) */
+  .pane[data-pane="chat"] .module-title .tag { display: none; }
+
+  /* chat-body 다크 배경 */
+  :root[data-theme="dark"] .chat-body {
+    background: var(--cb-canvas);
+    color: var(--cb-ink);
+  }
+  /* 메시지 버블 — bot/system (좌측) */
+  :root[data-theme="dark"] .msg-card,
+  :root[data-theme="dark"] .msg-bubble,
+  :root[data-theme="dark"] .chat-bubble,
+  :root[data-theme="dark"] .tube-bubble {
+    background: var(--cb-surface);
+    border: 1px solid var(--cb-line);
+    color: var(--cb-ink);
+  }
+  /* 사용자 (우측) 버블 — accent wash. Phase 6-D9-j (2026-05-25): 누락 selector 추가.
+     app-v4-tube.js 가 동적 생성하는 클래스가 `.chat-row.right .chat-bubble.user.tl-bubble`
+     형식이라 _.chat-row.user_ 매치 안 됨. .chat-row.right 도 함께. */
+  :root[data-theme="dark"] .msg-row.user .msg-card,
+  :root[data-theme="dark"] .msg-row.user .msg-bubble,
+  /* Phase 6-U12 (2026-05-25): 말풍선 배경 cyan wash 폐기 → #0F172A 단색.
+     옛 var(--cb-accent-soft) = rgba(56,189,248,0.18) 가 카드 위에 겹치면서 헷갈림.
+     사용자 명시: '채팅창 전체 말풍선 배경색 #0F172A'. */
+  :root[data-theme="dark"] .chat-row.user .chat-bubble,
+  :root[data-theme="dark"] .chat-row.right .chat-bubble,
+  :root[data-theme="dark"] .chat-bubble.user,
+  :root[data-theme="dark"] .tl-bubble {
+    background: #0F172A !important;
+    border: 1px solid rgba(56, 189, 248, 0.22) !important;
+    color: var(--cb-ink) !important;
+  }
+  /* tl-body / tl-file-card — 파일 카드 변형 (exe/svg/pdf 등 메시지) */
+  :root[data-theme="dark"] .tl-body,
+  :root[data-theme="dark"] .tl-file-card {
+    background: transparent !important;
+    color: var(--cb-ink) !important;
+  }
+  :root[data-theme="dark"] .tl-sz { color: var(--cb-muted-ink); }
+  /* file-card-* (mobile.js 파일 도착 카드 변형) */
+  :root[data-theme="dark"] .file-card,
+  :root[data-theme="dark"] .file-card-inner {
+    background: var(--cb-surface-soft);
+    border-color: var(--cb-line);
+    color: var(--cb-ink);
+  }
+  :root[data-theme="dark"] .file-card-label { color: var(--cb-sub); }
+  :root[data-theme="dark"] .file-card-name { color: var(--cb-ink-strong); }
+  :root[data-theme="dark"] .file-card-meta,
+  :root[data-theme="dark"] .file-card-hint { color: var(--cb-muted-ink); }
+  :root[data-theme="dark"] .msg-time,
+  :root[data-theme="dark"] .chat-time { color: var(--cb-muted); }
+  :root[data-theme="dark"] .bubble-head,
+  :root[data-theme="dark"] .bubble-meta,
+  :root[data-theme="dark"] .thumb-meta { color: var(--cb-muted-ink); }
+  :root[data-theme="dark"] .msg-card a,
+  :root[data-theme="dark"] .msg-bubble a { color: var(--cb-accent); }
+
+  /* OG 카드 / 링크 미리보기 */
+  :root[data-theme="dark"] .og-card,
+  :root[data-theme="dark"] .og-preview,
+  :root[data-theme="dark"] .url-card {
+    background: var(--cb-surface-soft);
+    border: 1px solid var(--cb-line);
+    color: var(--cb-ink);
+  }
+  :root[data-theme="dark"] .og-card-title,
+  :root[data-theme="dark"] .og-card-desc { color: var(--cb-ink); }
+  :root[data-theme="dark"] .og-card-host { color: var(--cb-sub); }
+
+  /* chat-input 영역 — input + send 버튼 */
+  :root[data-theme="dark"] .chat-input {
+    background: var(--cb-surface);
+    border-top: 1px solid var(--cb-line);
+  }
+  :root[data-theme="dark"] .ci-input {
+    background: var(--cb-surface-soft) !important;
+    border: 1px solid var(--cb-line) !important;
+    color: var(--cb-ink) !important;
+  }
+  :root[data-theme="dark"] .ci-input::placeholder { color: var(--cb-muted); }
+  :root[data-theme="dark"] .ci-clip { color: var(--cb-sub); }
+  :root[data-theme="dark"] .ci-clip:hover { color: var(--cb-accent); }
+  /* ci-send 는 :root :root 의 alias (--accent → --cb-accent) 로 자동 cyan */
+
+  /* attach-menu 드롭다운 */
+  :root[data-theme="dark"] .attach-menu {
+    background: var(--cb-surface) !important;
+    border: 1px solid var(--cb-line) !important;
+    box-shadow: var(--cb-shadow-md);
+  }
+  :root[data-theme="dark"] .attach-menu-item { color: var(--cb-ink) !important; }
+  :root[data-theme="dark"] .attach-menu-item:hover {
+    background: var(--cb-accent-wash) !important;
+    color: var(--cb-accent) !important;
+  }
+
+  /* send-workbench (옛 메인 잔재, 트레이뷰에선 표시 X 일 수 있지만 안전) */
+  :root[data-theme="dark"] .send-workbench {
+    background: var(--cb-surface) !important;
+    border-bottom: 1px solid var(--cb-line) !important;
+  }
+  :root[data-theme="dark"] .send-workbench-desc { color: var(--cb-sub); }
+
+  /* actsheet (액션 시트 — 우클릭/드래그 시 카드) 다크 */
+  :root[data-theme="dark"] .actsheet {
+    background: var(--cb-surface);
+    border: 1px solid var(--cb-line);
+    color: var(--cb-ink);
+    box-shadow: var(--cb-shadow-md);
+  }
+  :root[data-theme="dark"] .actsheet-title { color: var(--cb-ink-strong); }
+  :root[data-theme="dark"] .actsheet-sub,
+  :root[data-theme="dark"] .actsheet-opt-label { color: var(--cb-sub); }
+  :root[data-theme="dark"] .actsheet-name { color: var(--cb-ink); }
+  :root[data-theme="dark"] .actsheet-thumb { background: var(--cb-surface-soft); }
+  :root[data-theme="dark"] .actsheet-close { color: var(--cb-sub); }
+  :root[data-theme="dark"] .actsheet-close:hover { color: var(--cb-ink); background: var(--cb-navy); }
+  :root[data-theme="dark"] .actsheet-btn {
+    background: var(--cb-navy);
+    border: 1px solid var(--cb-line);
+    color: var(--cb-ink);
+  }
+  :root[data-theme="dark"] .actsheet-btn:hover { background: var(--cb-navy-soft); }
+  /* 공유링크 만들기 = signature gradient (캐치박스 시그니처 — DESIGN_SYSTEM §4-2) */
+  :root[data-theme="dark"] .actsheet-btn.primary {
+    background: var(--cb-gradient-signature);
+    border-color: transparent;
+    color: #051018;
+    box-shadow: var(--cb-glow-accent);
+  }
+  :root[data-theme="dark"] .actsheet-btn.primary:hover {
+    filter: brightness(1.08);
+  }
+  :root[data-theme="dark"] .actsheet-opts {
+    background: var(--cb-surface-soft);
+    border-top: 1px solid var(--cb-line-soft);
+  }
+  :root[data-theme="dark"] .actsheet-opt-head { color: var(--cb-muted-ink); }
+  :root[data-theme="dark"] .actsheet-pw,
+  :root[data-theme="dark"] .actsheet-sel {
+    background: var(--cb-surface) !important;
+    border: 1px solid var(--cb-line) !important;
+    color: var(--cb-ink) !important;
+  }
+  :root[data-theme="dark"] .actsheet-pw::placeholder { color: var(--cb-muted); }
+
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-D9-d: 스크롤바 다크 톤 (WebView2/Chromium) —
+       라이트 스크롤바가 다크 배경에 _대비_ 되어 보이는 문제 해결.
+     ──────────────────────────────────────────────────────────── */
+  :root[data-theme="dark"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+  :root[data-theme="dark"] ::-webkit-scrollbar-track { background: transparent; }
+  :root[data-theme="dark"] ::-webkit-scrollbar-thumb {
+    background: var(--cb-navy);
+    border-radius: 4px;
+  }
+  :root[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: var(--cb-navy-soft); }
+
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-D9-e: QR 카드 — 시그니처 그라데이션 보더 (border-image).
+       QR 자체는 _흑백 유지_ (인식률 보장), 보더만 cyan→green.
+       background-image 이중 + clip padding-box / border-box 패턴 —
+       카드 본체는 surface, 보더만 그라데이션. 자식 selector 안 건드림.
+     ──────────────────────────────────────────────────────────── */
+  :root[data-theme="dark"] .qr-card {
+    background: var(--cb-surface);
+    border: 2px solid transparent;
+    border-radius: 14px;
+    background-image: linear-gradient(var(--cb-surface), var(--cb-surface)),
+                      var(--cb-gradient-signature);
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
+    box-shadow: 0 8px 24px rgba(34, 211, 238, 0.16);
+  }
+</style>
+</head>
+<body>
+
+<!-- 통합 드래그 hint overlay (드래그 시 즉시 표시, 분할 X) -->
+<div class="tdrop-hint" id="tdrop-hint" aria-hidden="true">
+  <div class="tdrop-hint-inner">
+    <span class="tdrop-hint-icon">📎</span>
+    <span>여기에 놓으면 바로 처리합니다</span>
+  </div>
+</div>
+
+<!-- 캐치박스 심볼 SVG (currentColor — 한 번 정의 후 어디서든 <use> 로 재사용) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="cbx-logo" viewBox="0 0 600 600">
+    <g transform="translate(0,600) scale(0.1,-0.1)" fill="currentColor">
+      <path d="M2934 4640 c-29 -9 -1017 -597 -1109 -660 -57 -39 -91 -97 -105 -180 -7 -45 -10 -284 -8 -760 3 -644 4 -698 21 -735 24 -52 60 -89 127 -129 711 -426 1058 -630 1083 -637 46 -13 99 -11 146 6 22 8 227 125 454 261 226 136 473 283 547 327 149 87 180 114 180 156 0 37 -19 53 -182 151 -114 69 -141 81 -164 76 -15 -4 -219 -120 -453 -258 -334 -197 -434 -252 -461 -252 -28 0 -111 45 -425 233 -214 128 -403 246 -420 262 l-30 29 0 555 0 555 25 24 c14 14 203 131 420 260 310 185 402 236 429 236 28 0 122 -52 447 -245 226 -135 425 -250 443 -256 22 -8 40 -8 61 0 50 17 297 170 304 187 13 35 6 81 -16 101 -23 20 -1037 623 -1128 670 -52 27 -138 38 -186 23z"/>
+      <path d="M2683 3702 c-172 -103 -313 -189 -313 -193 0 -11 634 -380 647 -375 12 5 429 251 566 334 31 19 57 38 57 41 0 8 -622 381 -635 381 -6 0 -150 -85 -322 -188z"/>
+      <path d="M2330 2997 l0 -354 292 -174 c161 -96 298 -175 305 -177 9 -3 12 70 10 349 l-2 353 -275 163 c-151 90 -287 171 -302 179 l-28 15 0 -354z"/>
+      <path d="M3378 3172 l-298 -177 0 -352 c0 -194 3 -353 8 -353 4 1 140 80 302 178 l295 177 3 353 c1 193 -1 352 -5 351 -5 0 -142 -80 -305 -177z"/>
+    </g>
+  </symbol>
+</svg>
+
+<header class="cb-drag-region">
+  <span class="brand">
+    <svg class="logo"><use href="#cbx-logo"/></svg>
+    <span class="text">CatchBox</span>
+  </span>
+  <span class="header-right">
+    <span class="conn-chip" id="conn-chip" data-state="checking">
+      <span class="dot"></span>
+      <span class="label">확인 중…</span>
+    </span>
+    <!-- Phase 5-R21d (2026-05-23): PC Manager 식 커스텀 컨트롤 (frameless 라 OS 컨트롤 없음) -->
+    <button type="button" class="win-ctrl win-min" id="win-min" title="최소화" aria-label="최소화">
+      <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
+    </button>
+    <button type="button" class="win-ctrl win-close" id="win-close" title="닫기" aria-label="닫기">
+      <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>
+    </button>
+  </span>
+</header>
+
+<div class="body">
+
+  <nav class="side">
+    <div class="nav-item active" data-pane="connect" title="연결">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+        <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+        <line x1="12" y1="20" x2="12.01" y2="20"/>
+      </svg>
+      연결
+    </div>
+    <div class="nav-item" data-pane="chat" title="채팅">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+      채팅
+    </div>
+    <div class="nav-item" data-pane="share" title="공유">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+        <polyline points="16 6 12 2 8 6"/>
+        <line x1="12" y1="2" x2="12" y2="15"/>
+      </svg>
+      공유
+    </div>
+    <div class="nav-item" data-pane="settings" title="설정">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+      </svg>
+      설정
+    </div>
+  </nav>
+
+  <main>
+
+    <!-- 연결 -->
+    <section class="pane active" data-pane="connect">
+      <div class="pane-title">폰 연결</div>
+      <!-- D9-af (2026-05-25): qr-actions 를 카드 밖으로, info-grid 제거, 이모지 제거. -->
+      <div class="qr-card">
+        <div id="qr-slot">
+          <div class="qr-skel">QR 준비 중…</div>
+        </div>
+        <div class="qr-hint">동일 Wi-Fi 연결 가능</div>
+      </div>
+      <div class="qr-actions">
+        <button type="button" class="qr-action-btn" id="qr-copy" title="폰 주소를 클립보드에 복사">
+          <span>주소 복사</span>
+        </button>
+        <button type="button" class="qr-action-btn" id="qr-refresh" title="QR 새로 받기">
+          <span>새로고침</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 채팅 — app-v4-tube.js (한달 자산) 통째 이식. -->
+    <section class="pane" data-pane="chat">
+      <div class="view active" id="view-catchtube">
+        <div class="module-title">
+          <h1>채팅</h1>
+          <span class="tag">폰으로 사진·영상·링크 보내기 · PC↔폰 메시지</span>
+        </div>
+
+        <div class="chat-layout chat-layout-single" id="tube-chat-layout">
+          <section class="chat-main">
+            <!-- 2026-05-21: 🗑 휴지통 workbench 제거 — 빈 채팅 우클릭으로 대체. -->
+
+            <div class="chat-body" id="chat-body">
+              <div class="chat-notif-anchor" id="chat-notif-anchor"></div>
+              <!-- 2026-05-21: 빈 상태 안내 제거 — 우상단 chip 으로 연결 상태 충분. -->
+              <div class="send-empty-state"></div>
+            </div>
+
+            <!-- Phase 5-R9 (2026-05-23): 통합 액션 시트 카드 — 단순화.
+                 발급 후 결과 화면 (URL/QR) 폐기 → 채팅 메시지로 결과 흐름.
+                 옵션 폼은 _발급 전_ 접힘으로 이동 + localStorage default. -->
+            <div class="actsheet" id="actsheet" aria-hidden="true">
+              <div class="actsheet-head">
+                <div class="actsheet-title" id="actsheet-title">파일 공유</div>
+                <button type="button" class="actsheet-close" id="actsheet-close" title="닫기">✕</button>
+              </div>
+
+              <div class="actsheet-file" id="actsheet-file">
+                <div class="actsheet-thumb" id="actsheet-thumb">📦</div>
+                <div class="actsheet-meta">
+                  <div class="actsheet-name" id="actsheet-name">파일</div>
+                  <div class="actsheet-sub" id="actsheet-sub"></div>
+                </div>
+              </div>
+
+              <!-- 액션 버튼 — 폰으로 보내기 / 공유링크 만들기 -->
+              <div class="actsheet-actions" id="actsheet-actions">
+                <button type="button" class="actsheet-btn" id="actsheet-btn-phone">
+                  📱 폰으로 보내기
+                </button>
+                <button type="button" class="actsheet-btn primary" id="actsheet-btn-share">
+                  🔗 공유링크 만들기
+                </button>
+              </div>
+
+              <!-- 옵션 폼 — 공유링크 만들 때 적용 (마지막 설정 기억) -->
+              <!-- Phase 6-D9-f (2026-05-25): 라벨/순서 재구성.
+                   기본 노출 = 암호 설정 + 업로드 허용 (자주 쓰는 2개)
+                   접기 안 (⚙ 고급 옵션) = 접속 요청 승인 / 공유 기간 제한 / 접근 횟수 제한 -->
+              <div class="actsheet-opts" id="actsheet-opts">
+                <!-- 기본 노출 (항상) -->
+                <div class="actsheet-opt-always">
+                  <!-- Phase 6-D9-t (2026-05-25): 비밀번호 입력칸을 토글과 같은 줄로 합침.
+                       옛 구조 (헬프 텍스트 + 별도 row + a1b2c3 placeholder) 폐기 — 공간 절약. -->
+                  <div class="actsheet-opt-row">
+                    <span class="actsheet-opt-label">🔒 암호 설정</span>
+                    <input type="text" class="actsheet-pw actsheet-pw-inline" id="actsheet-opt-pw" maxlength="8" autocomplete="off" style="display:none">
+                    <input type="checkbox" class="actsheet-tog" id="actsheet-opt-pw-toggle">
+                  </div>
+                  <div class="actsheet-opt-row">
+                    <span class="actsheet-opt-label">📤 업로드 허용</span>
+                    <input type="checkbox" class="actsheet-tog" id="actsheet-opt-upload">
+                  </div>
+                </div>
+
+                <!-- 고급 옵션 (접기) -->
+                <div class="actsheet-opt-head" id="actsheet-opt-toggle">
+                  <span>⚙ 고급 옵션</span>
+                  <span class="caret">▾</span>
+                </div>
+                <div class="actsheet-opt-body">
+                  <div class="actsheet-opt-row">
+                    <span class="actsheet-opt-label">🔔 접속 요청 승인</span>
+                    <input type="checkbox" class="actsheet-tog" id="actsheet-opt-knock">
+                  </div>
+                  <div class="actsheet-opt-row">
+                    <span class="actsheet-opt-label">⏱ 공유 기간 제한</span>
+                    <select class="actsheet-sel" id="actsheet-opt-expires">
+                      <option value="">미설정</option>
+                      <option value="1">1일</option>
+                      <option value="7">7일</option>
+                      <option value="30">30일</option>
+                      <option value="90">90일</option>
+                    </select>
+                  </div>
+                  <div class="actsheet-opt-row">
+                    <span class="actsheet-opt-label">🔢 접근 횟수 제한</span>
+                    <select class="actsheet-sel" id="actsheet-opt-max">
+                      <option value="">미설정</option>
+                      <option value="10">10회</option>
+                      <option value="50">50회</option>
+                      <option value="100">100회</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="actsheet-toast" id="actsheet-toast"></div>
+            </div>
+
+            <!-- Phase 6-D9-t (2026-05-25): + 버튼을 input 안으로 — ci-input-wrap 라운드 테두리로 묶음. -->
+            <div class="chat-input">
+              <div class="ci-input-wrap">
+                <div class="ci-clip" id="tubeClip" title="파일 첨부" onclick="V4.Attach&&V4.Attach.toggleMenu(event)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" style="stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round">
+                    <line x1="12" y1="5" x2="12" y2="19"/>
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                  <div class="attach-menu" id="tubeAttachMenu" onclick="event.stopPropagation()">
+                    <div class="attach-menu-item" onclick="V4.Attach&&V4.Attach.pickFiles()">📄 파일 선택</div>
+                    <div class="attach-menu-item" onclick="V4.Attach&&V4.Attach.pickFolder()">📁 폴더 선택</div>
+                  </div>
+                </div>
+                <input type="file" id="tubeFilePicker" multiple hidden onchange="V4.Attach&&V4.Attach.onPicked(event,false)">
+                <input type="file" id="tubeFolderPicker" webkitdirectory directory multiple hidden onchange="V4.Attach&&V4.Attach.onPicked(event,true)">
+                <textarea class="ci-input" id="tubeChatInput" rows="1"
+                  placeholder="메시지 입력"
+                  oninput="(function(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px';})(this)"
+                  onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();tubeChatSend();}"></textarea>
+              </div>
+              <div class="ci-send" onclick="tubeChatSend()" title="보내기">➤</div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- 공유 (Phase B 2026-05-21) — 옛 메인의 V4.Share UI 이식. -->
+    <section class="pane" data-pane="share">
+      <div class="module-title">
+        <h1>공유 관리</h1>
+      </div>
+
+      <!-- Phase 5-R12 (2026-05-23): 외부 공유 마스터 스위치 -->
+      <!-- Phase 5-R14 (2026-05-23): UPnP/IPv6 실패 시 두 가지 해결법 카드 추가
+           (옛 메인 V4.Settings.changeExtMode 의 manual mode UI 를 트레이뷰로 이식) -->
+      <div class="master-switch" id="master-switch">
+        <div class="ms-row">
+          <div class="ms-icon">🌐</div>
+          <div class="ms-body">
+            <div class="ms-title">외부 공유</div>
+            <div class="ms-sub" id="ms-sub">상태 확인 중…</div>
+          </div>
+          <input type="checkbox" class="ms-toggle" id="ms-toggle">
+        </div>
+        <div class="ms-notice" id="ms-notice" style="display:none"></div>
+
+        <!-- Phase 5-R14e (2026-05-23): 마스터 ON 인데 외부 연결 끊긴 케이스 경고.
+             공유기 전원 OFF / 포트포워딩 룰 삭제 / IP 변경 등으로 ready=false 되면 노출.
+             사용자가 _캐치박스 오류_ 가 아닌 _공유기 점검 필요_ 임을 명확히 인지하게. -->
+        <div class="ms-warn" id="ms-warn" style="display:none">
+          <div class="ms-warn-icon">⚠</div>
+          <div class="ms-warn-text">
+            <div class="ms-warn-title">외부 연결 끊김</div>
+            <div class="ms-warn-sub">발급한 링크가 작동하지 않을 수 있어요 · 공유기 상태 확인</div>
+          </div>
+          <button type="button" class="ms-warn-btn" id="ms-warn-retry">연결 확인</button>
+        </div>
+
+        <!-- Phase 5-R14c (2026-05-23): 다시 시도 성공 시 인라인 배너.
+             MS PC Manager 톤 — 가로 한 줄, 명사 위주, 약속/위협 단어 없음.
+             retry polling 이 external_ready=true 잡으면 노출 → 사용자가 × 누르거나 토글 ON 하면 닫힘. -->
+        <div class="ms-success" id="ms-success" style="display:none">
+          <div class="ms-success-icon">✓</div>
+          <div class="ms-success-text">
+            <div class="ms-success-title">외부 공유 준비됨</div>
+            <div class="ms-success-sub">위 토글을 켜서 시작하세요</div>
+          </div>
+          <button type="button" class="ms-success-x" id="ms-success-x" aria-label="닫기">×</button>
+        </div>
+
+        <!-- Phase 5-R18 (2026-05-23): OFF 확인 카드 폐기.
+             OFF = 단순 stop (링크 보존, middleware 가 외부 차단). 안내창 필요 없음. -->
+
+
+        <!-- Phase 5-R14d (2026-05-23): 두 가지 해결법 + 공통 [연결 확인] 버튼.
+             버튼은 두 카드 _밖_ 공통 위치 — 자동/수동 어느 쪽을 한 사용자든 같은 버튼 누름.
+             백엔드 retry_all 이 UPnP + ipify 공인 IP 감지 둘 다 시도. -->
+        <div class="ms-help" id="ms-help" style="display:none">
+          <!-- 방법 ① UPnP/IPv6 (추천) -->
+          <div class="ms-help-card">
+            <div class="ms-help-head">
+              <span class="ms-help-num">①</span>
+              <span class="ms-help-title">공유기 UPnP/IPv6 켜기 <span class="ms-help-badge">추천</span></span>
+            </div>
+            <div class="ms-help-body">
+              공유기 설정(예: <code>192.168.0.1</code>) 에서
+              <b>UPnP</b> 또는 <b>IPv6</b> 메뉴를 <b>사용함</b> 으로 변경하세요.<br>
+              포트포워딩 없이 자동 연결됩니다.
+            </div>
+          </div>
+
+          <!-- 방법 ② 수동 포트포워딩 -->
+          <div class="ms-help-card">
+            <div class="ms-help-head">
+              <span class="ms-help-num">②</span>
+              <span class="ms-help-title">공유기 포트포워딩 설정</span>
+            </div>
+            <div class="ms-help-body">
+              공유기의 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.
+              <div class="pf-grid">
+                <div class="pf-row">
+                  <span class="pf-lab">내부 IP</span>
+                  <code class="pf-val" id="pf-local-ip">—</code>
+                  <button type="button" class="pf-cp" data-pf="pf-local-ip">📋</button>
+                </div>
+                <div class="pf-row">
+                  <span class="pf-lab">내부 포트</span>
+                  <code class="pf-val" id="pf-local-port">—</code>
+                  <button type="button" class="pf-cp" data-pf="pf-local-port">📋</button>
+                </div>
+                <div class="pf-row">
+                  <span class="pf-lab">외부 포트</span>
+                  <code class="pf-val" id="pf-external-port">—</code>
+                  <button type="button" class="pf-cp" data-pf="pf-external-port">📋</button>
+                </div>
+              </div>
+              <!-- Phase 5-R14f: 수동 모드 _명시적_ 적용 (사용자 의사) -->
+              <button type="button" class="ms-help-manual" id="ms-help-manual">수동 모드 적용</button>
+              <div class="ms-help-manual-msg" id="ms-help-manual-msg"></div>
+            </div>
+          </div>
+
+          <!-- 공통 액션: 연결 확인 (UPnP/IPv6 만 재검증) -->
+          <button type="button" class="ms-help-retry" id="ms-help-retry">연결 확인</button>
+
+          <!-- 공식 카페 안내 -->
+          <div class="ms-help-cafe">
+            도움이 필요하면 공식 카페에서 다른 사용자와 함께 해결하세요.
+            <a href="#" id="ms-help-cafe-link" data-url="https://cafe.naver.com/catchbox">cafe.naver.com/catchbox</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 5-R19 (2026-05-23): cloud_urls 편집 UI 폐기.
+           PC OFF 폴백은 단일 catchbox.co.kr/offline 페이지로 통합.
+           backend API + KV 필드 + box meta data 는 Phase 2 프리미엄용으로 _보존_ (UI 만 숨김). -->
+
+      <!-- Phase 5-R13c (2026-05-23): 전체 카운트만 표시 + 새로고침 버튼 제거. -->
+      <div class="share-mgmt-toolbar">
+        <div class="share-filter-chips" id="share-filter-chips">
+          <button class="share-chip is-active" data-filter="all" type="button">전체 <span class="share-chip-count" id="share-count-all">0</span></button>
+        </div>
+        <div class="share-mgmt-actions" id="share-create-wrap">
+          <button class="share-mgmt-btn primary" id="share-create-btn" title="새 공유 만들기">＋ 만들기</button>
+          <div class="share-create-menu" id="share-create-menu" style="display:none">
+            <button type="button" class="share-create-menu-item" data-kind="file">파일 선택</button>
+            <button type="button" class="share-create-menu-item" data-kind="folder">폴더 선택</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 5-R13 (2026-05-23): 다중 선택 액션바 -->
+      <div class="share-bulk-bar" id="share-bulk-bar">
+        <span class="share-bulk-count" id="share-bulk-count">0개 선택</span>
+        <button class="share-bulk-btn" id="share-bulk-pause">⏸ 일괄 정지</button>
+        <button class="share-bulk-btn" id="share-bulk-resume">▶ 일괄 활성</button>
+        <button class="share-bulk-btn danger" id="share-bulk-delete">🗑 일괄 삭제</button>
+        <button class="share-bulk-btn" id="share-bulk-cancel">취소</button>
+      </div>
+
+      <div class="share-mgmt-list" id="share-mgmt-list">
+        <!-- Phase 5-R15 (2026-05-23): 빈 상태 텍스트 라인 제거. ＋ 만들기 버튼 자체가 안내 역할. -->
+        <div class="share-mgmt-empty" id="share-mgmt-empty" style="display:none"></div>
+        <div class="share-mgmt-loading" id="share-mgmt-loading">
+          <div class="share-loading-spinner"></div>
+          <div>불러오는 중…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 설정 (Phase 6-D4, 2026-05-24: 옛 메인 V4.Settings 의 5 항목 이식) -->
+    <section class="pane" data-pane="settings">
+      <div class="pane-title">설정</div>
+
+      <!-- 📁 저장 경로 — Phase 6-U24 (2026-05-26): 시스템 설정보다 우선이라 최상단.
+           기본/채팅 두 경로 각각 변경 + 외장하드 OK + 분리 시 자동 fallback. -->
+      <section class="settings-section">
+        <h2 class="settings-section-title">📁 저장 경로</h2>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">기본 다운로드</div>
+            <div class="settings-row-desc">폰에서 _보내기_ 메뉴로 받은 사진·파일이 저장됩니다.</div>
+            <div class="save-path-display" id="save-path-default-display">—</div>
+          </div>
+          <div class="save-path-actions">
+            <button class="settings-inline-btn ghost" id="save-path-default-pick" type="button">변경</button>
+            <button class="settings-inline-btn ghost" id="save-path-default-reset" type="button" style="display:none">기본값</button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">나와의 채팅</div>
+            <div class="settings-row-desc">모바일 채팅에서 _첨부_ 로 보낸 파일이 저장됩니다.</div>
+            <div class="save-path-display" id="save-path-chat-display">—</div>
+          </div>
+          <div class="save-path-actions">
+            <button class="settings-inline-btn ghost" id="save-path-chat-pick" type="button">변경</button>
+            <button class="settings-inline-btn ghost" id="save-path-chat-reset" type="button" style="display:none">기본값</button>
+          </div>
+        </div>
+
+        <div class="settings-inline-msg" id="save-path-msg" style="display:none"></div>
+      </section>
+
+      <!-- ⚙ 시스템 -->
+      <section class="settings-section">
+        <h2 class="settings-section-title">⚙ 시스템</h2>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">Windows 시작 시 자동 실행</div>
+            <div class="settings-row-desc">PC 켤 때 캐치박스가 자동으로 트레이에 상주합니다.</div>
+          </div>
+          <label class="settings-switch">
+            <input type="checkbox" id="set-autostart">
+            <span class="settings-switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">데스크탑 알림</div>
+            <div class="settings-row-desc">파일 도착 / 공유 접근 등을 Windows 알림으로 표시합니다.</div>
+          </div>
+          <label class="settings-switch">
+            <input type="checkbox" id="set-notifications">
+            <span class="settings-switch-slider"></span>
+          </label>
+        </div>
+
+        <!-- Phase 6-U5 (2026-05-25): 업로드 완료 시 탐색기 자동 열기 (퀵쉐어식) -->
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">업로드 완료 시 폴더 자동 열기</div>
+            <div class="settings-row-desc">폰에서 사진을 보내거나 손님이 업로드하면 받은 폴더를 자동으로 띄웁니다.</div>
+          </div>
+          <label class="settings-switch">
+            <input type="checkbox" id="set-auto-open-folder">
+            <span class="settings-switch-slider"></span>
+          </label>
+        </div>
+      </section>
+
+      <!-- ℹ️ 캐치박스 정보 -->
+      <section class="settings-section">
+        <h2 class="settings-section-title">ℹ️ 캐치박스 정보</h2>
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">앱 버전</div>
+            <div class="settings-row-desc">
+              새 버전이 있으면 한 번의 클릭으로 설치할 수 있어요.
+              <span id="app-version-label" class="settings-inline-tag">확인 중…</span>
+            </div>
+          </div>
+          <button class="settings-inline-btn ghost" id="app-update-btn">업데이트 확인</button>
+        </div>
+        <div class="settings-inline-msg" id="app-update-msg"></div>
+      </section>
+
+      <!-- 🛠 지원 -->
+      <section class="settings-section">
+        <h2 class="settings-section-title">🛠 지원</h2>
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">로그 내보내기</div>
+            <div class="settings-row-desc">문제가 생겼을 때 로그 파일을 묶어 내보내요. 개발자에게 전달해 주세요.</div>
+          </div>
+          <button class="settings-inline-btn ghost" id="export-logs-btn">📦 내보내기</button>
+        </div>
+        <div class="settings-inline-msg" id="export-logs-msg"></div>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">📢 공식 카페</div>
+            <div class="settings-row-desc">사용법·자주 묻는 질문·업데이트 소식 — <code>cafe.naver.com/catchbox</code></div>
+          </div>
+          <button class="settings-inline-btn ghost" id="cafe-btn">🚀 방문하기</button>
+        </div>
+      </section>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ───── 사이드바 메뉴 전환 ─────
+  var navs  = document.querySelectorAll(".nav-item");
+  var panes = document.querySelectorAll(".pane");
+  navs.forEach(function (el) {
+    el.addEventListener("click", function () {
+      var target = el.getAttribute("data-pane");
+      navs.forEach(function (n) { n.classList.toggle("active", n === el); });
+      panes.forEach(function (p) {
+        p.classList.toggle("active", p.getAttribute("data-pane") === target);
+      });
+      // 2026-05-21 (Phase B): 공유 pane 진입 시 V4.Share 자동 로드 (옛 메인의 switchView 훅 대체).
+      if (target === "share" && window.V4 && window.V4.Share && typeof window.V4.Share.activate === "function") {
+        try { window.V4.Share.activate(); } catch (e) { console.warn("[tray] V4.Share.activate failed:", e); }
+      }
+      // Phase 6-D4 (2026-05-24): 설정 pane 진입 시 config 로드
+      if (target === "settings" && window.TraySettings && typeof window.TraySettings.load === "function") {
+        try { window.TraySettings.load(); } catch (e) { console.warn("[tray] TraySettings.load failed:", e); }
+      }
+    });
+  });
+
+  // ───── Phase 6-D4 (2026-05-24): 설정 pane — 옛 V4.Settings _패턴 그대로_ 이식 ─────
+  //   사용자: "오류가 너무 많아서 2시간 넘게 고생한 기억" → 옛 패턴 _그대로_ 가져옴.
+  //   핵심 1: toggleAutostart 는 /api/set-autostart + /api/config 둘 다 호출 (트레이 메뉴 동기화).
+  //   핵심 2: WS config_update broadcast 수신 → _applyExternal(key, value) 로 체크박스 갱신.
+  //   핵심 3: _safeSetChecked — 사용자가 클릭 중 (focus) 인 컨트롤은 안 덮어씀.
+  //   참조: frontend/app-v4-tube.js V4.Settings (line 2320~), config_update 핸들러 (line 1088).
+  window.TraySettings = (function () {
+    var S = {};
+    var _cache = {};
+    var _loaded = false;
+    var _bound = false;
+
+    async function _api(path, opts) {
+      try {
+        var r = await fetch(path, opts || {});
+        return await r.json();
+      } catch (e) { return null; }
+    }
+
+    // 옛 V4.Settings _safeSetChecked / _safeSetValue 그대로
+    function _safeSetChecked(el, checked) {
+      if (!el) return;
+      if (document.activeElement === el) return;
+      var next = !!checked;
+      if (el.checked === next) return;
+      el.checked = next;
+    }
+
+    function _setMsg(elId, text, kind) {
+      var el = document.getElementById(elId);
+      if (!el) return;
+      el.textContent = text || "";
+      el.className = "settings-inline-msg" + (kind ? " " + kind : "");
+    }
+
+    function _toast(text, kind) {
+      if (typeof window.showToast === "function") {
+        window.showToast(text, kind || "info");
+      } else if (window.V4 && typeof window.V4.toast === "function") {
+        window.V4.toast(text, kind || "info");
+      }
+    }
+
+    // 옛 V4.Settings._save 패턴 — ConfigUpdateRequest schema {data: {...}}
+    async function _save(patch) {
+      Object.assign(_cache, patch);
+      try {
+        var r = await _api("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: patch }),
+        });
+        if (r && r.success === false) console.warn("[TraySettings] save rejected:", r);
+      } catch (e) {
+        console.warn("[TraySettings] save failed:", e);
+      }
+    }
+
+    // ★ 옛 V4.Settings.toggleAutostart _100% 복제_.
+    //   1) /api/set-autostart — 레지스트리 즉시 반영 (backend.tray.set_autostart)
+    //   2) /api/config — autostart_enabled 도 저장 (다음 부팅·트레이 메뉴 기준)
+    //   둘 다 안 부르면 트레이 메뉴 체크박스와 어긋남.
+    S.toggleAutostart = async function (enabled) {
+      var on = !!enabled;
+      try {
+        await _api("/api/set-autostart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: on }),
+        });
+      } catch (_) {}
+      await _save({ autostart_enabled: on });
+      _toast(on ? "✅ Windows 시작 시 자동 실행 켰어요" : "⏸ 자동 실행 껐어요", "info");
+    };
+
+    S.toggleNotifications = async function (enabled) {
+      var on = !!enabled;
+      await _save({ notifications_enabled: on });
+      _toast(on ? "🔔 알림 켰어요" : "🔕 알림 껐어요", "info");
+    };
+
+    // Phase 6-U5 (2026-05-25): 업로드 완료 시 폴더 자동 열기 토글
+    S.toggleAutoOpenFolder = async function (enabled) {
+      var on = !!enabled;
+      await _save({ auto_open_uploaded_folder: on });
+      _toast(on ? "📂 폴더 자동 열기 켰어요" : "🚫 자동 열기 껐어요", "info");
+    };
+
+    // Phase 6-U5: 외부에서 config 값 읽기 (WS listener 등). _cache private 유지.
+    S.getConfig = function (key, defaultVal) {
+      if (!key) return _cache;
+      var v = _cache[key];
+      return (v === undefined) ? defaultVal : v;
+    };
+
+    // ★ WS config_update broadcast 수신 — 트레이 메뉴에서 토글 시 settings UI 자동 갱신
+    S._applyExternal = function (key, value) {
+      try { _cache[key] = value; } catch (_) {}
+      var map = {
+        "notifications_enabled":      "set-notifications",
+        "autostart_enabled":          "set-autostart",
+        "auto_open_uploaded_folder":  "set-auto-open-folder",
+      };
+      var elId = map[key];
+      if (!elId) return;
+      var el = document.getElementById(elId);
+      if (el && el.type === "checkbox") {
+        _safeSetChecked(el, value !== false);
+      }
+    };
+
+    async function _refreshAppVersion() {
+      var label = document.getElementById("app-version-label");
+      if (!label) return;
+      try {
+        var r = await _api("/api/check-update");
+        if (!r || r.success === false) {
+          label.textContent = "버전 확인 실패";
+          label.className = "settings-inline-tag is-err";
+          return;
+        }
+        var cur = r.current_version || "?";
+        var lat = r.latest_version || "";
+        if (r.update_available && lat) {
+          label.innerHTML = "현재 " + cur + " · <b>새 버전 " + lat + "</b>";
+          label.className = "settings-inline-tag is-warn";
+        } else {
+          label.textContent = "현재 " + cur + " · 최신";
+          label.className = "settings-inline-tag is-ok";
+        }
+      } catch (_) {
+        label.textContent = "버전 확인 실패";
+        label.className = "settings-inline-tag is-err";
+      }
+    }
+
+    S.load = async function () {
+      var r = await _api("/api/config");
+      var cfg = (r && r.success) ? r.config : (r || {});
+      _cache = cfg || {};
+      _loaded = true;
+      var autostartEl = document.getElementById("set-autostart");
+      var notifEl = document.getElementById("set-notifications");
+      var autoOpenEl = document.getElementById("set-auto-open-folder");
+      _safeSetChecked(autostartEl, _cache.autostart_enabled !== false);
+      _safeSetChecked(notifEl,     _cache.notifications_enabled !== false);
+      // Phase 6-U5: 새 옵션 default = true (퀵쉐어식 친절 — 사용자가 OFF 가능)
+      _safeSetChecked(autoOpenEl,  _cache.auto_open_uploaded_folder !== false);
+      _refreshAppVersion();
+      if (_bound) return;
+      _bound = true;
+      // 이벤트 한 번만 바인딩 — change 시 옛 V4.Settings 호출 패턴 그대로
+      if (autostartEl) {
+        autostartEl.addEventListener("change", function () {
+          S.toggleAutostart(autostartEl.checked);
+        });
+      }
+      if (notifEl) {
+        notifEl.addEventListener("change", function () {
+          S.toggleNotifications(notifEl.checked);
+        });
+      }
+      if (autoOpenEl) {
+        autoOpenEl.addEventListener("change", function () {
+          S.toggleAutoOpenFolder(autoOpenEl.checked);
+        });
+      }
+      var updateBtn = document.getElementById("app-update-btn");
+      if (updateBtn) {
+        // 옛 V4.Settings.checkAppUpdate (app-v4-tube.js:2646) 패턴 그대로.
+        //   확인 → 새 버전이면 "지금 설치" 링크 → 클릭 시 POST /api/do-update.
+        updateBtn.addEventListener("click", async function () {
+          updateBtn.disabled = true;
+          var origText = updateBtn.textContent;
+          updateBtn.textContent = "확인 중…";
+          var msg = document.getElementById("app-update-msg");
+          _setMsg("app-update-msg", "🔍 최신 버전 확인 중…", "");
+          try {
+            var r = await _api("/api/check-update");
+            if (!r || r.success === false) {
+              _setMsg("app-update-msg",
+                "⚠ 확인 실패: " + ((r && r.error) || "네트워크 오류"), "err");
+            } else if (r.update_available && r.download_url) {
+              var latest = r.latest_version || "";
+              if (msg) {
+                msg.innerHTML = "🎁 새 버전 <b>" + latest +
+                  "</b> 이 준비됐어요 · <a href=\"#\" id=\"app-do-update-link\">지금 설치</a>";
+                msg.className = "settings-inline-msg ok";
+              }
+              var link = document.getElementById("app-do-update-link");
+              if (link) {
+                link.onclick = async function (ev) {
+                  ev.preventDefault();
+                  link.textContent = "설치 중…";
+                  try {
+                    var ur = await _api("/api/do-update", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ download_url: r.download_url }),
+                    });
+                    if (ur && ur.success) {
+                      _setMsg("app-update-msg",
+                        "✅ 인스톨러를 실행했어요. 잠시 후 캐치박스가 재시작됩니다.", "ok");
+                    } else {
+                      _setMsg("app-update-msg",
+                        "⚠ 설치 실행 실패: " + ((ur && ur.error) || ""), "err");
+                    }
+                  } catch (e) {
+                    _setMsg("app-update-msg", "⚠ 네트워크 오류: " + e.message, "err");
+                  }
+                };
+              }
+            } else {
+              _setMsg("app-update-msg", "✅ 이미 최신 버전이에요.", "ok");
+            }
+            _refreshAppVersion();
+          } catch (e) {
+            _setMsg("app-update-msg", "⚠ 네트워크 오류: " + e.message, "err");
+          } finally {
+            updateBtn.disabled = false;
+            updateBtn.textContent = origText || "업데이트 확인";
+          }
+        });
+      }
+      var logsBtn = document.getElementById("export-logs-btn");
+      if (logsBtn) {
+        logsBtn.addEventListener("click", async function () {
+          _setMsg("export-logs-msg", "로그 묶는 중…", "");
+          var rr = await _api("/api/export-logs", { method: "POST" });
+          if (rr && rr.success) {
+            _setMsg("export-logs-msg", "✓ 저장 위치: " + (rr.path || ""), "ok");
+          } else {
+            _setMsg("export-logs-msg", "내보내기 실패", "err");
+          }
+        });
+      }
+      var cafeBtn = document.getElementById("cafe-btn");
+      if (cafeBtn) {
+        cafeBtn.addEventListener("click", function () {
+          window.open("https://cafe.naver.com/catchbox", "_blank");
+        });
+      }
+      // Phase 6-U24 (2026-05-26): 저장 경로 — pick/reset 버튼 바인딩 (한 번만)
+      _bindSavePathButtons();
+    };
+
+    // ─── Phase 6-U24 (2026-05-26): 저장 경로 설정 ───
+    // Phase 6-U26: WS save_path_changed 이벤트로 외부 갱신 가능하도록 S 에 노출
+    S._refreshSavePaths = function () { return _refreshSavePaths(); };
+    async function _refreshSavePaths() {
+      try {
+        var r = await _api("/api/system/save-paths");
+        if (!r || !r.ok) return;
+        // Phase 6-U27/U29: 절대경로 풀패스 → 짧은 표시.
+        //   Downloads\CatchBox 가 _브랜드 단위_ — 그 패턴 포함 시 _Downloads\CatchBox\X_ 형식
+        //   유지 (사용자 보고: "CatchBox\나와의 채팅" 이상하다 → "Downloads\CatchBox\나와의 채팅" 정상).
+        function _shortPath(p) {
+          if (!p) return "—";
+          var win = String(p).replace(/\//g, "\\");
+          var idx = win.toLowerCase().indexOf("downloads\\catchbox");
+          if (idx >= 0) return win.slice(idx);
+          var parts = win.split("\\").filter(Boolean);
+          if (parts.length <= 2) return win;
+          return parts.slice(-2).join("\\");
+        }
+        ["default", "chat"].forEach(function (k) {
+          var info = r[k] || {};
+          var disp = document.getElementById("save-path-" + k + "-display");
+          var resetBtn = document.getElementById("save-path-" + k + "-reset");
+          if (disp) {
+            disp.textContent = _shortPath(info.effective || r.fallback);
+            var isFallback = info.configured && info.effective !== info.configured;
+            disp.classList.toggle("is-fallback", !!isFallback);
+            if (isFallback) {
+              disp.title = "설정 경로 무효 (외장하드 분리?) — 기본 경로로 자동 fallback 중\n전체 경로: " + info.effective;
+            } else {
+              disp.title = info.effective || "";  // hover 시 풀패스 확인 가능
+            }
+          }
+          if (resetBtn) {
+            resetBtn.style.display = info.is_default ? "none" : "";
+          }
+        });
+      } catch (e) {
+        console.warn("[save-paths] refresh failed:", e);
+      }
+    }
+    function _bindSavePathButtons() {
+      ["default", "chat"].forEach(function (k) {
+        var pickBtn = document.getElementById("save-path-" + k + "-pick");
+        var resetBtn = document.getElementById("save-path-" + k + "-reset");
+        if (pickBtn && !pickBtn._bound) {
+          pickBtn._bound = true;
+          pickBtn.addEventListener("click", async function () {
+            pickBtn.disabled = true;
+            var orig = pickBtn.textContent;
+            pickBtn.textContent = "선택 중…";
+            try {
+              var r = await _api("/api/system/save-paths/pick", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind: k }),
+              });
+              if (r && r.ok) {
+                _setSavePathMsg("✓ 저장 경로 변경됨: " + (r.effective || ""), "ok");
+                await _refreshSavePaths();
+              } else if (r && r.cancelled) {
+                _setSavePathMsg("", "");
+              } else {
+                _setSavePathMsg("⚠ " + ((r && r.error) || "선택 실패"), "err");
+              }
+            } catch (e) {
+              _setSavePathMsg("⚠ 네트워크 오류: " + e.message, "err");
+            } finally {
+              pickBtn.disabled = false;
+              pickBtn.textContent = orig || "변경";
+            }
+          });
+        }
+        if (resetBtn && !resetBtn._bound) {
+          resetBtn._bound = true;
+          resetBtn.addEventListener("click", async function () {
+            try {
+              var r = await _api("/api/system/save-paths/reset", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind: k }),
+              });
+              if (r && r.ok) {
+                _setSavePathMsg("✓ 기본 경로로 되돌렸어요", "ok");
+                await _refreshSavePaths();
+              } else {
+                _setSavePathMsg("⚠ " + ((r && r.error) || "되돌리기 실패"), "err");
+              }
+            } catch (e) {
+              _setSavePathMsg("⚠ 네트워크 오류: " + e.message, "err");
+            }
+          });
+        }
+      });
+      _refreshSavePaths();
+    }
+    function _setSavePathMsg(text, kind) {
+      var el = document.getElementById("save-path-msg");
+      if (!el) return;
+      el.textContent = text || "";
+      el.style.display = text ? "" : "none";
+      el.className = "settings-inline-msg" + (kind === "ok" ? " ok" : kind === "err" ? " err" : "");
+      if (text && kind === "ok") {
+        setTimeout(function () { el.style.display = "none"; }, 3500);
+      }
+    }
+
+    return S;
+  })();
+
+  // ───── switchView stub — V4.Share 가 ⚙ 설정 / + 만들기 액션에서 호출 ─────
+  // tray-view 는 자체 nav 라 옛 메인의 switchView SPA 함수가 없음. share 카드의
+  // ⚙ 설정 버튼은 V4.Box._nav + SharePopupV5 의존 → 옛 메인 화면이 필요.
+  // tray 에선 안내 토스트만 — 사용자가 트레이 우클릭 "옛 메인 화면 (디버그)" 로 진입.
+  window.switchView = function (viewId, modKey) {
+    if (viewId === "view-catchbox" || viewId === "view-share") {
+      if (window.V4 && typeof window.V4.toast === "function") {
+        window.V4.toast("이 기능은 옛 메인 화면에서 동작 — 트레이 우클릭 → '옛 메인 화면 (디버그)'", "warn");
+      }
+    }
+    return false;
+  };
+  // Phase 5-R15 (2026-05-23): _trayOpenLegacyShare 폐기 (＋ 만들기 → pick_for_share 로 직접 다이얼로그).
+
+  // Phase 5-R21d (2026-05-23): 헤더의 — / ✕ 버튼 → pywebview API (frameless 라 OS 컨트롤 X)
+  (function _bindWinCtrls(){
+    var $min   = document.getElementById("win-min");
+    var $close = document.getElementById("win-close");
+    function _callApi(name) {
+      try {
+        var api = window.pywebview && window.pywebview.api;
+        if (api && typeof api[name] === "function") {
+          api[name]();
+        }
+      } catch (_) {}
+    }
+    if ($min)   $min.addEventListener("click", function(ev){ ev.preventDefault(); _callApi("minimize_tray"); });
+    if ($close) $close.addEventListener("click", function(ev){ ev.preventDefault(); _callApi("hide_tray"); });
+  })();
+
+  // ───── 연결 chip — V4.phoneStatus 단일 소스 구독 (HTTP 폴링 없음) ─────
+  // 2026-05-21: 이전 구현은 /api/v4/mobile/info (404) → 무조건 "오프라인" 버그.
+  //   이제 'cb:phone-status' 이벤트 (백엔드 mobile_status WS) 만 듣고 chip 갱신.
+  function setConn(state, label) {
+    var chip = document.getElementById("conn-chip");
+    if (!chip) return;
+    chip.dataset.state = state;
+    var lbl = chip.querySelector(".label");
+    if (lbl) lbl.textContent = label;
+  }
+  function applyChipFromState() {
+    var s = (window.V4 && window.V4.phoneStatus) || null;
+    if (!s) { setConn("offline", "오프라인"); return; }
+    if (s.connected) setConn("online", (s.name || "mobile") + " 연결됨");
+    else             setConn("offline", "오프라인");
+  }
+  window.addEventListener("cb:phone-status", applyChipFromState);
+  applyChipFromState();  // 첫 회 — V4.phoneStatus 가 이미 있으면 즉시 반영
+
+  // Phase 6-D9-am (2026-05-25): 모바일 → PC 메시지 도착 시 트레이뷰 raise + flash + chat 페인.
+  //   다른 메신저 (카톡/디스코드) 패턴 답습 — JS 가 WS 받으면 pywebview bridge 호출.
+  //   bridge.raise_for_message() = _기존_ 트레이뷰 윈도우만 show/restore (새 윈도우 생성 X).
+  //   D9-ak/al 의 backend 직접 호출 race condition 회피.
+  //
+  //   사용자 명시:
+  //     - 소리 X (winsound 호출 안 함)
+  //     - 토스트 알림 X (winotify 호출 안 함)
+  //     - 작업표시줄 깜빡임만 (FlashWindowEx FLASHW_TRAY)
+  (function _bindMobileMessageRaise() {
+    try {
+      var ws = new WebSocket("ws://" + location.host + "/api/ws/progress");
+      ws.addEventListener("message", function (ev) {
+        try {
+          var msg = JSON.parse(ev.data);
+          if (!msg || msg.type !== "catchlink_new" || !msg.message) return;
+          var m = msg.message;
+
+          // Phase 6-U5 (2026-05-25): upload_complete 카드 도착 시:
+          //   1. raise + chat 페인 자동 전환 (보내기 / 게스트 업로드 둘 다)
+          //   2. 설정 토글 ON 이면 backend 가 받은 폴더 탐색기 자동 열기 (퀵쉐어식)
+          //   채팅 (mobile_chat) 은 명시적 X — 썸네일로 충분.
+          if (m.type === "upload_complete" && m.content) {
+            var src = (m.content || {}).source || "";
+            if (src === "mobile_send" || src === "guest_upload") {
+              // (1) trayview raise + flash
+              try {
+                if (window.pywebview && window.pywebview.api && window.pywebview.api.raise_for_message) {
+                  window.pywebview.api.raise_for_message();
+                }
+              } catch (_) {}
+              // (2) chat 페인 자동 전환 (다른 페인일 때만)
+              var apx = document.querySelector('.pane.active');
+              if (!(apx && apx.getAttribute('data-pane') === 'chat')) {
+                var navChatX = document.querySelector('.nav-item[data-pane="chat"]');
+                if (navChatX) navChatX.click();
+              }
+              // (3) 자동 탐색기 (설정 토글 ON 이면). default ON (퀵쉐어식).
+              var autoOpen = true;
+              try {
+                if (window.TraySettings && typeof window.TraySettings.getConfig === "function") {
+                  autoOpen = window.TraySettings.getConfig("auto_open_uploaded_folder", true) !== false;
+                }
+              } catch (_) {}
+              if (autoOpen) {
+                // Phase 6-U5 fix: 경로 정정 /api/system/open-folder → /api/open-folder
+                try {
+                  fetch("/api/open-folder", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ path: "", subfolder: m.content.subfolder || "" }),
+                  }).catch(function () {});
+                } catch (_) {}
+              }
+            }
+            return;
+          }
+
+          // 기존 D9-am — 모바일 → PC 채팅 메시지 도착 시 raise + chat 페인
+          var isMobile = (m.origin === "mobile" || m.direction === "mobile_to_pc");
+          if (!isMobile) return;
+          try {
+            if (window.pywebview && window.pywebview.api && window.pywebview.api.raise_for_message) {
+              window.pywebview.api.raise_for_message();
+            }
+          } catch (_) {}
+          var activePane = document.querySelector('.pane.active');
+          if (activePane && activePane.getAttribute('data-pane') === 'chat') return;
+          var navChat = document.querySelector('.nav-item[data-pane="chat"]');
+          if (navChat) navChat.click();
+        } catch (_) {}
+      });
+    } catch (e) {
+      console.warn("[tray-view] mobile-message WS bind failed:", e);
+    }
+  })();
+
+  // 2026-05-22: QR 코드 — 옛 ui app-v4-phone.js 패턴 그대로 (V4.api + '/phone/qr').
+  //   잘못 호출하던 /api/v4/mobile/info (404) 코드 폐기. 백엔드 endpoint:
+  //     GET /api/v4/phone/qr     → QR PNG 직접 반환
+  //     GET /api/v4/phone/status → { lan_url, ... }
+  // Phase 6-D9-w (2026-05-25): URL 박스 → 주소 복사 + 새로고침 두 버튼.
+  //   lan_url 은 DOM 에 안 노출, 모듈 내부 변수에 보유.
+  (function _loadQrAndAddress() {
+    var _phoneLanUrl = "";  // 클립보드 복사용 캐시
+
+    // Phase 6-U33 (2026-05-26): 옛 /api/v4/phone/* 폐기 (api_v4_phone.py 5/14 이전 모듈 제거).
+    //   살아있는 /api/mobile/qr-image (QR PNG) + /api/mobile/qrcode-info (URL 정보) 로 갱신.
+    function renderQr() {
+      var qrSlot = document.getElementById("qr-slot");
+      if (!qrSlot) return;
+      qrSlot.innerHTML =
+        '<img src="/api/mobile/qr-image?t=' + Date.now() +
+        '" alt="폰 QR" style="width:100%;height:100%;display:block;border-radius:14px;object-fit:contain;" />';
+    }
+    function fetchLanUrl() {
+      fetch("/api/mobile/qrcode-info", { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          // qrcode-info 응답: { success, url, qr_image_url }
+          if (d && d.url) _phoneLanUrl = String(d.url);
+        })
+        .catch(function (err) { console.warn("[tray-view] /mobile/qrcode-info failed:", err); });
+    }
+
+    // 첫 회 렌더 + 주소 fetch
+    renderQr();
+    fetchLanUrl();
+
+    // 주소 복사 버튼
+    var $copy = document.getElementById("qr-copy");
+    if ($copy) {
+      $copy.addEventListener("click", function () {
+        var url = _phoneLanUrl;
+        if (!url) {
+          // lan_url 아직 못 받았으면 한번 더 시도 후 복사
+          fetchLanUrl();
+          setTimeout(function () { if (_phoneLanUrl) doCopy(_phoneLanUrl); }, 200);
+          return;
+        }
+        doCopy(url);
+      });
+      function doCopy(text) {
+        var done = function () {
+          var orig = $copy.innerHTML;
+          $copy.classList.add("copied");
+          $copy.innerHTML = '<span>복사됨</span>';
+          setTimeout(function () {
+            $copy.classList.remove("copied");
+            $copy.innerHTML = orig;
+          }, 1200);
+        };
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(legacyCopy);
+          } else { legacyCopy(); }
+        } catch (_) { legacyCopy(); }
+        function legacyCopy() {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select();
+          try { document.execCommand("copy"); done(); } catch (_) {}
+          document.body.removeChild(ta);
+        }
+      }
+    }
+
+    // 새로고침 버튼 — QR PNG cache-bust + lan_url 다시 fetch
+    var $refresh = document.getElementById("qr-refresh");
+    if ($refresh) {
+      $refresh.addEventListener("click", function () {
+        renderQr();
+        fetchLanUrl();
+        // 짧은 spin 피드백
+        $refresh.style.transition = "transform 0.4s ease";
+        $refresh.style.transform = "rotate(360deg)";
+        setTimeout(function () {
+          $refresh.style.transition = "";
+          $refresh.style.transform = "";
+        }, 400);
+      });
+    }
+  })();
+
+  // Phase 5-R14d (2026-05-23): 연결 pane 외부 공유 카드 — 상태별 정확 표시 + 클릭 시 공유 pane 으로.
+  //   /api/system/external-share/status 사용 (마스터 스위치와 동일 출처 → 일관성).
+  //   상태:
+  //     enabled=true            → "켜짐"
+  //     enabled=false ready=true  → "준비됨"
+  //     enabled=false ready=false → "설정 필요"
+  function _refreshConnectShareCard() {
+    fetch("/api/system/external-share/status", { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (d) {
+        var el = document.getElementById("info-share");
+        if (!el) return;
+        if (d && d.enabled) {
+          el.textContent = "켜짐";
+        } else if (d && d.external_ready) {
+          el.textContent = "준비됨";
+        } else {
+          el.textContent = "설정 필요";
+        }
+      })
+      .catch(function () {
+        var el = document.getElementById("info-share");
+        if (el) el.textContent = "확인 필요";
+      });
+  }
+  _refreshConnectShareCard();
+
+  // 외부 공유 카드 클릭 → 공유 pane 으로 이동
+  var shareCard = document.getElementById("card-share");
+  if (shareCard) {
+    shareCard.addEventListener("click", function () {
+      var navShare = document.querySelector('.nav-item[data-pane="share"]');
+      if (navShare) navShare.click();
+    });
+  }
+
+  // 토글 broadcast 들으면 카드도 갱신 (마스터 스위치 ON/OFF + [연결 확인] 완료 모두 반영)
+  try {
+    var _wsConn = new WebSocket("ws://" + location.host + "/api/ws/progress");
+    _wsConn.addEventListener("message", function (ev) {
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg && (msg.type === "external_share_toggle" || msg.type === "direct_share_retry_done")) {
+          _refreshConnectShareCard();
+        }
+        // Phase 6-D4 (2026-05-24): 트레이 메뉴 토글 → settings UI 동기화
+        //   옛 app-v4-tube.js line 1088 패턴 그대로.
+        if (msg && msg.type === "config_update" && msg.key) {
+          if (window.TraySettings && typeof window.TraySettings._applyExternal === "function") {
+            try { window.TraySettings._applyExternal(msg.key, msg.value); } catch (_) {}
+          }
+        }
+        // Phase 6-U26 (2026-05-26): 모바일에서 저장 경로 변경 → 트레이뷰 자동 갱신
+        if (msg && msg.type === "save_path_changed") {
+          if (window.TraySettings && typeof window.TraySettings._refreshSavePaths === "function") {
+            try { window.TraySettings._refreshSavePaths(); } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    });
+  } catch (_) {}
+
+  // Phase 5-R14e (2026-05-23): 연결 pane 진입 시마다 자동 status 갱신.
+  //   /api/system/external-share/status 는 메모리 조회 (수 ms) — 매번 호출해도 부담 0.
+  //   사용자가 공유기 만지고 돌아왔을 때 즉시 최신 상태로 보임.
+  var connectNav = document.querySelector('.nav-item[data-pane="connect"]');
+  if (connectNav) {
+    connectNav.addEventListener("click", function () {
+      setTimeout(_refreshConnectShareCard, 50);
+    });
+  }
+
+  // 3) 저장 폴더 클릭 → 탐색기 열기 (Phase 2: open-folder endpoint)
+  var folderBtn = document.getElementById("card-folder");
+  if (folderBtn) {
+    folderBtn.addEventListener("click", function () {
+      fetch("/api/v4/box/open-folder", { method: "POST", credentials: "same-origin" })
+        .catch(function () { console.warn("[tray-view] open-folder endpoint not implemented yet"); });
+    });
+  }
+
+  // ──────────────────────────────────────────────────────────────────────
+  // Phase 5-R12 (2026-05-23): 외부 공유 마스터 스위치 컨트롤.
+  //   - 페이지 로드 시 status 조회 → 토글 + 안내 텍스트 hydrate
+  //   - 토글 변경 → /api/system/external-share/toggle 호출
+  //   - OFF → 모든 V5 링크 자동 삭제 (백엔드가) + 공유 pane 새로고침
+  //   - ON 실패 (UPnP 못 잡힘) → 안내 + 토글 OFF 유지
+  //   - WS broadcast 듣고 다른 client (트레이뷰 여러 개) 자동 동기화
+  // ──────────────────────────────────────────────────────────────────────
+  (function _bindMasterSwitch(){
+    var $sw   = document.getElementById("ms-toggle");
+    var $sub  = document.getElementById("ms-sub");
+    var $notice = document.getElementById("ms-notice");
+    var $card = document.getElementById("master-switch");
+    // Phase 5-R14: 해결법 카드 + 포트포워딩 정보 element
+    var $help  = document.getElementById("ms-help");
+    var $pfLocalIp   = document.getElementById("pf-local-ip");
+    var $pfLocalPort = document.getElementById("pf-local-port");
+    var $pfExtPort   = document.getElementById("pf-external-port");
+    var $retryBtn    = document.getElementById("ms-help-retry");
+    // Phase 5-R14b: 성공 배너 (R18: OFF 확인 카드 폐기)
+    var $success    = document.getElementById("ms-success");
+    var $successX   = document.getElementById("ms-success-x");
+    // Phase 5-R14e: 마스터 ON + ready=false 경고 배너
+    var $warn       = document.getElementById("ms-warn");
+    var $warnRetry  = document.getElementById("ms-warn-retry");
+    // polling 중복 방지
+    var _pollTimer = null;
+    // 성공 배너 노출 중에는 다음 status refresh 가 배너를 덮지 않게 lock
+    var _successShown = false;
+    if (!$sw) return;
+
+    function _renderStatus(s) {
+      var enabled = !!(s && s.enabled);
+      $sw.checked = enabled;
+      $card.classList.toggle("is-on", enabled);
+      // Phase 5-R14: 포트포워딩 정보는 status 응답에 항상 포함 → 미리 채워둠 (notice 노출과 무관).
+      if (s) {
+        var lip = (s.local_ip || "").trim();
+        var lpt = (s.local_port ? String(s.local_port) : "");
+        if ($pfLocalIp)   $pfLocalIp.textContent   = lip || "—";
+        if ($pfLocalPort) $pfLocalPort.textContent = lpt || "—";
+        // 외부 포트 = 내부 포트 동일 (가장 흔한 1:1 매핑 패턴)
+        if ($pfExtPort)   $pfExtPort.textContent   = lpt || "—";
+      }
+      var ready = !!(s && s.external_ready);
+      if (enabled) {
+        if (ready) {
+          // 정상 ON
+          $sub.textContent = "ON";
+          $notice.style.display = "none";
+          if ($help) $help.style.display = "none";
+          if ($warn) {
+            $warn.style.display = "none";
+            // warn 버튼 복원 (사용자가 [연결 확인] 눌렀다가 성공한 케이스)
+            if ($warnRetry) { $warnRetry.disabled = false; $warnRetry.textContent = "연결 확인"; }
+          }
+          if ($success && _successShown) { $success.style.display = "none"; _successShown = false; }
+        } else {
+          // 🚨 ON 인데 외부 끊김 (공유기 OFF / 포트포워딩 룰 삭제 / IP 변경 등)
+          $sub.textContent = "ON · 외부 연결 확인 필요";
+          $notice.style.display = "none";
+          if ($help) $help.style.display = "none";
+          if ($warn) $warn.style.display = "";
+        }
+      } else if (s && s.external_ready === false && s.message) {
+        // OFF + 외부 미준비 → 안내 + 두 가지 해결법 카드
+        $sub.textContent = "OFF · 외부 접속 환경 확인 필요";
+        if (!$notice.classList.contains("is-polling")) {
+          $notice.textContent = s.message;
+        }
+        $notice.style.display = "";
+        if ($warn) $warn.style.display = "none";
+        // 성공 배너 우선
+        if (_successShown) {
+          if ($help) $help.style.display = "none";
+        } else {
+          if ($help) $help.style.display = "";
+        }
+      } else {
+        // OFF + 외부 준비됨 — 정상 OFF
+        // Phase 5-R20 (2026-05-23): 사용자 본능적 테스트 = "내 폰으로 링크 눌러보기".
+        //   같은 와이파이 = NAT hairpin 으로 _자기 PC_ 도달 → 본인은 _계속 보임_.
+        //   사용자 오해 "왜 OFF 했는데 계속 보이지?" 방지 위해 부제에 명시.
+        $sub.textContent = "OFF · 외부 차단 (같은 Wi-Fi 본인 폰은 LAN 으로 계속 접근)";
+        $notice.style.display = "none";
+        if ($help) $help.style.display = "none";
+        if ($warn) $warn.style.display = "none";
+      }
+    }
+
+    // Phase 5-R14b: 성공 배너 표시 (retry polling 이 external_ready=true 잡았을 때)
+    function _showSuccessBanner() {
+      if (!$success) return;
+      _successShown = true;
+      if ($help)   $help.style.display = "none";
+      if ($notice) $notice.style.display = "none";
+      $success.style.display = "";
+      $sub.textContent = "OFF · 준비 완료 — 토글을 켜 주세요";
+    }
+    function _hideSuccessBanner() {
+      if (!$success) return;
+      _successShown = false;
+      $success.style.display = "none";
+    }
+    if ($successX) {
+      $successX.addEventListener("click", function(){
+        _hideSuccessBanner();
+        _refresh();  // 일반 상태로 복귀
+      });
+    }
+
+    // Phase 5-R18 (2026-05-23): _showOffConfirm/_hideOffConfirm 폐기.
+    // OFF = 즉시 stop (링크 보존, middleware 가 외부 차단). 확인 카드 필요 없음.
+
+    function _refresh() {
+      fetch("/api/system/external-share/status", { cache: "no-store" })
+        .then(function(r){ return r.json(); })
+        .then(_renderStatus)
+        .catch(function(){ $sub.textContent = "상태 조회 실패"; });
+    }
+
+    // Phase 5-R14c (2026-05-23): 실제 toggle API 호출 (change 핸들러와 OFF 확인 카드가 공유).
+    function _doToggle(want) {
+      $sw.disabled = true;
+      $sub.textContent = want ? "켜는 중…" : "끄는 중…";
+      $notice.style.display = "none";
+      fetch("/api/system/external-share/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: want }),
+        cache: "no-store",
+      })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        $sw.disabled = false;
+        _renderStatus(d);
+        // 공유 pane 새로고침 — V4.Share 가 있으면
+        try {
+          if (window.V4 && window.V4.Share && typeof window.V4.Share.refresh === "function") {
+            window.V4.Share.refresh();
+          }
+        } catch (_) {}
+      })
+      .catch(function(){
+        $sw.disabled = false;
+        $sub.textContent = "변경 실패";
+      });
+    }
+
+    // Phase 5-R18 (2026-05-23): 토글 change 핸들러 — OFF 확인 카드 폐기, 즉시 stop.
+    //   ON 시도: 그대로 진행 (가이드 없음).
+    //   OFF 시도: 즉시 OFF — 링크는 _보존_ (middleware 가 외부 차단, 다시 ON 누르면 즉시 복귀).
+    $sw.addEventListener("change", function(){
+      _doToggle($sw.checked);
+    });
+
+    // Phase 5-R14f: [수동 모드 적용] — 사용자가 _포트포워딩 완료 후_ 명시적으로 누름.
+    //   backend 가 ipify 호출 + direct_external_override 저장 + recompute.
+    //   broadcast 받으면 카드가 자동으로 사라지고 🎉 배너 노출.
+    var $manualBtn = document.getElementById("ms-help-manual");
+    var $manualMsg = document.getElementById("ms-help-manual-msg");
+    if ($manualBtn) {
+      $manualBtn.addEventListener("click", function () {
+        $manualBtn.disabled = true;
+        var orig = $manualBtn.textContent;
+        $manualBtn.textContent = "공인 IP 확인 중…";
+        if ($manualMsg) { $manualMsg.textContent = ""; $manualMsg.className = "ms-help-manual-msg"; }
+        fetch("/api/system/external-share/manual-apply", { method: "POST", cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            $manualBtn.disabled = false;
+            $manualBtn.textContent = orig;
+            if (d && d.ok) {
+              if ($manualMsg) {
+                $manualMsg.textContent = "공인 IP " + (d.ip || "") + " 저장 완료";
+                $manualMsg.className = "ms-help-manual-msg is-ok";
+              }
+              // backend broadcast 로 _refresh() 가 호출되어 자동으로 성공 배너 띄움.
+              // 다만 broadcast 전에 즉시 시각 피드백 주려면 _showSuccessBanner() 도 호출.
+              _showSuccessBanner();
+              _refresh();
+            } else {
+              if ($manualMsg) {
+                $manualMsg.textContent = (d && d.message) || "적용 실패";
+                $manualMsg.className = "ms-help-manual-msg is-err";
+              }
+            }
+          })
+          .catch(function () {
+            $manualBtn.disabled = false;
+            $manualBtn.textContent = orig;
+            if ($manualMsg) {
+              $manualMsg.textContent = "네트워크 오류 — 잠시 후 다시 시도해 주세요";
+              $manualMsg.className = "ms-help-manual-msg is-err";
+            }
+          });
+      });
+    }
+
+    // Phase 5-R14d: 공식 카페 링크 — 트레이뷰 내에서 navigate 막고 OS 기본 브라우저로
+    var $cafeLink = document.getElementById("ms-help-cafe-link");
+    if ($cafeLink) {
+      $cafeLink.addEventListener("click", function(ev){
+        ev.preventDefault();
+        var url = $cafeLink.getAttribute("data-url") || "https://cafe.naver.com/catchbox";
+        fetch("/api/open-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: url }),
+        }).catch(function(){});
+      });
+    }
+
+    // Phase 5-R14e: ms-warn 의 [연결 확인] — 마스터 ON 상태에서 외부 끊김 시 사용자가 누름.
+    //   백엔드 retry 호출 + 버튼 비활성. 결과는 backend broadcast (direct_share_retry_done) 가
+    //   WS 로 푸시 → _refresh() 자동 호출 → 상태 자동 갱신.
+    if ($warnRetry) {
+      $warnRetry.addEventListener("click", function () {
+        $warnRetry.disabled = true;
+        var orig = $warnRetry.textContent;
+        $warnRetry.textContent = "확인 중…";
+        fetch("/api/direct-share/retry", { method: "POST", cache: "no-store" })
+          .catch(function () {})
+          .finally(function () {
+            // 백엔드가 broadcast 보내면 _refresh 가 호출되지만, 안전망으로 35초 후 강제 복원
+            setTimeout(function () {
+              $warnRetry.disabled = false;
+              $warnRetry.textContent = orig;
+            }, 35000);
+          });
+      });
+    }
+
+    // Phase 5-R14: 📋 복사 버튼 (3가지 값) — 이벤트 위임으로 한 번만 binding
+    if ($help) {
+      $help.addEventListener("click", function(ev){
+        var btn = ev.target.closest && ev.target.closest(".pf-cp");
+        if (!btn) return;
+        var targetId = btn.getAttribute("data-pf");
+        var el = targetId ? document.getElementById(targetId) : null;
+        var val = el ? (el.textContent || "").trim() : "";
+        if (!val || val === "—") return;
+        // navigator.clipboard 폴백 처리
+        var done = function(){
+          var orig = btn.textContent;
+          btn.textContent = "✓";
+          setTimeout(function(){ btn.textContent = orig; }, 900);
+        };
+        try {
+          navigator.clipboard.writeText(val).then(done).catch(function(){
+            var ta = document.createElement("textarea");
+            ta.value = val; ta.style.position = "fixed"; ta.style.left = "-9999px";
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand("copy"); done(); } catch (_) {}
+            document.body.removeChild(ta);
+          });
+        } catch (_) {}
+      });
+    }
+
+    // Phase 5-R14b (2026-05-23): 🔄 다시 시도 — polling 으로 성공 감지
+    //   백엔드 UPnP discovery 가 ~26초 걸려서 즉시 응답으론 결과 못 잡음.
+    //   3·5·7·10·5 초 간격으로 status polling (총 30초) → external_ready=true 잡히면
+    //   즉시 성공 배너 표시 + polling 중단. 끝까지 false 면 그냥 종료.
+    if ($retryBtn) {
+      $retryBtn.addEventListener("click", function(){
+        if (_pollTimer) { clearTimeout(_pollTimer); _pollTimer = null; }
+        $retryBtn.disabled = true;
+        var orig = $retryBtn.textContent;
+        $retryBtn.textContent = "🔄 재시도 중…";
+        // notice 박스를 polling 모드로 (스피너 + 메시지 교체)
+        if ($notice) {
+          $notice.classList.add("is-polling");
+          $notice.textContent = "외부 연결을 다시 확인하는 중이에요 (최대 30초)";
+          $notice.style.display = "";
+        }
+
+        // 백엔드 retry 시작 (응답은 무시 — 결과는 polling 으로 잡음)
+        fetch("/api/direct-share/retry", { method: "POST", cache: "no-store" })
+          .catch(function(){});
+
+        // polling 스케줄 (누적: 3, 8, 15, 25, 30 초)
+        var schedule = [3000, 5000, 7000, 10000, 5000];
+        var idx = 0;
+
+        function _restoreRetryUI() {
+          $retryBtn.disabled = false;
+          $retryBtn.textContent = orig;
+          if ($notice) $notice.classList.remove("is-polling");
+        }
+
+        function _pollOnce() {
+          fetch("/api/system/external-share/status", { cache: "no-store" })
+            .then(function(r){ return r.json(); })
+            .then(function(s){
+              if (s && s.external_ready === true) {
+                // 🎉 성공!
+                _restoreRetryUI();
+                // 우선 status 반영 (local_ip/port 갱신) — 단 _successShown lock 으로 help 안 뜸
+                _showSuccessBanner();
+                _renderStatus(s);
+                _pollTimer = null;
+                return;
+              }
+              idx++;
+              if (idx >= schedule.length) {
+                // 타임아웃 — 마지막 status 로 정상 렌더 (notice 원래 메시지 복원)
+                _restoreRetryUI();
+                if ($notice) {
+                  $notice.textContent = (s && s.message) ||
+                    "아직 외부 연결이 잡히지 않았어요. UPnP 메뉴를 확인하거나 포트포워딩을 설정해 주세요.";
+                }
+                _renderStatus(s);
+                _pollTimer = null;
+              } else {
+                _pollTimer = setTimeout(_pollOnce, schedule[idx]);
+              }
+            })
+            .catch(function(){
+              idx++;
+              if (idx >= schedule.length) {
+                _restoreRetryUI();
+                if ($notice) $notice.textContent = "상태 확인에 실패했어요. 잠시 후 다시 시도해 주세요.";
+                _pollTimer = null;
+              } else {
+                _pollTimer = setTimeout(_pollOnce, schedule[idx]);
+              }
+            });
+        }
+        _pollTimer = setTimeout(_pollOnce, schedule[0]);
+      });
+    }
+
+    // 초기 로드 + share pane 열릴 때마다 새로고침
+    _refresh();
+    var shareNav = document.querySelector('.nav-item[data-pane="share"]');
+    if (shareNav) shareNav.addEventListener("click", function(){ setTimeout(_refresh, 50); });
+
+    // Phase 5-R15 (2026-05-23): ＋ 만들기 드롭다운 — 파일 / 폴더 선택 → 우클릭과 동일한 액션 시트.
+    //   pywebview create_file_dialog → _dispatch_shell_share → action sheet
+    (function _bindShareCreate(){
+      var $btn  = document.getElementById("share-create-btn");
+      var $menu = document.getElementById("share-create-menu");
+      if (!$btn || !$menu) return;
+
+      function _closeMenu(){ $menu.style.display = "none"; }
+      function _toggleMenu(){
+        $menu.style.display = ($menu.style.display === "none" || !$menu.style.display) ? "" : "none";
+      }
+
+      $btn.addEventListener("click", function(ev){
+        ev.stopPropagation();
+        _toggleMenu();
+      });
+      // 메뉴 바깥 클릭 시 닫힘
+      document.addEventListener("click", function(ev){
+        if (!ev.target.closest("#share-create-wrap")) _closeMenu();
+      });
+
+      $menu.querySelectorAll(".share-create-menu-item").forEach(function(it){
+        it.addEventListener("click", function(){
+          var kind = it.getAttribute("data-kind"); // "file" | "folder"
+          _closeMenu();
+          var api = (window.pywebview && window.pywebview.api);
+          if (!api || typeof api.pick_for_share !== "function") {
+            console.warn("[share-create] pywebview api unavailable");
+            return;
+          }
+          // want_folder 인자
+          api.pick_for_share(kind === "folder").then(function(r){
+            if (r && r.success === false && !r.cancelled) {
+              console.warn("[share-create] picker failed:", r.error);
+            }
+            // 성공 시 _dispatch_shell_share 가 액션 시트를 띄움 → 별도 처리 없음
+          }).catch(function(e){
+            console.warn("[share-create] picker error:", e);
+          });
+        });
+      });
+    })();
+
+    // WS broadcast 듣기 — 다른 client (트레이뷰 여러 개 / 옛 메인) 동기화
+    //   external_share_toggle: 마스터 스위치 ON/OFF
+    //   direct_share_retry_done: [연결 확인] 완료 (Phase 5-R14e)
+    try {
+      var ws = new WebSocket("ws://" + location.host + "/api/ws/progress");
+      ws.addEventListener("message", function(e){
+        try {
+          var msg = JSON.parse(e.data);
+          if (msg && (msg.type === "external_share_toggle" || msg.type === "direct_share_retry_done")) {
+            _refresh();
+          }
+          // Phase 6-D4: 트레이 메뉴 → settings UI 동기화 (다중 WS 보장).
+          if (msg && msg.type === "config_update" && msg.key) {
+            if (window.TraySettings && typeof window.TraySettings._applyExternal === "function") {
+              try { window.TraySettings._applyExternal(msg.key, msg.value); } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
+  })();
+
+  // ──────────────────────────────────────────────────────────────────────
+  // Phase 5-R7 (2026-05-23): 드래그 hint overlay (시각 피드백만, 분할 X).
+  //   실제 path 추출 + 라우팅 결정은 _액션 시트_ 가 (Python drop 핸들러 → JS bridge).
+  // ──────────────────────────────────────────────────────────────────────
+  (function _bindDragHint(){
+    var hint = document.getElementById("tdrop-hint");
+    if (!hint) return;
+    var leaveTimer = null;
+    function _hasFiles(dt) {
+      if (!dt || !dt.types) return false;
+      for (var i = 0; i < dt.types.length; i++) {
+        if (dt.types[i] === "Files") return true;
+      }
+      return false;
+    }
+    document.addEventListener("dragenter", function(e){
+      e.preventDefault();
+      if (_hasFiles(e.dataTransfer)) {
+        hint.classList.add("active");
+        clearTimeout(leaveTimer);
+      }
+    });
+    document.addEventListener("dragover", function(e){
+      e.preventDefault();
+      try { e.dataTransfer.dropEffect = "copy"; } catch(_) {}
+    });
+    document.addEventListener("dragleave", function(e){
+      if (e.relatedTarget === null) {
+        clearTimeout(leaveTimer);
+        leaveTimer = setTimeout(function(){ hint.classList.remove("active"); }, 80);
+      }
+    });
+    document.addEventListener("drop", function(e){
+      e.preventDefault();
+      hint.classList.remove("active");
+      // path 추출은 Python 핸들러 (split_mode=True) → window._cbxOpenActionSheet 호출.
+    });
+  })();
+
+  // ──────────────────────────────────────────────────────────────────────
+  // Phase 5-R9 (2026-05-23): 액션 시트 — 단순화 버전.
+  //   [📱 폰으로 보내기] [🔗 공유링크 만들기] 두 버튼만. 발급 후 결과 화면 X.
+  //   옵션 폼은 _발급 전_ 접힘 (저장된 default 자동 적용). localStorage 에 기억.
+  //   발급 시 → 채팅에 안내 메시지 (catchlink push) + 카드 즉시 닫힘.
+  //
+  //   API:
+  //     window._cbxOpenActionSheet(paths_array_or_obj)
+  //       arg 가 list 면 paths 만 (드롭/우클릭 동일 진입)
+  // ──────────────────────────────────────────────────────────────────────
+  (function _bindActionSheet(){
+    var $sheet   = document.getElementById("actsheet");
+    var $close   = document.getElementById("actsheet-close");
+    var $thumb   = document.getElementById("actsheet-thumb");
+    var $name    = document.getElementById("actsheet-name");
+    var $sub     = document.getElementById("actsheet-sub");
+    var $btnPhone = document.getElementById("actsheet-btn-phone");
+    var $btnShare = document.getElementById("actsheet-btn-share");
+    var $opts    = document.getElementById("actsheet-opts");
+    var $optHead = document.getElementById("actsheet-opt-toggle");
+    var $optPwT  = document.getElementById("actsheet-opt-pw-toggle");
+    var $optPw   = document.getElementById("actsheet-opt-pw");
+    // D9-t (2026-05-25): pw input 자체를 직접 show/hide — 별도 row 없음.
+    var $optUp   = document.getElementById("actsheet-opt-upload");
+    var $optExp  = document.getElementById("actsheet-opt-expires");
+    var $optMax  = document.getElementById("actsheet-opt-max");
+    var $optKn   = document.getElementById("actsheet-opt-knock");
+    // Phase 5-R17b (2026-05-23): 오프라인 연결주소 옵션 폐기 — 박스 cloud_urls 카드로 통합.
+    var $toast   = document.getElementById("actsheet-toast");
+    if (!$sheet) return;
+
+    var _paths = [];
+    var _toastTimer = null;
+
+    // ── 공유 옵션 default 저장/복원 ─────────────────────────────────────
+    // Phase 6-D9-g (2026-05-25): localStorage → backend config 마이그레이션.
+    //   사용자 보고: "공유 옵션이 마지막 기억 저장되는데 프로그램 끄면 초기화".
+    //   원인: pywebview WebView2 의 user data folder 가 _세션마다_ 재생성될 때
+    //         localStorage 가 클리어. backend config.json 으로 옮기면 영구.
+    //   호환: localStorage 도 _보조 cache_ 로 유지 (네트워크 실패 시 폴백).
+    var LS_KEY = "cbx_share_defaults_v1";
+    var _serverDefaults = null;  // backend 에서 _open 직전 fetch 캐시
+
+    function _loadDefaultsLocal() {
+      try {
+        var raw = localStorage.getItem(LS_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (_) { return {}; }
+    }
+    function _loadDefaults() {
+      // _open 안에서 호출 — backend fetch 결과가 _이미_ 캐시됐으면 사용, 아니면 localStorage
+      if (_serverDefaults && typeof _serverDefaults === "object") return _serverDefaults;
+      return _loadDefaultsLocal();
+    }
+    function _saveDefaults(d) {
+      // 로컬 캐시 + 메모리 캐시 즉시 갱신 + 서버 비동기 저장 (fire-and-forget)
+      _serverDefaults = d;
+      try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch (_) {}
+      try {
+        fetch("/api/system/share-popup/defaults", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(d),
+          cache: "no-store",
+        }).catch(function(){});
+      } catch (_) {}
+    }
+    // backend 의 영구 default 를 prefetch — _open 이 동기 호출이라 미리 캐시.
+    //   페이지 load 직후 1회 + 토글 broadcast 시 갱신.
+    function _prefetchServerDefaults() {
+      fetch("/api/system/share-popup/defaults", { cache: "no-store" })
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          if (j && j.ok && j.defaults && typeof j.defaults === "object") {
+            _serverDefaults = j.defaults;
+          }
+        })
+        .catch(function(){});
+    }
+    _prefetchServerDefaults();
+    function _readOptsFromForm() {
+      var pwOn = $optPwT.checked;
+      var pw = pwOn ? ($optPw.value || "").trim() : "";
+      var days = parseInt($optExp.value, 10) || 0;
+      var maxN = parseInt($optMax.value, 10) || 0;
+      return {
+        password: pwOn && /^[A-Za-z0-9]{4,8}$/.test(pw) ? pw : null,
+        allow_upload: $optUp.checked,
+        expires_days: days > 0 ? days : null,
+        max_access_count: maxN > 0 ? maxN : null,
+        require_otp: $optKn.checked,
+      };
+    }
+    function _applyDefaults() {
+      var d = _loadDefaults();
+      var hasPw = !!d.password;
+      $optPwT.checked = hasPw;
+      $optPw.style.display = hasPw ? "" : "none";
+      $optPw.value = hasPw ? (d.password || "") : "";
+      $optUp.checked = !!d.allow_upload;
+      $optKn.checked = !!d.require_otp;
+      $optExp.value = d.expires_days ? String(d.expires_days) : "";
+      // Phase 5-R15c (2026-05-23): 2회 옵션 폐기 — 옛 default=2 사용자는 미설정으로 마이그레이션
+      var maxVal = d.max_access_count;
+      if (maxVal && [10, 50, 100].indexOf(parseInt(maxVal, 10)) < 0) maxVal = null;
+      $optMax.value = maxVal ? String(maxVal) : "";
+    }
+
+    function _miniToast(msg) {
+      $toast.textContent = msg;
+      $toast.classList.add("show");
+      clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(function(){ $toast.classList.remove("show"); }, 1800);
+    }
+    function _basename(p) {
+      var s = String(p || "").replace(/[\\\/]+$/, "");
+      var m = s.split(/[\\\/]/);
+      return m[m.length - 1] || s;
+    }
+    function _ext(name) {
+      var i = String(name||"").lastIndexOf(".");
+      if (i < 0 || i === name.length - 1) return "";
+      return name.substring(i + 1).toLowerCase();
+    }
+    function _iconFor(p) {
+      var name = _basename(p);
+      var ext = _ext(name);
+      if (["jpg","jpeg","png","webp","gif","bmp","heic","heif"].indexOf(ext) >= 0) return "🖼️";
+      if (["mp4","mov","webm","mkv","avi","m4v"].indexOf(ext) >= 0) return "🎬";
+      if (["mp3","wav","flac","aac","m4a","ogg"].indexOf(ext) >= 0) return "🎵";
+      if (["pdf"].indexOf(ext) >= 0) return "📄";
+      if (["doc","docx","hwp","txt","rtf","md"].indexOf(ext) >= 0) return "📝";
+      if (["zip","7z","rar","tar","gz"].indexOf(ext) >= 0) return "🗜️";
+      if (!ext) return "📁";  // 확장자 없으면 폴더 가정
+      return "📦";
+    }
+    function _renderFileCard() {
+      if (_paths.length === 0) { _close(); return; }
+      var first = _paths[0];
+      var name = _basename(first);
+      $thumb.textContent = _iconFor(first);
+      $name.textContent = name;
+      $sub.textContent = _paths.length === 1 ? first : ("외 " + (_paths.length - 1) + "개 항목");
+    }
+
+    function _resetActionButtons() {
+      $btnPhone.disabled = false;
+      $btnShare.disabled = false;
+      $btnPhone.textContent = "📱 폰으로 보내기";
+      $btnShare.textContent = "🔗 공유링크 만들기";
+    }
+    function _open() {
+      _resetActionButtons();
+      $opts.classList.remove("expanded");
+      _applyDefaults();          // 저장된 default 옵션 적용
+      $sheet.classList.add("show");
+      $sheet.setAttribute("aria-hidden", "false");
+    }
+    function _close() {
+      $sheet.classList.remove("show");
+      $sheet.setAttribute("aria-hidden", "true");
+      _paths = [];
+      $opts.classList.remove("expanded");
+      $toast.classList.remove("show");
+      _resetActionButtons();
+    }
+
+    // ── 액션 핸들러 ──────────────────────────────────────────────────────
+    $close.addEventListener("click", _close);
+    document.addEventListener("keydown", function(e){
+      if (e.key === "Escape" && $sheet.classList.contains("show")) _close();
+    });
+
+    // 📱 폰으로 보내기
+    $btnPhone.addEventListener("click", function(){
+      if (_paths.length === 0) return;
+      $btnPhone.disabled = true; $btnShare.disabled = true;
+      $btnPhone.textContent = "📱 전송 중...";
+      fetch("/api/pc-to-mobile/drop-paths", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paths: _paths }),
+        cache: "no-store",
+      })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (d && (d.success || d.ok)) {
+          _miniToast("📱 폰으로 보냈어요");
+          setTimeout(_close, 700);
+        } else {
+          _resetActionButtons();
+          _miniToast("⚠ 전송 실패");
+        }
+      })
+      .catch(function(){
+        _resetActionButtons();
+        _miniToast("네트워크 오류");
+      });
+    });
+
+    // 🔗 공유링크 만들기 — 옵션 폼 값 그대로 적용해서 발급. 즉시 카드 닫고 채팅으로.
+    $btnShare.addEventListener("click", function(){
+      if (_paths.length === 0) return;
+      var opts = _readOptsFromForm();
+      // 저장 — 다음 공유 default
+      _saveDefaults(opts);
+
+      // body 구성 — expires_days → expires_at (Unix ts)
+      var body = { paths: _paths, options: {
+        allow_upload: opts.allow_upload,
+        password: opts.password,
+        max_access_count: opts.max_access_count,
+        require_otp: opts.require_otp,
+      } };
+      if (opts.expires_days) {
+        body.options.expires_at = Math.floor(Date.now()/1000) + opts.expires_days * 86400;
+      }
+
+      $btnPhone.disabled = true; $btnShare.disabled = true;
+      $btnShare.textContent = "🔗 발급 중...";
+      fetch("/api/system/share-popup/create-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (d && d.ok) {
+          _miniToast("🔗 공유링크 발급됨 — 채팅 확인");
+          setTimeout(_close, 700);
+        } else {
+          _resetActionButtons();
+          var msg = (d && (d.message || d.error)) || "발급 실패";
+          if (d && d.error === "external_not_ready") {
+            msg = "외부 공유 미준비 — 연결 메뉴에서 상태 확인";
+          }
+          _miniToast("⚠ " + msg);
+        }
+      })
+      .catch(function(){
+        _resetActionButtons();
+        _miniToast("네트워크 오류");
+      });
+    });
+
+    // 옵션 펼침
+    $optHead.addEventListener("click", function(){
+      $opts.classList.toggle("expanded");
+    });
+    // 비밀번호 토글 — ON 시 입력란 표시 (실시간 update X, 발급 시 적용)
+    $optPwT.addEventListener("change", function(){
+      $optPw.style.display = $optPwT.checked ? "" : "none";
+      if (!$optPwT.checked) {
+        $optPw.value = "";
+        $optPw.classList.remove("invalid");
+      } else {
+        $optPw.focus();
+      }
+    });
+    // 비밀번호 유효성 시각 표시만 (실제 적용은 발급 시)
+    $optPw.addEventListener("input", function(){
+      var v = ($optPw.value || "").trim();
+      if (!v) {
+        $optPw.classList.remove("invalid");
+      } else if (!/^[A-Za-z0-9]{4,8}$/.test(v)) {
+        $optPw.classList.add("invalid");
+      } else {
+        $optPw.classList.remove("invalid");
+      }
+    });
+
+    // ── 폰 즉시 전송 (외부 공유 OFF 시 경로) ─────────────────────────────
+    function _sendToPhoneDirect(paths) {
+      if (!paths || !paths.length) return;
+      // 카드 안 띄움 — 백그라운드로 폰 전송, 결과는 catchlink 채팅에 자동 push.
+      fetch("/api/pc-to-mobile/drop-paths", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paths: paths }),
+        cache: "no-store",
+      }).catch(function(e){ console.warn("[direct-phone] failed", e); });
+    }
+
+    // ── 외부 진입점 ──────────────────────────────────────────────────────
+    window._cbxOpenActionSheet = function(arg) {
+      var paths;
+      if (Array.isArray(arg)) {
+        paths = arg.slice();
+      } else {
+        paths = (arg && Array.isArray(arg.paths)) ? arg.paths.slice() : [];
+      }
+      if (!paths.length) return;
+
+      // Phase 5-R12 fix (2026-05-23): 드래그 hint overlay 가 잔존하면 devtools 까지
+      // _드래그 활성_ 상태로 표시되는 증상 → 우클릭/액션 진입 시 강제 숨김.
+      var hint = document.getElementById("tdrop-hint");
+      if (hint) hint.classList.remove("active");
+
+      // chat pane 자동 전환 (사용자가 다른 pane 보고 있어도 카드 또는 메시지 보이게)
+      var chatNav = document.querySelector('.nav-item[data-pane="chat"]');
+      if (chatNav) chatNav.click();
+
+      // Phase 5-R12 (2026-05-23): 마스터 스위치 상태 조회 → OFF 면 _즉시 폰 전송_.
+      fetch("/api/system/external-share/status", { cache: "no-store" })
+        .then(function(r){ return r.json(); })
+        .then(function(s){
+          if (s && s.enabled) {
+            // ON — 액션 시트 카드
+            _paths = paths;
+            _renderFileCard();
+            _open();
+          } else {
+            // OFF — 즉시 폰 전송 (선택지 없이)
+            _sendToPhoneDirect(paths);
+          }
+        })
+        .catch(function(){
+          // status 조회 실패 — 안전 폴백: 카드 표시 (기존 동작)
+          _paths = paths;
+          _renderFileCard();
+          _open();
+        });
+    };
+  })();
+})();
+</script>
+
+<!-- showToast (app-v4-core.js) 의존 DOM — 라이트박스 메뉴 / 일반 알림 토스트.
+     2026-05-21: class="toast" 부착 — 누락 시 app.css 의 .toast 위치 규칙 (top:70px 등) 미적용
+     → 화면 맨 하단 흘러내림 버그. */ -->
+<div class="toast" id="toast"></div>
+
+<!-- Phase 6-D9-aj (2026-05-25): V4.Attach 의 옛 drop-overlay (큰 흰 pill 메시지) 제거.
+     사용자 요청: "여기에 놓으면 모바일로 보냅니다 메시지랑 박스 없애줘".
+     D9-u 에서 tdrop-hint inner 숨겼지만 _또 다른_ overlay 가 살아있던 것 정리.
+     app-v4-tube.js 의 _bindDropVisual 은 `if (ov && ...)` null 체크 있어 안전.
+     드롭 영역 시각 피드백은 .tdrop-hint 의 점선 cyan 테두리만 유지. -->
+
+<!-- V4.Lightbox 의존 DOM (이미지 클릭 시 확대) -->
+<div class="lb-overlay" id="lb-overlay" aria-hidden="true" onclick="V4.Lightbox&&V4.Lightbox._onBackdrop(event)">
+  <div class="lb-stage" id="lb-stage" oncontextmenu="V4.Lightbox&&V4.Lightbox.showMenu(event);return false;"></div>
+  <button class="lb-nav lb-prev" id="lb-prev" type="button" onclick="V4.Lightbox&&V4.Lightbox.prev(event)" aria-label="이전">‹</button>
+  <button class="lb-nav lb-next" id="lb-next" type="button" onclick="V4.Lightbox&&V4.Lightbox.next(event)" aria-label="다음">›</button>
+  <button class="lb-close" id="lb-close" type="button" onclick="V4.Lightbox&&V4.Lightbox.close()" aria-label="닫기">×</button>
+  <div class="lb-counter" id="lb-counter"></div>
+</div>
+<div class="lb-menu" id="lb-menu" role="menu" onclick="V4.Lightbox&&V4.Lightbox._onMenuClick(event)">
+  <div class="lb-menu-item" data-action="reveal">📁 폴더에서 보기</div>
+  <div class="lb-menu-item" data-action="copy">📋 복사 (Ctrl+C)</div>
+  <div class="lb-menu-item" data-action="save">💾 다른 이름으로 저장</div>
+  <!-- 2026-05-21: 🗑 메시지 삭제 항목 제거 — 사용자 오해로 묶음 전체 손실 사고. -->
+
+</div>
+
+<!-- 2026-05-21 (Phase B): 공유 링크 QR 모달 (V4.Share 가 토큰별 QR 띄움) -->
+<div class="share-qr-backdrop" id="share-qr-bd" role="dialog" aria-modal="true" aria-labelledby="share-qr-title">
+  <div class="share-qr-popup">
+    <button class="share-qr-close" id="share-qr-close" type="button" aria-label="닫기" title="닫기">×</button>
+    <div class="share-qr-title" id="share-qr-title">📱 공유 링크 QR</div>
+    <div class="share-qr-canvas-wrap">
+      <canvas id="share-qr-canvas" width="240" height="240"></canvas>
+    </div>
+    <div class="share-qr-url" id="share-qr-url-text">https://catchbox.co.kr/...</div>
+    <div class="share-qr-hint">📷 폰 카메라로 찍으면 공유 페이지로 바로 이동.</div>
+  </div>
+</div>
+
+<!-- Phase 6-U33 (2026-05-26): app-v4-tv.js _복원_ — Lightbox + Tube.connect 자동 호출
+     은 현용 코드. _옛 V4.loadCatchBox 자동 호출_ 만 그 안에서 제거 (404 차단). -->
+<script src="/static/app-v4-core.js"></script>
+<script src="/static/app-v4-box.js"></script>
+<script src="/static/app-v4-tube.js"></script>
+<script src="/static/app-v4-tv.js"></script>
+<!-- 2026-05-21 Phase B: 공유 관리 모듈. qrcode 는 V4.Share 가 사용.
+     2026-05-24: CDN → 로컬 (jsdelivr 의 qrcode@1.5.3/build/qrcode.min.js 가 404 +
+     Edge InPrivate 의 Tracking Prevention 이 CDN storage 차단 경고 4번 띄움).
+     1.5.1 build 가 옛 코드의 QRCode.toCanvas API 그대로 제공. -->
+<script src="/static/lib/qrcode.min.js"></script>
+<script src="/static/app-v4-share.js"></script>
+</body>
+</html>

@@ -1,0 +1,629 @@
+:root {
+      /* Phase 6-D1 (2026-05-24): 다크 톤 통일 — mobile-hero.html 의 :root 와 동일.
+         phone-send.css 가 자체 :root 보유해서 mobile-hero.html 변수 덮어쓰던 문제 fix. */
+      --cm-canvas:      #070B14;
+      --cm-surface:     #0F172A;
+      --cm-surface-soft:#111827;
+      --cm-ink:         #F8FAFC;
+      --cm-sub:         #94A3B8;
+      --cm-line:        rgba(148, 163, 184, 0.22);
+      --cm-line-soft:   rgba(148, 163, 184, 0.14);
+      --cm-amber:       #38BDF8;
+      --cm-amber-deep:  #22D3EE;
+      --cm-amber-ink:   #67E8F9;
+      --cm-amber-wash:  rgba(56, 189, 248, 0.08);
+      --cm-success:     #22C55E;
+      --cm-danger:      #F87171;
+      --cm-ease:        cubic-bezier(0.22, 0.61, 0.36, 1);
+      --cm-shadow-md:   0 8px 24px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.32);
+      --cm-shadow-lg:   0 16px 44px rgba(0,0,0,.55), 0 4px 12px rgba(0,0,0,.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+                   "Malgun Gothic", "맑은 고딕", sans-serif;
+      background: var(--cm-canvas);
+      color: var(--cm-ink);
+      -webkit-text-size-adjust: 100%;
+    }
+    body {
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    .page {
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 16px 18px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 100dvh;
+    }
+
+    .hero-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    /* Phase 6-U22 final (2026-05-26): .brand / .brand-name 정의 _제거_.
+       mobile-hero.html <style> 의 정의 (.brand { color:#38BDF8 } + .brand-name { inherit })
+       가 _단일 소스_. 이전 `color: var(--cm-amber-deep)` (#22D3EE teal) 이 phone-send.css
+       에서 _외부 CSS 명시적 color_ 라 인라인의 inherit 보다 cascading 우위 → 모바일 히어로
+       로고만 teal 톤. 모바일 채팅(phone-send.css 비로드)은 cyan. _두 페이지 차이_ 의 진짜
+       원인. 사용자 지시: "참조값을 채팅 로고로 대체". */
+    .conn-chip {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--cm-amber-wash);
+      color: var(--cm-amber-ink);
+    }
+
+    .card-send {
+      background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
+      border: 1px solid var(--cm-line);
+      border-radius: 22px;
+      padding: 28px 22px;
+      box-shadow: var(--cm-shadow-md);
+      text-align: center;
+      cursor: pointer;
+      transition: transform 120ms var(--cm-ease), box-shadow 120ms var(--cm-ease);
+    }
+    .card-send:active { transform: scale(0.99); box-shadow: var(--cm-shadow-lg); }
+    .card-send .icon { font-size: 56px; line-height: 1; margin-bottom: 12px; }
+    .card-send .title {
+      font-size: 22px; font-weight: 800;
+      color: var(--cm-ink);
+      letter-spacing: -0.4px; margin-bottom: 6px;
+    }
+    .card-send .sub { font-size: 14px; color: var(--cm-sub); line-height: 1.5; }
+    .card-send .cta {
+      margin-top: 18px;
+      display: inline-block;
+      padding: 12px 28px;
+      background: var(--cm-amber-deep);
+      color: white;
+      border-radius: 999px;
+      font-size: 15px; font-weight: 700;
+    }
+    .card-send .card-sub,
+    .card-receive .card-sub {
+      font-size: 13px;
+      color: var(--cm-sub);
+      margin-top: 4px;
+    }
+
+    /* 가져오기 카드 — 보내기보다 시각적 위계 한 단계 낮춤 (Gemini 권장) */
+    .card-receive {
+      background: var(--cm-surface-soft);
+      border: 1px dashed var(--cm-amber-deep);
+      border-radius: 22px;
+      padding: 20px 22px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 120ms var(--cm-ease), background 120ms var(--cm-ease);
+    }
+    .card-receive:active {
+      transform: scale(0.99);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .card-receive .icon {
+      font-size: 42px;
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+    .card-receive .title {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--cm-ink);
+      letter-spacing: -0.3px;
+      margin-bottom: 2px;
+    }
+
+    .info-card {
+      background: var(--cm-surface);
+      border: 1px solid var(--cm-line);
+      border-radius: 16px;
+      padding: 14px 16px;
+      font-size: 13px;
+      color: var(--cm-sub);
+      line-height: 1.6;
+    }
+    .info-card strong { color: var(--cm-ink); font-weight: 700; }
+
+    /* ───── 저장 폴더 선택 ───── */
+    .folder-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--cm-surface);
+      border: 1px solid var(--cm-line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .folder-row .fr-icon { font-size: 18px; flex: 0 0 auto; }
+    .folder-row .fr-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .folder-row .fr-label { font-size: 11px; color: var(--cm-sub); font-weight: 600; }
+    .folder-row .fr-path {
+      font-size: 14px;
+      color: var(--cm-ink);
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .folder-row .fr-change {
+      padding: 8px 14px;
+      background: var(--cm-amber-wash);
+      color: var(--cm-amber-ink);
+      border: none;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .folder-row .fr-change:active { background: rgba(34, 197, 94, 0.18); }
+
+    /* ───── 폴더 선택 모달 ───── */
+    .folder-modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2147482900;
+      background: rgba(15, 23, 42, 0.45);
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .folder-modal-overlay.active { display: flex; animation: cm-fade 140ms var(--cm-ease); }
+    .folder-modal {
+      width: 100%;
+      max-width: 480px;
+      background: var(--cm-surface);
+      border-radius: 22px 22px 0 0;
+      padding: 14px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: cm-slide-up 0.22s var(--cm-ease);
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+    .folder-modal .fm-grip {
+      width: 36px; height: 4px;
+      border-radius: 999px;
+      background: var(--cm-line);
+      margin: 2px auto 10px;
+    }
+    .folder-modal .fm-title {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--cm-ink);
+      padding: 0 0 12px;
+    }
+    .folder-modal .fm-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 12px;
+      background: var(--cm-surface-soft);
+      border: 1px solid var(--cm-line-soft);
+      border-radius: 12px;
+      font-family: inherit;
+      color: var(--cm-ink);
+      cursor: pointer;
+      margin-bottom: 8px;
+      text-align: left;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .folder-modal .fm-item:active { background: #1E293B; }
+    .folder-modal .fm-item.selected {
+      background: var(--cm-amber-wash);
+      border-color: var(--cm-amber-deep);
+    }
+    .folder-modal .fm-item-icon { font-size: 18px; padding-top: 2px; }
+    /* Phase 6-U28 (2026-05-26): 긴 폴더명 줄바꿈 — 가로 스크롤 방지 */
+    .folder-modal .fm-item-body {
+      flex: 1;
+      min-width: 0;
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      line-height: 1.35;
+    }
+    .folder-modal .fm-item { align-items: flex-start; }
+    .folder-modal .fm-item-remove {
+      font-size: 18px;
+      color: #cbd5e1;
+      padding: 4px 8px;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+    .folder-modal .fm-divider {
+      height: 1px;
+      background: var(--cm-line);
+      margin: 6px 0 10px;
+    }
+    .folder-modal .fm-new {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .folder-modal .fm-new input {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid var(--cm-line);
+      border-radius: 12px;
+      font-size: 14px;
+      font-family: inherit;
+      color: var(--cm-ink);
+      background: var(--cm-canvas);
+    }
+    .folder-modal .fm-new input:focus {
+      outline: none;
+      border-color: var(--cm-amber-deep);
+    }
+    .folder-modal .fm-new button {
+      padding: 0 18px;
+      background: var(--cm-amber-deep);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .folder-modal .fm-new button:active { background: var(--cm-amber-ink); }
+    .folder-modal .fm-close {
+      width: 100%;
+      padding: 14px;
+      background: none;
+      border: none;
+      font-size: 15px;
+      font-weight: 600;
+      color: #8A95A5;
+      cursor: pointer;
+      margin-top: 2px;
+      font-family: inherit;
+    }
+
+    /* ───── Send bottom sheet ───── */
+    .chooser-overlay {
+      display: none; position: fixed; inset: 0;
+      z-index: 2147483000;
+      background: rgba(15, 23, 42, 0.45);
+      align-items: flex-end; justify-content: center;
+    }
+    .chooser-overlay.active { display: flex; animation: cm-fade 140ms var(--cm-ease); }
+    .chooser-menu {
+      width: 100%; max-width: 480px;
+      background: var(--cm-surface);
+      border-radius: 22px 22px 0 0;
+      padding: 14px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: cm-slide-up 0.22s var(--cm-ease);
+    }
+    .chooser-grip { width: 36px; height: 4px; border-radius: 999px; background: var(--cm-line); margin: 2px auto 10px; }
+    .chooser-title { text-align: center; font-size: 14px; font-weight: 700; color: var(--cm-ink); padding: 0 0 12px; }
+    .chooser-item {
+      width: 100%; display: flex; align-items: center; gap: 14px;
+      padding: 18px 14px;
+      background: var(--cm-surface-soft);
+      border: 1px solid var(--cm-line-soft);
+      border-radius: 16px;
+      font-family: inherit; color: var(--cm-ink);
+      cursor: pointer; margin-bottom: 10px; text-align: left;
+      transition: background 120ms var(--cm-ease), transform 120ms var(--cm-ease);
+    }
+    .chooser-item:active { background: #1E293B; transform: scale(0.99); border-color: rgba(56,189,248,.38); }
+    .chooser-item .chi-icon {
+      flex: 0 0 44px; width: 44px; height: 44px; border-radius: 14px;
+      display: grid; place-items: center;
+      background: var(--cm-amber-wash); color: var(--cm-amber-ink);
+    }
+    .chooser-item .chi-icon svg { width: 22px; height: 22px; }
+    .chooser-item .chi-body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+    .chooser-item .chi-title { font-size: 16px; font-weight: 800; color: var(--cm-ink); letter-spacing: -0.2px; }
+    .chooser-item .chi-sub { font-size: 12px; font-weight: 500; color: var(--cm-sub); line-height: 1.4; }
+    .chooser-cancel {
+      width: 100%; padding: 14px;
+      background: none; border: none;
+      font-size: 16px; font-weight: 600; color: #8A95A5;
+      cursor: pointer; margin-top: 2px; font-family: inherit;
+    }
+
+    @keyframes cm-fade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes cm-slide-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+
+    /* ───── Upload overlay ───── */
+    .cm-upload-overlay {
+      display: none; position: fixed; inset: 0;
+      z-index: 2147483001;
+      background: rgba(15, 23, 42, 0.35);
+      align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .cm-upload-overlay.active { display: flex; animation: cm-fade 160ms var(--cm-ease); }
+    .cm-upload-card {
+      width: 100%; max-width: 380px;
+      background: var(--cm-surface);
+      border: 1px solid var(--cm-line);
+      border-radius: 20px;
+      padding: 22px 20px;
+      box-shadow: var(--cm-shadow-lg);
+      display: flex; flex-direction: column; gap: 14px;
+      align-items: stretch;
+    }
+    .cm-upload-title {
+      font-size: 15px; font-weight: 700;
+      color: var(--cm-ink);
+      text-align: center;
+      white-space: pre-line;
+      line-height: 1.5;
+    }
+    /* 완료 시 제목 — "✅ 전송 완료" 강조 */
+    .cm-upload-title.success {
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    /* ───── 8 슬롯 진행 막대 ───── */
+    .cm-slots {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      padding: 4px 0;
+    }
+    .cm-slots.active { display: flex; }
+    .cm-slot {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .cm-slot-num {
+      flex: 0 0 16px;
+      color: var(--cm-sub);
+      font-weight: 700;
+      text-align: center;
+    }
+    .cm-slot-bar-wrap {
+      flex: 1;
+      height: 6px;
+      background: #1E293B;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .cm-slot-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cm-amber), var(--cm-amber-deep));
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+      border-radius: 3px;
+      transition: width 80ms linear;
+    }
+    .cm-slot-bar.idle { background: #1E293B; box-shadow: none; }
+    .cm-slot-bar.done { background: linear-gradient(90deg, var(--cm-success), #16a34a); box-shadow: 0 0 6px rgba(34, 197, 94, 0.35); }
+    .cm-slot-bar.aborted { background: #475569; box-shadow: none; }
+    .cm-slot-pct {
+      flex: 0 0 32px;
+      text-align: right;
+      color: var(--cm-sub);
+      font-size: 10px;
+    }
+
+    .cm-upload-bar-wrap {
+      width: 100%; height: 10px;
+      border-radius: 999px;
+      background: #1E293B;
+      overflow: hidden;
+    }
+    .cm-upload-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #38BDF8, #22D3EE, #22C55E);
+      border-radius: 999px;
+      transition: width 160ms var(--cm-ease);
+    }
+    /* Indeterminate = 시작 지연 시 좌→우 흐름 애니메이션 */
+    .cm-upload-bar-wrap.indeterminate {
+      position: relative;
+      overflow: hidden;
+    }
+    .cm-upload-bar-wrap.indeterminate .cm-upload-bar {
+      width: 35% !important;
+      transition: none;
+      animation: cm-indeterm 1.4s infinite cubic-bezier(0.65, 0.05, 0.36, 1);
+    }
+    @keyframes cm-indeterm {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(285%); }
+    }
+    .cm-upload-meta {
+      font-size: 13px; font-weight: 600;
+      color: var(--cm-sub);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .cm-upload-overlay.done .cm-upload-bar {
+      background: linear-gradient(90deg, var(--cm-success), #16a34a);
+    }
+
+    /* ───── 완료 리포트 ───── */
+    .cm-report {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .cm-report.active { display: flex; }
+    .rep-title {
+      font-size: 20px; font-weight: 800;
+      color: var(--cm-ink);
+      text-align: center;
+    }
+    .rep-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .rep-stat {
+      background: var(--cm-surface-soft);
+      border: 1px solid var(--cm-line-soft);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .rep-stat-label {
+      font-size: 11px;
+      color: var(--cm-sub);
+      font-weight: 600;
+    }
+    .rep-stat-value {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--cm-ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .rep-chart {
+      background: var(--cm-surface-soft);
+      border: 1px solid var(--cm-line-soft);
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+    .rep-chart-label {
+      font-size: 11px;
+      color: var(--cm-sub);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .rep-chart svg { display: block; width: 100%; }
+
+    .cm-upload-close {
+      margin-top: 4px;
+      padding: 12px 18px;
+      background: #1E293B;
+      border: 1px solid var(--cm-line);
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #CBD5E1;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 120ms var(--cm-ease), color 120ms var(--cm-ease), border-color 120ms var(--cm-ease);
+    }
+    .cm-upload-close:hover { background: #273449; border-color: rgba(148, 163, 184, 0.35); color: #F1F5F9; }
+    .cm-upload-close:active { background: #0F172A; }
+    .cm-upload-close.danger {
+      background: rgba(239, 68, 68, 0.08);
+      border-color: rgba(248, 113, 113, 0.38);
+      color: #FCA5A5;
+    }
+    .cm-upload-close.danger:hover {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(248, 113, 113, 0.55);
+      color: #FECACA;
+    }
+
+    /* Phase 6-U26 (2026-05-26): 저장 폴더 모달 — 진짜 디스크 폴더 탐색 패턴 */
+    .folder-modal .fm-current-row {
+      padding: 8px 12px;
+      background: #0B1322;
+      border: 1px solid var(--cm-line);
+      border-radius: 10px;
+      margin-bottom: 8px;
+    }
+    .folder-modal .fm-current-path {
+      font-family: "Cascadia Code", "Consolas", monospace;
+      font-size: 12px;
+      color: var(--cm-amber);
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      line-height: 1.4;
+    }
+    .folder-modal .fm-actions-row {
+      display: flex; gap: 8px;
+      margin-bottom: 10px;
+    }
+    .folder-modal .fm-action-btn {
+      flex: 1;
+      padding: 10px 12px;
+      background: #1E293B;
+      border: 1px solid var(--cm-line);
+      border-radius: 10px;
+      color: var(--cm-ink);
+      font-size: 13px; font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.12s, border-color 0.12s, transform 0.08s;
+    }
+    .folder-modal .fm-action-btn:active { transform: scale(0.98); }
+    .folder-modal .fm-action-btn.primary {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--cm-amber);
+      color: var(--cm-amber);
+    }
+    .folder-modal .fm-action-btn.primary:active { background: rgba(56, 189, 248, 0.22); }
+    .folder-modal .fm-action-btn[disabled] {
+      opacity: 0.4; cursor: not-allowed; pointer-events: none;
+    }
+    .folder-modal .fm-children-list {
+      max-height: 50vh;
+      overflow-y: auto;
+      margin: 0 0 10px;
+      padding: 0;
+      display: flex; flex-direction: column;
+      gap: 4px;
+    }
+    .folder-modal .fm-empty {
+      padding: 16px 12px;
+      text-align: center;
+      color: var(--cm-sub);
+      font-size: 13px;
+    }
+
+    /* Phase 6-U27 (2026-05-26): 단순 1단계 선택 모달 — "기본" + 하위 폴더 */
+    .folder-modal .fm-item.fm-default {
+      background: rgba(56, 189, 248, 0.08);
+      border-color: var(--cm-amber-deep);
+    }
+    .folder-modal .fm-item-title {
+      font-size: 14px; font-weight: 700;
+      color: var(--cm-ink);
+      letter-spacing: -0.2px;
+    }
+    .folder-modal .fm-item-sub {
+      font-family: "Cascadia Code", "Consolas", monospace;
+      font-size: 11px;
+      color: var(--cm-sub);
+      margin-top: 2px;
+    }
+    .folder-modal .fm-item .fm-item-body {
+      display: flex; flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+    }
+    .folder-modal .fm-hint {
+      font-size: 11px;
+      color: var(--cm-sub);
+      line-height: 1.5;
+      padding: 8px 4px;
+      text-align: center;
+      margin: 4px 0 8px;
+    }

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- 2026-05-18: 갤럭시/Chrome 강제 다크모드 차단 -->
+  <meta name="color-scheme" content="light" />
+  <title>폰 사진 PC 로 한 번에 옮기기 · QR 스캔만으로 끝 — 캐치박스 무료</title>
+  <meta name="description" content="폰에 쌓인 사진, PC 로 한 번에. QR 한 번이면 카톡 압축 없이 원본 그대로 옮겨집니다. 케이블·클라우드 필요 없음, 회원가입 없음, 무료. Windows 10/11." />
+
+  <!-- 파비콘 (system/ 자산) -->
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+  <!-- OG / Twitter Card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://catchbox.co.kr/" />
+  <meta property="og:title" content="폰 사진 PC 로 한 번에 옮기기 — 캐치박스" />
+  <meta property="og:description" content="QR 한 번에 폰 사진을 PC 로. 카톡 압축 없이 원본 그대로. 회원가입 없음, 무료. Windows 10/11." />
+  <meta property="og:image" content="https://catchbox.co.kr/og-homepage.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:site_name" content="캐치박스" />
+  <meta property="og:locale" content="ko_KR" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="폰 사진 PC 로 한 번에 옮기기 — 캐치박스" />
+  <meta name="twitter:description" content="QR 한 번에 폰 사진을 PC 로. 무료 다운로드." />
+  <meta name="twitter:image" content="https://catchbox.co.kr/og-homepage.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
+  <style>
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      word-break: keep-all;
+      scroll-behavior: smooth;
+    }
+    .cta-shadow { box-shadow: 0 18px 40px rgba(245, 158, 11, 0.35); }
+    .card-shadow { box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06); }
+    .hero-bg {
+      background:
+        radial-gradient(circle at 85% 12%, rgba(251,191,36,0.20), transparent 30%),
+        linear-gradient(135deg, #fffaf0 0%, #fff7ed 48%, #fdf4e3 100%);
+    }
+
+    /* 폰 목업 프레임 */
+    .phone-frame {
+      border-radius: 36px;
+      border: 8px solid #1f2937;
+      background: #1f2937;
+      box-shadow: 0 30px 80px rgba(15, 29, 51, 0.20);
+      overflow: hidden;
+    }
+    .phone-frame img { display: block; width: 100%; }
+
+    /* 모바일 Sticky CTA */
+    .sticky-mobile-cta { display: none; }
+    @media (max-width: 767px) {
+      .sticky-mobile-cta { display: block; }
+      body { padding-bottom: 76px; }
+    }
+
+    @media (max-width: 640px) {
+      .hero-title { font-size: 2.4rem; line-height: 1.15; }
+    }
+  </style>
+  <script>
+    const DOWNLOAD_URL = 'https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe';
+    const CAFE_URL = 'https://cafe.naver.com/catchbox';
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.querySelectorAll('[data-download]').forEach(el => el.setAttribute('href', DOWNLOAD_URL));
+      document.querySelectorAll('[data-cafe]').forEach(el => el.setAttribute('href', CAFE_URL));
+    });
+  </script>
+</head>
+<body class="bg-white text-gray-900 antialiased selection:bg-amber-500 selection:text-white">
+
+  <!-- ───────── STICKY NAV (미니멀 — 로고 + 다운로드만) ───────── -->
+  <nav class="fixed inset-x-0 top-0 z-50 border-b border-gray-100 bg-white/90 backdrop-blur-xl">
+    <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+      <a href="#top" class="flex items-center">
+        <!-- logo-primary.png 는 1024x1024 정사각이라 위/아래 흰 여백이 큼.
+             object-cover + 가로형 비율로 여백을 잘라내고 실제 로고 콘텐츠만 노출. -->
+        <img src="logo-primary.png" alt="캐치박스 CatchBox"
+             class="h-12 w-[150px] object-cover object-center md:h-14 md:w-[170px]"
+             onerror="this.outerHTML='<span class=&quot;flex h-8 px-3 items-center rounded-lg bg-amber-500 text-white text-base font-black&quot;>CatchBox</span>'" />
+      </a>
+      <a href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-download
+         class="rounded-full bg-amber-500 px-5 py-2.5 text-sm font-black text-white shadow hover:bg-amber-600 transition">
+        무료 다운로드
+      </a>
+    </div>
+  </nav>
+
+  <!-- ───────── HERO (데스크탑 2-col: 좌측 카피+CTA, 우측 비주얼) ───────── -->
+  <section id="top" class="hero-bg pt-24 pb-14 md:pt-28 md:pb-20">
+    <div class="mx-auto max-w-6xl px-5">
+
+      <div class="grid items-center gap-10 md:grid-cols-2 md:gap-14">
+
+        <!-- LEFT: 카피 + CTA -->
+        <div class="text-center md:text-left">
+          <p class="mb-4 inline-flex items-center gap-2 rounded-full bg-amber-100 px-4 py-1.5 text-sm font-black text-amber-700">
+            📱 폰 사진 PC 로 옮기기 · 무료
+          </p>
+          <!-- v1.1: 데스크탑에서 "QR 한 / 번으로" 어색 줄바꿈 방지.
+                    모바일은 짧게, 데스크탑은 한 호흡으로. -->
+          <h1 class="hero-title text-4xl font-black leading-[1.15] tracking-tight text-gray-900 md:text-5xl lg:text-[3.5rem]">
+            <span class="md:hidden">폰 사진,<br />QR 로 PC 에 저장</span>
+            <span class="hidden md:inline">폰 사진 옮기기,<br /><span class="text-amber-500 whitespace-nowrap">케이블 없이</span> <span class="whitespace-nowrap">QR 한 번으로</span></span>
+          </h1>
+          <p class="mt-6 max-w-xl mx-auto md:mx-0 text-lg font-medium leading-relaxed text-gray-700 md:text-xl">
+            캐치박스를 설치한 뒤 PC 에서 <b>‘모바일 가져오기’</b> 를 누르세요.<br class="hidden md:block" />
+            폰 카메라로 QR 을 찍으면 사진이 <b>PC 폴더로 바로 저장</b>됩니다.
+          </p>
+
+          <!-- CTA + 보조 안내 -->
+          <div class="mt-9 flex flex-col items-center gap-3 md:items-start">
+            <a href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-download
+               class="cta-shadow inline-flex items-center justify-center gap-3 rounded-2xl bg-amber-500 px-10 py-5 text-xl font-black text-white transition hover:scale-[1.02] hover:bg-amber-600 md:px-12 md:py-5 md:text-xl lg:text-2xl">
+              <svg class="h-6 w-6 md:h-7 md:w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 14l-7 7m0 0l-7-7m7 7V3"/>
+              </svg>
+              Windows 무료 다운로드
+            </a>
+            <p class="text-sm font-bold text-gray-600">
+              Windows 10 / 11 · 회원가입 없음 · 집/사무실 Wi-Fi 에서 바로 전송
+            </p>
+          </div>
+        </div>
+
+        <!-- RIGHT: 실사 PC + Phone overlap 비주얼 -->
+        <div class="relative">
+          <!-- 부드러운 배경 액센트 -->
+          <div class="pointer-events-none absolute -left-8 top-1/2 -z-10 h-40 w-40 -translate-y-1/2 rounded-full bg-amber-200 opacity-50 blur-3xl md:-left-16 md:h-80 md:w-80" aria-hidden="true"></div>
+
+          <!-- PC 데스크탑 — 그림자 강화로 떠있는 느낌 + 선명도 -->
+          <div class="overflow-hidden rounded-2xl shadow-2xl ring-1 ring-black/5">
+            <img src="pc-qr-screen.png"
+                 alt="PC 캐치박스 — 모바일 가져오기 페이지 (QR + 수신함)"
+                 class="block w-full"
+                 loading="eager" decoding="async" fetchpriority="high" />
+          </div>
+
+          <!-- 폰 — PC 우측 하단 corner overlap -->
+          <div class="absolute -bottom-6 -right-2 w-[44%] sm:-bottom-8 sm:-right-4 sm:w-[40%] md:-bottom-10 md:-right-4 md:w-[42%] lg:-bottom-12 lg:-right-6 lg:w-[38%]">
+            <div class="phone-frame">
+              <img src="mobile-home.jpg"
+                   alt="QR 스캔 후 폰에 열린 캐치박스 모바일"
+                   loading="eager" decoding="async" />
+            </div>
+          </div>
+
+          <!-- 작은 배지 — "원본 그대로 저장" -->
+          <div class="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-gray-900/90 px-3 py-1.5 text-[11px] font-black text-white shadow-md backdrop-blur md:left-3 md:top-3 md:text-xs">
+            ✨ 원본 그대로 저장
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── 3-STEP 사용 방법 ───────── -->
+  <section id="how" class="bg-white py-16 md:py-20">
+    <div class="mx-auto max-w-6xl px-5">
+
+      <div class="mx-auto max-w-3xl text-center">
+        <p class="text-sm font-black uppercase tracking-widest text-amber-600">사용 방법</p>
+        <h2 class="mt-3 text-3xl font-black tracking-tight text-gray-900 md:text-5xl">
+          사진 옮기기, 3단계면 끝
+        </h2>
+      </div>
+
+      <div class="mt-12 grid gap-6 md:grid-cols-3 md:gap-8">
+
+        <!-- STEP 1 -->
+        <div class="rounded-3xl border border-gray-200 bg-white p-7 card-shadow md:p-8">
+          <div class="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-2xl font-black text-white">1</div>
+          <h3 class="text-lg font-black tracking-tight text-gray-900 md:text-xl">
+            캐치박스 설치
+          </h3>
+          <p class="mt-3 text-[15px] font-medium leading-relaxed text-gray-600">
+            Windows PC 에서 무료 다운로드 후 설치합니다.
+          </p>
+        </div>
+
+        <!-- STEP 2 -->
+        <div class="rounded-3xl border-2 border-amber-300 bg-amber-50 p-7 card-shadow md:p-8">
+          <div class="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-2xl font-black text-white">2</div>
+          <h3 class="text-lg font-black tracking-tight text-gray-900 md:text-xl">
+            모바일 가져오기 클릭
+          </h3>
+          <p class="mt-3 text-[15px] font-medium leading-relaxed text-gray-700">
+            PC 에서 <b>‘모바일 가져오기’</b>를 누르면 <b>QR 코드</b>가 표시됩니다.
+          </p>
+        </div>
+
+        <!-- STEP 3 -->
+        <div class="rounded-3xl border border-gray-200 bg-white p-7 card-shadow md:p-8">
+          <div class="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-2xl font-black text-white">3</div>
+          <h3 class="text-lg font-black tracking-tight text-gray-900 md:text-xl">
+            QR 찍고 사진 보내기
+          </h3>
+          <p class="mt-3 text-[15px] font-medium leading-relaxed text-gray-600">
+            폰에서 사진을 고르면 <b>PC 폴더로 저장</b>됩니다.
+          </p>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── WHY (3가지 핵심) ───────── -->
+  <section id="why" class="bg-gray-50 py-16 md:py-20">
+    <div class="mx-auto max-w-6xl px-5">
+
+      <div class="mx-auto max-w-3xl text-center">
+        <p class="text-sm font-black uppercase tracking-widest text-amber-600">캐치박스가 편한 이유</p>
+        <h2 class="mt-3 text-3xl font-black tracking-tight text-gray-900 md:text-5xl">
+          케이블보다 편하고,<br class="md:hidden" /> 카톡보다 깔끔합니다
+        </h2>
+      </div>
+
+      <div class="mt-12 grid gap-6 md:grid-cols-3 md:gap-8">
+
+        <div class="rounded-3xl bg-white p-7 card-shadow text-center md:p-8">
+          <div class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-3xl">📷</div>
+          <h3 class="text-lg font-black tracking-tight text-gray-900 md:text-xl">원본 그대로</h3>
+          <p class="mt-3 text-[15px] font-medium leading-relaxed text-gray-600">
+            카톡처럼 압축하지 않고 <b>사진과 영상을 그대로</b> 저장합니다.
+          </p>
+        </div>
+
+        <div class="rounded-3xl bg-white p-7 card-shadow text-center md:p-8">
+          <div class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-3xl">🔌</div>
+          <h3 class="text-lg font-black tracking-tight text-gray-900 md:text-xl">케이블 없이</h3>
+          <p class="mt-3 text-[15px] font-medium leading-relaxed text-gray-600">
+            USB 연결 없이 <b>Wi-Fi 로 바로</b> 전송할 수 있습니다.
+          </p>
+        </div>
+
+        <div class="rounded-3xl bg-white p-7 card-shadow text-center md:p-8">
+          <div class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-3xl">🆓</div>
+          <h3 class="text-lg font-black tracking-tight text-gray-900 md:text-xl">무료 · 광고 없음</h3>
+          <p class="mt-3 text-[15px] font-medium leading-relaxed text-gray-600">
+            <b>회원가입이나 결제 없이</b> 바로 사용할 수 있습니다.
+          </p>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── BONUS — 사진을 옮긴 다음엔 이렇게 활용 ───────── -->
+  <section id="bonus" class="bg-white py-16 md:py-20">
+    <div class="mx-auto max-w-6xl px-5">
+
+      <div class="mx-auto max-w-3xl text-center">
+        <p class="text-sm font-black uppercase tracking-widest text-amber-600">활용 팁</p>
+        <h2 class="mt-3 text-3xl font-black tracking-tight text-gray-900 md:text-5xl">
+          사진을 옮긴 다음엔<br class="md:hidden" /> 이렇게 활용하세요
+        </h2>
+      </div>
+
+      <div class="mt-12 grid gap-6 md:grid-cols-3 md:gap-8">
+
+        <!-- ① 부모님 폰 사진 백업 -->
+        <div class="rounded-3xl border-2 border-amber-300 bg-amber-50 p-7 card-shadow md:p-8">
+          <div class="mb-5 inline-flex items-center gap-2 rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-white">
+            ⭐ 추천 활용
+          </div>
+          <h3 class="text-lg font-black leading-tight tracking-tight text-gray-900 md:text-xl">
+            부모님 폰<br />사진 백업
+          </h3>
+          <p class="mt-4 text-[15px] font-medium leading-relaxed text-gray-700">
+            부모님 폰 용량이 꽉 찼을 때 <b>QR 만 보여드리면</b> 사진을 PC 로 백업할 수 있어요.
+          </p>
+        </div>
+
+        <!-- ② 가족에게 사진 공유 -->
+        <div class="rounded-3xl border border-gray-200 bg-white p-7 card-shadow md:p-8">
+          <div class="mb-5 inline-flex items-center gap-2 rounded-full bg-amber-100 px-3 py-1 text-xs font-black text-amber-700">
+            활용 ②
+          </div>
+          <h3 class="text-lg font-black leading-tight tracking-tight text-gray-900 md:text-xl">
+            가족에게<br />사진 공유
+          </h3>
+          <p class="mt-4 text-[15px] font-medium leading-relaxed text-gray-600">
+            PC 로 옮긴 사진을 <b>링크로 만들어</b> 가족에게 보여줄 수 있어요.
+          </p>
+        </div>
+
+        <!-- ③ 모임 사진 한곳에 모으기 -->
+        <div class="rounded-3xl border border-gray-200 bg-white p-7 card-shadow md:p-8">
+          <div class="mb-5 inline-flex items-center gap-2 rounded-full bg-amber-100 px-3 py-1 text-xs font-black text-amber-700">
+            활용 ③
+          </div>
+          <h3 class="text-lg font-black leading-tight tracking-tight text-gray-900 md:text-xl">
+            모임 사진<br />한곳에 모으기
+          </h3>
+          <p class="mt-4 text-[15px] font-medium leading-relaxed text-gray-600">
+            가족·친구가 찍은 사진도 <b>공유 폴더로 함께</b> 받을 수 있어요.
+          </p>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── 초간단 FAQ (광고 유입자 핵심 의문 4개) ───────── -->
+  <section id="faq" class="bg-gray-50 pt-16 pb-10 md:pt-20 md:pb-12">
+    <div class="mx-auto max-w-3xl px-5">
+
+      <div class="text-center">
+        <p class="text-sm font-black uppercase tracking-widest text-amber-600">FAQ</p>
+        <h2 class="mt-3 text-3xl font-black tracking-tight text-gray-900 md:text-4xl">
+          자주 묻는 질문
+        </h2>
+      </div>
+
+      <div class="mt-10 space-y-4">
+
+        <div class="rounded-2xl border border-gray-200 bg-white p-6 card-shadow md:p-7">
+          <p class="text-base font-black text-gray-900 md:text-lg">Q. 아이폰도 되나요?</p>
+          <p class="mt-2 text-[15px] font-medium leading-relaxed text-gray-600">
+            네. QR 을 찍고 브라우저에서 사진을 선택해 보낼 수 있습니다.
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-gray-200 bg-white p-6 card-shadow md:p-7">
+          <p class="text-base font-black text-gray-900 md:text-lg">Q. 갤럭시도 되나요?</p>
+          <p class="mt-2 text-[15px] font-medium leading-relaxed text-gray-600">
+            네. 갤럭시도 같은 방식으로 사용할 수 있습니다.
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-gray-200 bg-white p-6 card-shadow md:p-7">
+          <p class="text-base font-black text-gray-900 md:text-lg">Q. 같은 Wi-Fi 가 꼭 필요한가요?</p>
+          <p class="mt-2 text-[15px] font-medium leading-relaxed text-gray-600">
+            폰과 PC 가 같은 Wi-Fi 에 연결되어 있으면 가장 쉽고 빠르게 전송됩니다.
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-gray-200 bg-white p-6 card-shadow md:p-7">
+          <p class="text-base font-black text-gray-900 md:text-lg">Q. 진짜 무료인가요?</p>
+          <p class="mt-2 text-[15px] font-medium leading-relaxed text-gray-600">
+            네. <b>회원가입·결제 없이</b> 사용할 수 있고, 사진 전송과 공유 링크도 무료입니다.
+          </p>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── 최종 CTA ───────── -->
+  <section id="download" class="bg-gray-50 px-5 pt-6 pb-16 md:pt-8 md:pb-20">
+    <div class="mx-auto max-w-5xl overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-amber-400 to-amber-600 px-6 py-14 text-center text-white card-shadow md:px-12 md:py-16">
+
+      <p class="text-sm font-black uppercase tracking-widest text-amber-50">지금 바로 시작</p>
+      <h2 class="mt-4 text-3xl font-black leading-tight tracking-tight md:text-5xl">
+        5분이면 첫 사진<br class="md:hidden" />
+        전송 완료
+      </h2>
+      <p class="mx-auto mt-5 max-w-2xl text-base font-medium leading-relaxed text-amber-50 md:text-lg">
+        설치하고 QR 을 찍으면 폰 사진을 PC 로 바로 옮길 수 있어요.
+      </p>
+
+      <div class="mt-9 flex justify-center">
+        <a href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-download
+           class="inline-flex items-center justify-center gap-3 rounded-2xl bg-gray-900 px-12 py-5 text-xl font-black text-white shadow-2xl transition hover:scale-[1.02] hover:bg-black md:text-2xl md:px-16 md:py-6">
+          <svg class="h-6 w-6 md:h-7 md:w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 14l-7 7m0 0l-7-7m7 7V3"/>
+          </svg>
+          Windows 무료 다운로드
+        </a>
+      </div>
+
+      <p class="mt-7 text-sm font-bold text-amber-50">Windows 10 / 11 PC 전용 (64bit) · 약 50 MB · 무료</p>
+    </div>
+  </section>
+
+  <!-- ───────── FOOTER ───────── -->
+  <footer class="border-t border-gray-100 bg-white py-12 text-sm font-semibold text-gray-400">
+    <div class="mx-auto flex max-w-6xl flex-col items-center gap-6 px-5">
+
+      <div class="space-y-2 text-center leading-relaxed">
+        <p class="font-bold text-gray-900">청개구리소프트</p>
+        <p>사업자등록번호: 513-15-62961 | 대표자: 한성욱</p>
+        <p>소재지: 서울시 강동구 고덕로 266 고덕역대명벨리온 1432호</p>
+      </div>
+
+      <div class="flex gap-8">
+        <a href="/terms.html" target="_blank" class="hover:text-gray-900">이용약관</a>
+        <a href="/privacy.html" target="_blank" class="hover:text-gray-900">개인정보처리방침</a>
+        <a href="https://cafe.naver.com/catchbox" data-cafe target="_blank" rel="noopener" class="hover:text-gray-900">공식 카페</a>
+      </div>
+
+      <div class="text-center max-w-2xl">
+        <p>캐치박스는 사용자가 직접 선택한 사진과 파일을 개인적으로 공유·보관하기 위한 도구입니다. 공유 권한과 파일 관리는 사용자의 책임입니다.</p>
+        <p class="mt-2 text-gray-300">© 2010~2026 Hanmacro. All rights reserved.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ───────── 모바일 Sticky CTA ───────── -->
+  <div class="sticky-mobile-cta fixed inset-x-0 bottom-0 z-50 border-t border-amber-100 bg-white/95 px-4 py-3 backdrop-blur-xl">
+    <a href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-download
+       class="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-4 text-base font-black text-white shadow-lg">
+      💻 Windows PC 무료 다운로드
+    </a>
+  </div>
+
+</body>
+</html>

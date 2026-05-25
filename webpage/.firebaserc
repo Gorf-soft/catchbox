@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "gen-lang-client-0189831588"
+  },
+  "targets": {
+    "gen-lang-client-0189831588": {
+      "hosting": {
+        "catchmong": [
+          "catchmong"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

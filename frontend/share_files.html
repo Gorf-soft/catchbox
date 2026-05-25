@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <!-- 2026-05-18: 갤럭시/Chrome 강제 다크모드 (Force Dark for Web Contents) 차단.
+       투명 PNG 위 cream/navy 배경이 어두운 초록으로 변환되는 현상 방지. -->
+  <meta name="color-scheme" content="light">
+  <title>캐치박스 공유 링크</title>
+  <link rel="icon" href="/assets/v2/logo/logo-symbol.png">
+  <!-- ── v4.11.15 (2026-04-25): 라이트 웜톤 + 아코디언 안전 메시지 ──
+       og:image 는 Cloudflare Pages(catchbox.co.kr) 의 절대 URL 을 가리킨다.
+       로컬 PC (예: 175.207.47.120:22578) 에서 서빙되는 공유 페이지를
+       카톡/페북/슬랙 등 크롤러가 긁어갈 때 OG 이미지는 공인 도메인에서
+       로드해 로컬 IP 의존성을 제거. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="캐치박스">
+  <meta property="og:title" content="캐치박스 공유 링크">
+  <meta property="og:description" content="공유된 사진·영상·파일을 확인하세요">
+  <meta property="og:image" content="https://catchbox.co.kr/og-share.png?v=20260516">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="캐치박스 공유 링크">
+  <meta name="twitter:description" content="공유된 사진·영상·파일을 확인하세요">
+  <meta name="twitter:image" content="https://catchbox.co.kr/og-share.png?v=20260516">
+  <style>
+    /* 2026-05-22 v2: System Blue Transfer 적용 (project_design_system_v2_system_blue.md).
+       옛 cream/amber 토큰명은 _호환성 위해 그대로_, 값만 System Blue 로 교체.
+       (변수명 자체 정리는 별도 라운드 — 사용처가 file 전반 200+ 곳이라 일괄 교체) */
+    :root {
+      --canvas:        #F5F7FA;   /* 배경 */
+      --canvas-2:      #FFFFFF;   /* 카드/내부 표면 */
+      --surface:       #FFFFFF;
+      --surface-warm:  #FFFFFF;   /* 옛 cream → 흰색 */
+      --surface-cool:  #F5F7FA;
+      --border:        #DDE3EA;   /* 보더 */
+      --border-strong: #C5CDD9;
+      --ink:           #111827;   /* 본문 텍스트 */
+      --ink-soft:      #6B7280;   /* 보조 텍스트 */
+      --ink-mute:      #9CA3AF;
+      --ink-faint:     #D1D5DB;
+      /* 옛 amber-* → System Blue 액센트로 매핑 (변수명은 호환 유지) */
+      --amber:         #2563EB;   /* 액센트 (옛 #fbbf24) */
+      --amber-soft:    #1D4ED8;   /* 액센트 호버 (옛 #f59e0b) */
+      --amber-deep:    #1E40AF;   /* 강조 텍스트 (옛 #b45309) */
+      --amber-tint:    #DBEAFE;   /* 옅은 액센트 (옛 #fef3c7) */
+      --amber-wash:    #EFF6FF;   /* 가장 옅은 액센트 (옛 #fffbeb) */
+      --navy:          #1E293B;
+      --green:         #22C55E;   /* 성공 */
+      --green-tint:    #DCFCE7;
+      --red:           #EF4444;
+      /* 경고 색은 v2 에서도 amber 그대로 유지 (warning 의도) */
+      --warning:       #F59E0B;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      /* 2026-05-22: cream tone → 흰색. 가벼운 인상. */
+      background: #ffffff; color: var(--ink);
+      /* Pretendard 우선 — 로컬 설치된 PC 자동 적용, 미설치 환경은 system fallback */
+      font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", system-ui, sans-serif;
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+    a { color: inherit; text-decoration: none; }
+
+    /* 2026-05-23: 헤더 = [로고+캐치박스 SVG] (좌)  [선택][전체저장] (우). 메타는 푸터 위로 이동. */
+    .sf-brand-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px 10px;
+      flex-wrap: wrap;
+    }
+    .sf-brand-logo {
+      /* 2026-05-23: 36→46px (약 30% 확대). SVG 라 워드마크 함께 비례 확대. */
+      height: 46px;
+      width: auto;
+      display: block;
+      flex-shrink: 0;
+    }
+    .sf-brand-actions {
+      display: flex; align-items: center; gap: 8px;
+      flex-shrink: 0;
+    }
+    /* 푸터 위 메타 — [📦 N개 파일 · X MB] (페이지 가장 아래, legal footer 직전) */
+    .sf-bottom-meta {
+      display: flex; align-items: center; justify-content: center;
+      gap: 8px;
+      margin: 28px auto 0;
+      padding: 12px 18px;
+      font-size: 13.5px;
+      color: var(--ink-soft, #6B7280);
+      letter-spacing: -0.1px;
+    }
+    .sf-bottom-meta-icon { font-size: 16px; }
+
+    /* PC 가로 벌어짐 방지 — 1080px 중앙 컬럼 */
+    .sf-page {
+      max-width: 1080px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* 2026-05-22: Safety Hero / 아코디언 / CTA 블록 제거 — 미니멀 HTML.
+       sf-safe*, sf-acc*, sf-cta*, sf-bi, em-amber 규칙 일괄 정리. */
+
+    /* ── 파일 요약 바 (📦 N개 · 용량) + Action bar 통합 ─────────
+       v17: 통합 툴바 느낌 — 메타텍스트와 버튼이 같은 baseline,
+            메타가 버튼들보다 위계상 약함(weight 500). */
+    .sf-summary {
+      display: flex; align-items: center; gap: 8px;
+      padding: 18px 16px 14px;          /* bottom 10→14 (그리드 진입 호흡) */
+      flex-wrap: wrap;
+    }
+    .sf-summary-meta {
+      flex: 1; min-width: 0;
+      font-size: 13px; color: var(--ink-soft);
+      font-weight: 500;                 /* 13.5/600 → 13/500 (버튼 대비 약화) */
+      letter-spacing: -0.1px;
+    }
+    .sf-summary-meta .sf-meta-icon { margin-right: 5px; opacity: 0.85; }
+    .sf-summary-meta .sf-meta-sep { color: var(--ink-mute); margin: 0 6px; font-weight: 400; }
+    .sf-summary-meta .sf-meta-size { color: var(--ink-mute); font-weight: 500; }
+
+    /* ── Nav Header (서브폴더 진입 시) ──────────────────────────── */
+    .sf-header {
+      display: none; align-items: center; gap: 8px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 50;
+    }
+    .sf-header.show { display: flex; }
+    .sf-back {
+      padding: 6px 12px;
+      background: var(--surface-cool); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 8px;
+      cursor: pointer; font: inherit; font-size: 13px;
+      flex-shrink: 0;
+    }
+    .sf-back:hover { background: var(--amber-wash); border-color: var(--amber-soft); color: var(--amber-deep); }
+    .sf-title {
+      flex: 1; min-width: 0;
+      font-size: 14px; font-weight: 700; color: var(--ink);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* ── Action buttons (선택/전체 저장) — summary 안으로 흡수 ──
+       v17: secondary 보더 톤다운 (border-strong → border), 높이 통일,
+            primary 만 앰버로 시각적 위계 명확화. */
+    .sf-act-btn {
+      padding: 7px 13px;
+      background: var(--surface); color: var(--ink-soft);
+      border: 1px solid var(--border); border-radius: 8px;     /* border-strong → border */
+      cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+      white-space: nowrap; line-height: 1.4;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .sf-act-btn:hover { background: var(--surface-warm); border-color: var(--border-strong); color: var(--ink); }
+    .sf-act-btn.primary {
+      background: linear-gradient(135deg, var(--amber) 0%, var(--amber-soft) 100%);
+      color: #1c1917; border-color: var(--amber-soft);
+    }
+    .sf-act-btn.primary:hover { filter: brightness(1.05); }
+    .sf-act-btn.active { background: var(--amber-tint); border-color: var(--amber-soft); color: var(--amber-deep); }
+
+    /* ── V5 (2026-04-26) Upload panel — guest → PC ────────────────
+       2026-05-15: 시안 적용 — 마스코트 캐릭터 hero 배너 형태.
+       크림 그라데이션 배경 + 좌측 텍스트/CTA + 우측 캐릭터 이미지. */
+    .sf-upload {
+      position: relative;
+      margin: 8px 14px 0;
+      padding: 0;
+      background: transparent;
+      border: none;
+      transition: background 0.15s, box-shadow 0.15s;
+    }
+    /* 드래그 중 시각 피드백 — 패널이 drop zone 임을 명확히. */
+    .sf-upload.drag-over {
+      background: rgba(37, 99, 235, 0.06);
+      border-radius: 12px;
+      box-shadow:
+        inset 0 0 0 2px var(--amber, #2563EB),
+        0 0 0 4px rgba(37, 99, 235, 0.18);
+    }
+    .sf-upload.drag-over::before {
+      content: "📥 여기에 놓으세요";
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 800;
+      color: #92400e;
+      background: rgba(255, 251, 235, 0.88);
+      backdrop-filter: blur(2px);
+      z-index: 10;
+      pointer-events: none;
+      letter-spacing: -0.6px;
+      animation: sf-drop-pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes sf-drop-pulse {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50%      { transform: scale(1.04); opacity: 1; }
+    }
+    .sf-upload-inner {
+      position: relative;
+      padding: 14px 16px;
+    }
+    .sf-upload-actions {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sf-upload-zone {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 9px 16px;
+      background: linear-gradient(135deg, var(--amber, #2563EB) 0%, var(--amber-soft, #1D4ED8) 100%);
+      color: #1c1917;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      font: inherit; font-size: 13.5px; font-weight: 700;
+      letter-spacing: -0.2px;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
+      transition: transform 0.1s, box-shadow 0.15s, filter 0.15s;
+      white-space: nowrap;
+    }
+    .sf-upload-zone:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+      filter: brightness(1.04);
+    }
+    .sf-upload-zone:active { transform: translateY(0); }
+    .sf-upload-zone.drag-over {
+      filter: brightness(0.96);
+      box-shadow: 0 0 0 4px var(--amber-tint, #DBEAFE), 0 4px 12px rgba(37, 99, 235, 0.28);
+    }
+    .sf-upload-mkdir {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 9px 14px;
+      background: var(--surface, #fff);
+      color: var(--ink, #1c1917);
+      border: 1px solid var(--border, #DDE3EA);
+      border-radius: 10px;
+      cursor: pointer;
+      font: inherit; font-size: 13px; font-weight: 600;
+      letter-spacing: -0.2px;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    .sf-upload-mkdir:hover {
+      background: var(--surface-warm, #FFFFFF);
+      border-color: var(--border-strong, #ddd6c8);
+    }
+    .sf-upload-zone-text { color: inherit; }
+    .sf-upload-zone-hint {
+      font-size: 11.5px;
+      color: var(--ink-mute, #78716c);
+      letter-spacing: -0.1px;
+      margin-left: 2px;
+    }
+    /* 드래그 hint 는 PC 환경에서만 (모바일 터치 환경은 드래그 불가). */
+    @media (pointer: coarse) {
+      .sf-upload-zone-hint { display: none !important; }
+    }
+
+    /* ─────────────────────────────────────────────────────────
+       Upload progress modal — phone-send.css 그대로 (cm- → sf- 접두사 변경)
+       2026-05-22 r3: 10 slot bars + sparkline + 완료 리포트
+       ───────────────────────────────────────────────────────── */
+    .sf-upload-modal {
+      display: none; position: fixed; inset: 0;
+      z-index: 2147483001;
+      background: rgba(15, 23, 42, 0.35);
+      align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .sf-upload-modal[style*="display: none"] { display: none !important; }
+    .sf-upload-modal:not([style*="display: none"]) {
+      display: flex;
+      animation: sf-upload-fade 160ms ease-out;
+    }
+    @keyframes sf-upload-fade {
+      from { opacity: 0; } to { opacity: 1; }
+    }
+    /* ───────────────────────────────────────────────────────── */
+    /* Phase 6-C14 (2026-05-24): _다크 모달_ — 인증샷 톤. */
+    /*   모달 _외부_ (게스트 페이지 본문) = 라이트 유지. */
+    /*   모달 _내부_ 만 다크 = 사용자가 _빠르다_ 느끼는 프리미엄 톤. */
+    /* ───────────────────────────────────────────────────────── */
+    .sf-upload-modal {
+      background: rgba(7, 11, 20, 0.55);  /* 약간 더 진한 백드롭 */
+    }
+    .sf-upload-modal-card {
+      width: 100%; max-width: 380px;
+      background: #0F172A;                /* slate-900 다크 카드 */
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 20px;
+      padding: 20px 18px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: stretch;
+      color: #F8FAFC;
+    }
+    .sf-upload-modal-title {
+      display: none !important;  /* 옛 title hide */
+    }
+    .sf-upload-modal-title.success {
+      font-size: 20px; font-weight: 800;
+    }
+
+    .sf-modal-brand {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 13px; font-weight: 700;
+      color: #CBD5E1;
+      letter-spacing: -0.01em;
+    }
+    .sf-modal-brand-logo {
+      width: 20px; height: 20px;
+      color: #38BDF8;            /* SVG currentColor → cyan-400 */
+      flex: 0 0 20px;
+    }
+    .sf-modal-status {
+      font-size: 14px; font-weight: 700;
+      color: #38BDF8;            /* 진행 중 = cyan */
+      letter-spacing: -0.01em;
+      display: inline-flex; align-items: center; gap: 7px;
+    }
+    .sf-modal-status.success { color: #22C55E; }   /* 완료 = green */
+    .sf-modal-status.error   { color: #F87171; }   /* 에러 = red-400 */
+
+    /* Phase 6-C16 (2026-05-24): ✅ 이모지 → CSS 원형 체크 (success 만) */
+    .sf-modal-status.success::before {
+      content: '';
+      display: inline-block;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background-color: #22C55E;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12l5 5L20 7' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+      background-size: 12px 12px;
+      background-repeat: no-repeat;
+      background-position: center;
+      flex-shrink: 0;
+    }
+
+    /* ★ 메인 hero — 큰 속도 숫자 카드 (다크 + 네온 그라데이션) */
+    .sf-hero-speed {
+      background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 16px;
+      padding: 22px 16px 18px;
+      text-align: center;
+      display: flex; flex-direction: column; gap: 2px;
+      align-items: center;
+      position: relative;
+    }
+    .sf-hero-speed-num {
+      font-size: 64px;
+      font-weight: 900;
+      line-height: 1.0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+      /* 네온 그라데이션 텍스트 */
+      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.25));
+    }
+    .sf-hero-speed-unit {
+      font-size: 18px;
+      font-weight: 700;
+      color: #38BDF8;
+      margin-top: 2px;
+      letter-spacing: -0.01em;
+    }
+    .sf-hero-speed-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: #94A3B8;
+      margin-top: 6px;
+    }
+    .sf-hero-speed-sub {
+      font-size: 12px;
+      font-weight: 600;
+      color: #94A3B8;
+      margin-top: 2px;
+      letter-spacing: -0.01em;
+    }
+    .sf-hero-speed-sub b {
+      color: #CBD5E1;
+      font-weight: 700;
+    }
+
+    /* 진행률 + meta */
+    .sf-progress-block {
+      display: flex; flex-direction: column; gap: 6px;
+    }
+
+    /* Phase 6-C18 (2026-05-24): Hyperlane 폐기 → 옛 phone-send.js 스타일 slot 막대 복원.
+       사용자: "어떤거는 느리고 어떤거는 빠르고 실제 속도가 반영되어야 진짜구나 하지" */
+    .sf-core-block {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 12px 14px;
+      background: #0B1322;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+    }
+    .sf-core-label {
+      font-size: 11px;
+      color: #94A3B8;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    /* 워터마크 */
+    .sf-modal-watermark {
+      font-size: 11px;
+      color: #64748B;
+      text-align: center;
+      margin-top: 2px;
+      letter-spacing: 0.02em;
+    }
+
+    /* 다크 모달의 진행률 바 — 기존 라이트 색상을 다크에 맞게 override */
+    .sf-upload-modal-card .sf-upload-modal-bar-wrap {
+      background: #1E293B;
+    }
+    .sf-upload-modal-card .sf-upload-modal-bar {
+      background: linear-gradient(90deg, #38BDF8, #22D3EE, #22C55E);
+    }
+    .sf-upload-modal-card .sf-upload-modal-meta {
+      color: #94A3B8;
+    }
+    /* 다크에서 stat 카드도 다크 */
+    .sf-upload-modal-card .sf-rep-stat {
+      background: #111827;
+      border-color: rgba(148, 163, 184, 0.18);
+    }
+    .sf-upload-modal-card .sf-rep-stat-label {
+      color: #64748B;
+    }
+    .sf-upload-modal-card .sf-rep-stat-value {
+      color: #F1F5F9;
+    }
+    /* 다크 모달의 완료 (done) 시 bar = 초록 그라데이션 */
+    .sf-upload-modal.done .sf-upload-modal-bar {
+      background: linear-gradient(90deg, #22C55E, #16A34A);
+    }
+    /* ───────────────────────────────────────────────────────── */
+
+    /* 10 슬롯 진행 막대 */
+    .sf-upload-modal-slots {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      padding: 4px 0;
+    }
+    .sf-upload-modal-slots.active { display: flex; }
+    .sf-slot {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .sf-slot-num {
+      flex: 0 0 16px;
+      color: var(--ink-mute, #78716c);
+      font-weight: 700;
+      text-align: center;
+    }
+    .sf-slot-bar-wrap {
+      flex: 1;
+      height: 6px;
+      background: #E5E7EB;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .sf-slot-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #2563EB, #1E40AF);
+      border-radius: 3px;
+      transition: width 80ms linear;
+    }
+    /* Phase 6-C2: 노란/cream 잔존 색상 → System Blue v2 */
+    .sf-slot-bar.idle { background: #E5E7EB; }
+    .sf-slot-bar.done { background: linear-gradient(90deg, #10b981, #16a34a); }
+    .sf-slot-bar.aborted { background: #cbd5e1; }
+    .sf-slot-pct {
+      flex: 0 0 36px;
+      text-align: right;
+      color: var(--ink-mute, #78716c);
+      font-size: 10px;
+    }
+
+    /* Phase 6-C18 (2026-05-24): 다크 모달 안의 slot bar 색상 override */
+    .sf-upload-modal-card .sf-slot-num   { color: #64748B; }
+    .sf-upload-modal-card .sf-slot-pct   { color: #94A3B8; }
+    .sf-upload-modal-card .sf-slot-bar-wrap { background: #1E293B; }
+    .sf-upload-modal-card .sf-slot-bar {
+      background: linear-gradient(90deg, #38BDF8, #22D3EE);
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+    }
+    .sf-upload-modal-card .sf-slot-bar.idle    { background: #1E293B; box-shadow: none; }
+    .sf-upload-modal-card .sf-slot-bar.done    { background: linear-gradient(90deg, #22C55E, #16A34A); box-shadow: 0 0 6px rgba(34, 197, 94, 0.35); }
+    .sf-upload-modal-card .sf-slot-bar.aborted { background: #475569; box-shadow: none; }
+
+    /* 전체 진행 막대 */
+    .sf-upload-modal-bar-wrap {
+      width: 100%; height: 10px;
+      border-radius: 999px;
+      background: #E5E7EB;
+      overflow: hidden;
+    }
+    .sf-upload-modal-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #2563EB, #1E40AF);
+      border-radius: 999px;
+      transition: width 160ms ease-out;
+    }
+    .sf-upload-modal-bar-wrap.indeterminate {
+      position: relative; overflow: hidden;
+    }
+    .sf-upload-modal-bar-wrap.indeterminate .sf-upload-modal-bar {
+      width: 35% !important;
+      transition: none;
+      animation: sf-indeterm 1.4s infinite cubic-bezier(0.65, 0.05, 0.36, 1);
+    }
+    @keyframes sf-indeterm {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(285%); }
+    }
+    .sf-upload-modal-meta {
+      font-size: 13px; font-weight: 600;
+      color: var(--ink-mute, #78716c);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .sf-upload-modal.done .sf-upload-modal-bar {
+      background: linear-gradient(90deg, #10b981, #16a34a);
+    }
+
+    /* 완료 리포트 */
+    .sf-upload-modal-report {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .sf-upload-modal-report.active { display: flex; }
+    .sf-rep-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .sf-rep-stat {
+      /* Phase 6-C2: cream(#fbfaf3) → System Blue 톤 화이트 (slate-50) */
+      background: #F8FAFC;
+      border: 1px solid var(--border, #DDE3EA);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .sf-rep-stat-label {
+      font-size: 11px;
+      color: var(--ink-mute, #78716c);
+      font-weight: 600;
+    }
+    .sf-rep-stat-value {
+      font-size: 16px; font-weight: 800;
+      color: var(--ink, #1c1917);
+      font-variant-numeric: tabular-nums;
+    }
+    .sf-rep-chart {
+      /* Phase 6-C2: cream → System Blue tint (blue-50) */
+      background: #EFF6FF;
+      border: 1px solid var(--border, #DDE3EA);
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+    .sf-rep-chart-label {
+      font-size: 11px;
+      color: var(--ink-mute, #78716c);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .sf-rep-chart svg { display: block; width: 100%; }
+
+    /* Phase 6-C14: 다크 모달용 닫기 버튼 */
+    .sf-upload-modal-close {
+      margin-top: 4px;
+      padding: 12px 18px;
+      background: #1E293B;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      font-size: 14px; font-weight: 600;
+      color: #CBD5E1;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .sf-upload-modal-close:hover {
+      background: #273449;
+      border-color: rgba(148, 163, 184, 0.35);
+      color: #F1F5F9;
+    }
+    .sf-upload-modal-close:active { background: #0F172A; }
+    /* Phase 6-C16 (2026-05-24): 중지 버튼 채도 낮춤 (사용자 지정 값) */
+    .sf-upload-modal-close.danger {
+      background: rgba(239, 68, 68, 0.08);
+      border-color: rgba(248, 113, 113, 0.38);
+      color: #FCA5A5;
+    }
+    .sf-upload-modal-close.danger:hover {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(248, 113, 113, 0.55);
+      color: #FECACA;
+    }
+
+    .sf-upload-progress {
+      margin: 0 24px 18px;
+      padding: 10px 12px;
+      background: rgba(255,255,255,0.85);
+      border-radius: 10px;
+      border: 1px solid var(--border, #DDE3EA);
+    }
+    .sf-upload-progress-bar {
+      height: 8px;
+      background: var(--canvas, #F5F7FA);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .sf-upload-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--amber, #2563EB) 0%, var(--amber-soft, #1D4ED8) 100%);
+      width: 0%;
+      transition: width 0.2s;
+    }
+    /* 2026-05-15: chooser bottom-sheet (모바일 캐치박스 패턴 차용) */
+    .sf-chooser-overlay {
+      display: none;
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,0.35);
+      align-items: flex-end; justify-content: center;
+    }
+    .sf-chooser-overlay.active { display: flex; }
+    .sf-chooser-menu {
+      width: 100%; max-width: 480px;
+      background: #fff;
+      border-radius: 20px 20px 0 0;
+      padding: 12px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: sf-chooser-slide-up 0.2s ease-out;
+    }
+    @keyframes sf-chooser-slide-up {
+      from { transform: translateY(100%); }
+      to   { transform: translateY(0); }
+    }
+    .sf-chooser-title {
+      text-align: center;
+      font-size: 14px; font-weight: 700;
+      color: #1a1a1a; padding: 8px 0 12px;
+    }
+    .sf-chooser-item {
+      width: 100%;
+      display: flex; align-items: center; gap: 14px;
+      padding: 16px 12px;
+      background: #f7f8fa;
+      border: none; border-radius: 14px;
+      font: inherit; color: #1a1a1a;
+      cursor: pointer; margin-bottom: 8px;
+      text-align: left;
+      transition: background 0.12s;
+    }
+    .sf-chooser-item:active { background: #eef0f4; }
+    .sf-chooser-item-icon {
+      font-size: 24px; width: 36px; text-align: center;
+    }
+    .sf-chooser-item-body {
+      display: flex; flex-direction: column;
+      align-items: flex-start; min-width: 0; flex: 1;
+    }
+    .sf-chooser-item-title {
+      font-size: 17px; font-weight: 600;
+      color: #1a1a1a; line-height: 1.25;
+    }
+    .sf-chooser-item-sub {
+      font-size: 12px; color: #8A95A5;
+      margin-top: 2px;
+    }
+    .sf-chooser-cancel {
+      width: 100%; padding: 14px;
+      background: none; border: none;
+      font-size: 16px; font-weight: 600;
+      color: #8A95A5; cursor: pointer;
+      margin-top: 4px;
+    }
+    .sf-upload-progress-text {
+      margin-top: 6px;
+      font-size: 11.5px;
+      color: var(--ink-soft, #475569);
+      text-align: center;
+    }
+
+    /* ── Select toolbar ─────────────────────────────────────────── */
+    .sf-toolbar {
+      display: none; align-items: center; gap: 8px;
+      padding: 8px 14px;
+      background: var(--amber-wash);
+      border-top: 1px solid var(--amber-soft);
+      border-bottom: 1px solid var(--amber-soft);
+    }
+    .sf-toolbar.show { display: flex; }
+    .sf-toolbar-count { font-size: 13px; color: var(--amber-deep); flex: 1; font-weight: 700; }
+    .sf-toolbar-btn {
+      padding: 6px 14px;
+      background: linear-gradient(135deg, var(--amber) 0%, var(--amber-soft) 100%);
+      color: #1c1917;
+      border: 1px solid var(--amber-soft); border-radius: 8px;
+      cursor: pointer; font: inherit; font-size: 12px; font-weight: 700;
+    }
+    .sf-toolbar-btn:hover { filter: brightness(1.05); }
+    .sf-toolbar-btn.cancel {
+      background: transparent; color: var(--ink-soft); border-color: var(--border-strong);
+    }
+    .sf-toolbar-btn.cancel:hover { background: var(--surface); color: var(--ink); }
+
+    /* ── Grid — v17: padding 4→8 (toolbar 와의 간격 명확화). ───── */
+    .sf-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+      gap: 4px;
+      padding: 4px 8px 8px;
+    }
+    .sf-item {
+      position: relative; cursor: pointer;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: rgba(37, 99, 235, 0.20);
+      transition: transform 0.08s, box-shadow 0.15s, border-color 0.15s;
+    }
+    .sf-item:hover { border-color: var(--border-strong); box-shadow: 0 2px 8px rgba(28, 25, 23, 0.06); }
+    .sf-item.selected {
+      outline: 3px solid var(--amber-soft); outline-offset: -3px;
+      border-color: var(--amber-soft); z-index: 1;
+    }
+    .sf-item-check {
+      position: absolute; top: 6px; right: 6px; z-index: 5;
+      width: 22px; height: 22px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.85);
+      background: rgba(28, 25, 23, 0.45);
+      display: none; align-items: center; justify-content: center;
+      font-size: 12px; color: #fff;
+      box-shadow: 0 0 0 1px rgba(28, 25, 23, 0.12);
+    }
+    .sf-item.select-mode .sf-item-check { display: flex; }
+    .sf-item.selected .sf-item-check {
+      background: var(--amber-soft); border-color: #fff; color: #1c1917;
+    }
+    /* 2026-05-18: 투명 PNG 시각화 — 단색 cream 대신 체커보드 패턴.
+       Photoshop / Figma 와 일관된 UX, 투명 영역과 흰색 콘텐츠를 구분 가능. */
+    .sf-item-thumb {
+      width: 100%; aspect-ratio: 1 / 1;
+      object-fit: cover; display: block;
+      background-color: #F5F7FA;
+      background-image:
+        linear-gradient(45deg, #E5E7EB 25%, transparent 25%),
+        linear-gradient(-45deg, #E5E7EB 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #E5E7EB 75%),
+        linear-gradient(-45deg, transparent 75%, #E5E7EB 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, 8px 0px;
+    }
+    /* 2026-05-23: sprite cell 폐기 — 단순 <img class="sf-item-thumb"> 만 사용. */
+    .sf-item-icon {
+      width: 100%; aspect-ratio: 1 / 1;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--canvas-2);
+      font-size: 32px; color: var(--amber-deep);
+    }
+    .sf-item-label {
+      padding: 5px 7px 6px;
+      font-size: 11.5px; color: var(--ink-soft);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      text-align: center;
+      font-weight: 500;
+    }
+    /* v5.4 (2026-04-27): 미디어 파일 (image/video) 만 라벨 숨김 (사진 갤러리 룩).
+       비미디어 파일 (PDF/문서/압축/오디오 등) 은 _라벨 표시_ → 파일 식별 가능. */
+    .sf-item.file:not(.non-media) .sf-item-label { display: none; }
+    .sf-item.non-media .sf-item-label {
+      padding: 6px 8px 8px;
+      font-size: 11px;
+      color: var(--ink);
+      font-weight: 600;
+    }
+    /* 비미디어 파일 아이콘 영역 — 큰 이모지 + 확장자 배지 */
+    .sf-item.non-media .sf-item-icon {
+      font-size: 40px;
+      background: linear-gradient(180deg, #FFFFFF 0%, #EFF6FF 100%);
+      position: relative;
+    }
+    /* 폴더 카드 — 사진과 시각 구분 (배경 흰색, 큰 아이콘).
+       2026-05-23: 사진 카드 (1:1) + 폴더 카드 (1:1 icon + 라벨) = 폴더가 더 길어 그리드 들쭉날쭉.
+                   폴더 카드 _전체_ 를 1:1 로 잡고 내부를 flex column 으로 icon(상) + label(하) 분할. */
+    .sf-item.folder {
+      border: 1.5px solid var(--border-strong, #C5CDD9);
+      aspect-ratio: 1 / 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .sf-item.folder:hover {
+      border-color: var(--amber-soft, #1D4ED8);
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.10);
+    }
+    .sf-item.folder .sf-item-icon {
+      flex: 1; min-height: 0;
+      aspect-ratio: auto;                /* 부모 1:1 override (라벨 공간 확보) */
+      font-size: 44px;                   /* 56→44: 줄어든 영역에 맞춤 */
+      background: #fff;
+      color: var(--amber-deep, #1E40AF);
+    }
+    .sf-item.folder .sf-item-label {
+      display: block !important;         /* file:not(.non-media) 규칙 override */
+      flex-shrink: 0;
+      padding: 4px 8px 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      background: #fff;
+    }
+    .sf-item-ext {
+      position: absolute;
+      bottom: 6px; right: 6px;
+      padding: 2px 6px;
+      background: rgba(28, 25, 23, 0.62);
+      color: #fff;
+      font-size: 9px; font-weight: 700;
+      letter-spacing: 0.5px;
+      border-radius: 4px;
+      line-height: 1.2;
+    }
+    /* 동영상 ▶ 배지 */
+    .sf-video-badge {
+      position: absolute; top: 6px; right: 6px; z-index: 2;
+      width: 22px; height: 22px; border-radius: 50%;
+      background: rgba(28, 25, 23, 0.55);
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+    }
+    .sf-video-badge::before {
+      content: ""; display: block;
+      width: 0; height: 0;
+      border-left: 7px solid #fff;
+      border-top: 5px solid transparent;
+      border-bottom: 5px solid transparent;
+      margin-left: 2px;
+    }
+    .sf-item.select-mode .sf-video-badge { top: 32px; }
+
+    /* ── Empty / Loading ───────────────────────────────────────── */
+    .sf-empty { padding: 60px 20px; text-align: center; color: var(--ink-mute); font-size: 14px; }
+    .sf-loading { padding: 40px 20px; text-align: center; color: var(--ink-mute); font-size: 13px; }
+
+    /* ── Load more — v17: secondary 톤(act-btn 과 시스템 통일). ── */
+    .sf-more {
+      display: block; margin: 20px auto 40px;
+      padding: 10px 28px;
+      background: var(--surface); color: var(--ink-soft);
+      border: 1px solid var(--border); border-radius: 10px;
+      font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .sf-more:hover { background: var(--surface-warm); color: var(--ink); border-color: var(--border-strong); }
+
+    /* ── Lightbox (다크 유지 — 사진/영상 감상에 최적) ─────────── */
+    .sf-lightbox {
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(15, 23, 42, 0.97);
+      flex-direction: column;
+    }
+    .sf-lightbox.show { display: flex; }
+    .sf-lb-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 14px; flex-shrink: 0;
+    }
+    .sf-lb-title {
+      flex: 1; min-width: 0; font-size: 13px; color: #e7ebf0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .sf-lb-btn {
+      padding: 6px 12px;
+      background: rgba(255,255,255,0.1); color: #e7ebf0;
+      border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;
+      cursor: pointer; font: inherit; font-size: 12px;
+    }
+    .sf-lb-btn:hover { background: rgba(255,255,255,0.2); }
+    .sf-lb-check.selected { background: var(--amber-soft); border-color: var(--amber-soft); color: #1c1917; }
+    .sf-lb-counter { font-size: 13px; color: #e7ebf0; padding: 0 4px; }
+    .sf-lb-body {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; position: relative;
+      touch-action: none;
+    }
+    .sf-lb-img {
+      max-width: 100%; max-height: 100%;
+      object-fit: contain;
+      user-select: none; -webkit-user-drag: none;
+      transform-origin: center center;
+      /* 2026-05-16 v4: opacity transition 제거. 데스크탑 라이트박스 처럼 즉시 표시.
+         이전엔 0.15s 페이드인 + .loading(opacity:0.3) 조합 → 사용자가 "느리다" 체감.
+         2026-05-18: 투명 PNG 시각화 — 이미지 영역 뒤만 옅은 다크 체커. 사진은 그대로 노출. */
+      background-color: #1e293b;
+      background-image:
+        linear-gradient(45deg, rgba(255,255,255,0.04) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(255,255,255,0.04) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.04) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.04) 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, 12px 0px;
+    }
+    /* 2026-05-16: 좌우 네비게이션 — 모바일에서도 항상 노출.
+       v2 (피드백 반영): 색상 옅게 (0.55 → 0.25), focus/active dark 상태 제거.
+       사진 감상 방해 X. z-index: HEVC fallback overlay 위에 떠야 함. */
+    .sf-lb-nav {
+      position: absolute; top: 50%; transform: translateY(-50%);
+      width: 44px; height: 44px;
+      background: rgba(0,0,0,0.25); color: rgba(255,255,255,0.85);
+      border: none; border-radius: 50%; cursor: pointer;
+      font-size: 20px; display: flex; align-items: center; justify-content: center;
+      z-index: 7;   /* HEVC fallback (z-index:6) 위로 */
+      -webkit-tap-highlight-color: rgba(0,0,0,0);
+      outline: none;       /* 모든 focus ring 제거 */
+      transition: background 0.15s, color 0.15s;
+    }
+    /* hover 시에도 살짝만 진해지게 */
+    .sf-lb-nav:hover { background: rgba(0,0,0,0.4); color: #fff; }
+    /* focus / active / focus-visible — 모두 hover 와 동일 (강조 X) */
+    .sf-lb-nav:focus,
+    .sf-lb-nav:active,
+    .sf-lb-nav:focus-visible {
+      background: rgba(0,0,0,0.25); color: rgba(255,255,255,0.85);
+      outline: none; box-shadow: none;
+    }
+    .sf-lb-prev { left: 8px; }
+    .sf-lb-next { right: 8px; }
+    /* 가장 끝 아이템에서는 자동 dim 처리 */
+    .sf-lb-nav:disabled { opacity: 0.2; cursor: default; }
+
+    /* ── Toast ──────────────────────────────────────────────────── */
+    .sf-toast {
+      position: fixed; bottom: 24px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--ink); color: #fff;
+      padding: 10px 20px; border-radius: 10px;
+      font-size: 13px; z-index: 2000;
+      opacity: 0; transition: all 0.3s;
+      pointer-events: none;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.28);
+    }
+    .sf-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (min-width: 768px) {
+      .sf-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 6px; }
+      /* Upload 배너 PC view — 2026-05-22 미니멀 정리 (마스코트 제거) */
+      .sf-upload { margin: 12px 14px 0; border-radius: 16px; }
+      .sf-upload-inner { padding: 22px 32px; gap: 24px; min-height: 168px; }
+      .sf-upload-title { font-size: 24px; line-height: 1.22; }
+      .sf-upload-sub { font-size: 13.5px; line-height: 1.55; }
+      .sf-upload-zone { padding: 12px 24px; font-size: 15px; }
+    }
+
+    @media (max-width: 480px) {
+      .sf-summary { padding: 14px 10px 8px; gap: 6px; }
+      .sf-summary-meta { font-size: 12.5px; width: 100%; margin-bottom: 4px; }
+      /* Upload 배너 모바일 view — 컴팩트 */
+      .sf-upload { margin: 10px 12px 0; border-radius: 14px; }
+      .sf-upload-inner { padding: 16px 14px 18px; gap: 8px; min-height: 0; }
+      .sf-upload-tag { font-size: 10.5px; padding: 3px 9px; }
+      .sf-upload-title { font-size: 18px; letter-spacing: -0.4px; }
+      .sf-upload-sub { font-size: 12px; line-height: 1.55; }
+      .sf-upload-zone { padding: 11px 18px; font-size: 13.5px; border-radius: 10px; }
+      .sf-upload-zone-hint { font-size: 11px; }
+      .sf-upload-progress { margin: 0 14px 14px; }
+    }
+    /* 매우 좁은 화면(360px 이하) */
+    @media (max-width: 360px) {
+      .sf-upload-title { font-size: 17px; }
+    }
+
+    /* Phase 6-P2 (2026-05-25): 외부 공유 게스트 신뢰 배너.
+       라이트 모드 유지 (사용자 ③ = 카톡 링크 클릭한 낯선 사람, 밝은 톤이 신뢰감 ↑). */
+    .sf-trust-banner {
+      max-width: 760px;
+      margin: 12px auto 16px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: #F0F9FF;        /* sky-50 — 옅은 cyan wash */
+      border: 1px solid #BAE6FD;  /* sky-200 */
+      border-left: 4px solid #38BDF8;  /* 시그니처 cyan */
+      border-radius: 10px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #0C4A6E;             /* sky-900 — 진한 cyan-blue */
+      letter-spacing: -0.2px;
+    }
+    .sf-trust-icon {
+      font-size: 16px;
+      line-height: 1.5;
+      flex-shrink: 0;
+    }
+    .sf-trust-text { flex: 1; min-width: 0; }
+    .sf-trust-text b {
+      display: inline;
+      font-weight: 700;
+      color: #075985;            /* sky-800 */
+      margin-right: 2px;
+    }
+    @media (max-width: 480px) {
+      .sf-trust-banner {
+        margin: 10px 12px 12px;
+        font-size: 13px;
+        padding: 10px 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="sf-page">
+
+    <!-- 2026-05-23: 헤더 = [로고+워드마크] (좌)  [선택][전체저장] (우). 메타는 푸터 위로 이동. -->
+    <div class="sf-brand-bar">
+      <img src="/assets/v2/logo/logo-primary-black.svg" alt="CatchBox" class="sf-brand-logo">
+      <div class="sf-brand-actions">
+        <button class="sf-act-btn" id="sf-btn-select">선택</button>
+        <button class="sf-act-btn primary" id="sf-btn-dlall">전체 저장</button>
+      </div>
+    </div>
+
+    <!-- Phase 6-P2 (2026-05-25): 외부 공유 게스트 신뢰 배너.
+         카톡 링크 클릭한 _낯선 사람_ 의 첫 의문 ("이 사이트 안전한가?") 해소. -->
+    <div class="sf-trust-banner" role="note" aria-label="공유 안내">
+      <span class="sf-trust-icon" aria-hidden="true">🔒</span>
+      <span class="sf-trust-text">
+        <b>캐치박스로 공유된 파일입니다.</b>
+        보낸 사람이 자기 PC 에서 직접 공유한 파일을 브라우저에서 받을 수 있어요.
+      </span>
+    </div>
+
+    <!-- Nav header (sub-folder 진입시) -->
+    <div class="sf-header" id="sf-header">
+      <button class="sf-back" id="sf-back">&larr;</button>
+      <div class="sf-title" id="sf-title"></div>
+    </div>
+
+    <!-- 옛 sf-summary 는 sf-brand-bar 로 통합됨. 빈 anchor 만 유지 (JS 가 참조할 수도) -->
+    <div class="sf-summary" id="sf-actions" style="display:none">
+      <div class="sf-summary-meta" id="sf-summary-meta"></div>
+    </div>
+
+    <!-- V5 업로드 패널 — link.allow_upload === true 일 때만 노출.
+         2026-05-22: 미니멀 + 트레이앱 디자인 규칙. 보내기/새 폴더 버튼 함께. -->
+    <div class="sf-upload" id="sf-upload" style="display:none">
+      <div class="sf-upload-inner">
+        <div class="sf-upload-actions">
+          <button class="sf-upload-zone" id="sf-upload-zone" type="button">
+            <span class="sf-upload-zone-text">⬆ 업로드</span>
+          </button>
+          <button class="sf-upload-mkdir" id="sf-upload-mkdir" type="button">
+            <span>📂 새 폴더</span>
+          </button>
+          <span class="sf-upload-zone-hint">또는 여기로 드래그</span>
+        </div>
+      </div>
+      <!-- 2026-05-23: mobile-hero.html 와 동일하게 `hidden` 속성 사용.
+           `style="display:none"` 은 안드로이드 Chrome 일부 환경에서 `accept` 무시 →
+           두 input 이 같은 picker 시트를 띄움. `hidden` 으로 통일 시 accept 가 정상
+           적용되어 sf-input-gallery = 갤러리 즉시, sf-input-file = 파일 매니저. -->
+      <input type="file" id="sf-input-gallery" accept="image/*,video/*" multiple hidden>
+      <input type="file" id="sf-input-file" multiple hidden>
+    </div>
+
+    <!-- Phase 6-C14 (2026-05-24): 다크모드 + 최고속도 강조 + 워커 dot 박스 꽉 차게 + 트레이뷰 로고. -->
+
+    <!-- 캐치박스 심볼 SVG (트레이뷰와 동일, currentColor) -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="cbx-logo" viewBox="0 0 600 600">
+        <g transform="translate(0,600) scale(0.1,-0.1)" fill="currentColor">
+          <path d="M2934 4640 c-29 -9 -1017 -597 -1109 -660 -57 -39 -91 -97 -105 -180 -7 -45 -10 -284 -8 -760 3 -644 4 -698 21 -735 24 -52 60 -89 127 -129 711 -426 1058 -630 1083 -637 46 -13 99 -11 146 6 22 8 227 125 454 261 226 136 473 283 547 327 149 87 180 114 180 156 0 37 -19 53 -182 151 -114 69 -141 81 -164 76 -15 -4 -219 -120 -453 -258 -334 -197 -434 -252 -461 -252 -28 0 -111 45 -425 233 -214 128 -403 246 -420 262 l-30 29 0 555 0 555 25 24 c14 14 203 131 420 260 310 185 402 236 429 236 28 0 122 -52 447 -245 226 -135 425 -250 443 -256 22 -8 40 -8 61 0 50 17 297 170 304 187 13 35 6 81 -16 101 -23 20 -1037 623 -1128 670 -52 27 -138 38 -186 23z"/>
+          <path d="M2683 3702 c-172 -103 -313 -189 -313 -193 0 -11 634 -380 647 -375 12 5 429 251 566 334 31 19 57 38 57 41 0 8 -622 381 -635 381 -6 0 -150 -85 -322 -188z"/>
+          <path d="M2330 2997 l0 -354 292 -174 c161 -96 298 -175 305 -177 9 -3 12 70 10 349 l-2 353 -275 163 c-151 90 -287 171 -302 179 l-28 15 0 -354z"/>
+          <path d="M3378 3172 l-298 -177 0 -352 c0 -194 3 -353 8 -353 4 1 140 80 302 178 l295 177 3 353 c1 193 -1 352 -5 351 -5 0 -142 -80 -305 -177z"/>
+        </g>
+      </symbol>
+    </svg>
+
+    <div class="sf-upload-modal" id="sf-upload-modal" style="display:none">
+      <div class="sf-upload-modal-card">
+        <!-- 브랜드 헤더 (작게) -->
+        <div class="sf-modal-brand" id="sf-modal-brand">
+          <svg class="sf-modal-brand-logo" aria-hidden="true"><use href="#cbx-logo"/></svg>
+          <span>CatchBox</span>
+        </div>
+
+        <!-- 상태 라벨 (✅ 전송 완료 / ⬆ 전송 중) — 인터넷 측정 오해 방지 -->
+        <div class="sf-modal-status" id="sf-modal-status">⬆ 전송 중...</div>
+
+        <!-- ★ 메인 hero — 큰 속도 숫자.
+             진행 중: 실시간 속도 (sub 비표시)
+             완료 시: 최고 속도 (크게) + 평균 (sub 작게) — 사용자 정정 반영 -->
+        <div class="sf-hero-speed" id="sf-hero-speed">
+          <div class="sf-hero-speed-num" id="sf-hero-speed-num">0</div>
+          <div class="sf-hero-speed-unit">MB/s</div>
+          <div class="sf-hero-speed-label" id="sf-hero-speed-label">현재 전송 속도</div>
+          <div class="sf-hero-speed-sub" id="sf-hero-speed-sub" style="display:none"></div>
+        </div>
+
+        <!-- 진행 중 전용 — 진행률 바 + 한 줄 meta -->
+        <div class="sf-progress-block" id="sf-progress-block">
+          <div class="sf-upload-modal-bar-wrap" id="sf-upload-modal-bar-wrap">
+            <div class="sf-upload-modal-bar" id="sf-upload-modal-bar"></div>
+          </div>
+          <div class="sf-upload-modal-meta" id="sf-upload-modal-meta">0%</div>
+        </div>
+
+        <!-- Phase 6-C18 (2026-05-24): Hyperlane 폐기 → 옛 phone-send.js 스타일 막대 10개 복원.
+             worker 별 _진짜 진행률_ 표시 (telemetry). _setSlot 호출로 0~100% 채워짐. -->
+        <div class="sf-core-block" id="sf-core-block" style="display:none">
+          <div class="sf-core-label">10코어(Core) 가속 모드</div>
+          <div class="sf-upload-modal-slots" id="sf-upload-modal-slots"></div>
+        </div>
+
+        <!-- 완료 화면 전용 — 3 stat (용량 / 시간 / 파일) -->
+        <div class="sf-upload-modal-report" id="sf-upload-modal-report"></div>
+
+        <!-- 액션 버튼 -->
+        <button type="button" class="sf-upload-modal-close" id="sf-upload-modal-close">닫기</button>
+
+        <!-- 워터마크 (캡쳐 시 브랜드 노출) -->
+        <div class="sf-modal-watermark">CatchBox · catchbox.co.kr</div>
+      </div>
+    </div>
+
+    <!-- 2026-05-15: 보내기 방식 선택 chooser (모바일 캐치박스 패턴 이식).
+         2026-05-16: 새 폴더 만들어 올리기 옵션 추가 — 사용자 피드백 반영
+         (기존 사진과 섞이지 않고 여행지·가족별로 분리 보관). -->
+    <div class="sf-chooser-overlay" id="sf-chooser-overlay">
+      <div class="sf-chooser-menu">
+        <div class="sf-chooser-title">보내기 방식 선택</div>
+        <button type="button" class="sf-chooser-item" id="sf-chooser-gallery">
+          <span class="sf-chooser-item-icon">🖼️</span>
+          <span class="sf-chooser-item-body">
+            <span class="sf-chooser-item-title">빠르게 사진 보내기</span>
+            <span class="sf-chooser-item-sub">사진을 길게 누르시면 최대 100장까지 선택</span>
+          </span>
+        </button>
+        <button type="button" class="sf-chooser-item" id="sf-chooser-file">
+          <span class="sf-chooser-item-icon">📁</span>
+          <span class="sf-chooser-item-body">
+            <span class="sf-chooser-item-title">여러 개 한꺼번에 보내기</span>
+            <span class="sf-chooser-item-sub">내 파일에서 날짜별·폴더별로 최대 500개 선택</span>
+          </span>
+        </button>
+        <button type="button" class="sf-chooser-item" id="sf-chooser-newfolder">
+          <span class="sf-chooser-item-icon">📂</span>
+          <span class="sf-chooser-item-body">
+            <span class="sf-chooser-item-title">새 폴더 만들어 올리기</span>
+            <span class="sf-chooser-item-sub">여행지·가족별로 따로 모아 정리해서 보내기</span>
+          </span>
+        </button>
+        <button type="button" class="sf-chooser-cancel" id="sf-chooser-cancel">취소</button>
+      </div>
+    </div>
+
+    <!-- Select toolbar -->
+    <div class="sf-toolbar" id="sf-toolbar">
+      <span class="sf-toolbar-count" id="sf-sel-count">0개 선택</span>
+      <button class="sf-toolbar-btn" id="sf-btn-selall">전체 선택</button>
+      <button class="sf-toolbar-btn" id="sf-btn-dlsel">저장</button>
+      <button class="sf-toolbar-btn cancel" id="sf-btn-cancel">취소</button>
+    </div>
+
+    <div id="sf-content"></div>
+
+    <!-- 2026-05-22: Safety Hero / 아코디언 / CTA 블록 제거 — 가벼운 HTML.
+         그리드 + 미니멀 푸터 한 줄만 유지. 안심 메시지는 푸터 한 줄로 통합. -->
+  </main>
+
+  <!-- Lightbox -->
+  <div class="sf-lightbox" id="sf-lightbox">
+    <div class="sf-lb-header">
+      <span class="sf-lb-counter" id="sf-lb-counter"></span>
+      <span style="flex:1"></span>
+      <button class="sf-lb-btn sf-lb-check" id="sf-lb-check" title="선택">☐</button>
+      <button class="sf-lb-btn" id="sf-lb-dl">저장</button>
+      <button class="sf-lb-btn" id="sf-lb-dlsel" style="display:none">선택 저장</button>
+      <button class="sf-lb-btn" id="sf-lb-close">✕</button>
+    </div>
+    <div class="sf-lb-body" id="sf-lb-body">
+      <button class="sf-lb-nav sf-lb-prev" id="sf-lb-prev">&#8249;</button>
+      <img class="sf-lb-img" id="sf-lb-img" src="" alt="" decoding="async" fetchpriority="high">
+      <video class="sf-lb-video" id="sf-lb-video" style="display:none;max-width:100%;max-height:100%;" controls playsinline></video>
+      <button class="sf-lb-nav sf-lb-next" id="sf-lb-next">&#8250;</button>
+    </div>
+  </div>
+
+  <div class="sf-toast" id="sf-toast"></div>
+
+  <!-- 2026-05-23: 메타 (📦 N개 · X MB) — 페이지 최하단 (legal footer 직전) -->
+  <div class="sf-bottom-meta" id="sf-brand-meta">
+    <span class="sf-bottom-meta-icon">📦</span>
+    <span id="sf-hero-meta-text">보관함</span>
+  </div>
+
+  <!-- ============ 수신자용 법적 고지 (페이지 최하단 · 미니멀) ============ -->
+  <footer class="sf-legal-footer" role="contentinfo">
+    <div class="sf-legal-text">
+      이 파일은 개인 사용자에 의해 직접 전송되고 있습니다.
+      불법 복제물 의심 시 다운로드를 중단해 주세요.
+    </div>
+    <div class="sf-legal-brand">CatchBox · 개인 간 파일 공유</div>
+  </footer>
+  <style>
+    .sf-legal-footer {
+      max-width: 760px; margin: 40px auto 20px;
+      padding: 12px 16px 14px;
+      text-align: center;
+      border-top: 1px solid var(--border);
+    }
+    .sf-legal-text {
+      font-size: 10.5px; line-height: 1.55;
+      color: var(--ink-mute);
+      letter-spacing: 0.1px;
+    }
+    .sf-legal-brand {
+      margin-top: 4px;
+      font-size: 10px; letter-spacing: 0.3px;
+      color: var(--ink-faint);
+    }
+  </style>
+
+  <!-- 2026-05-22: 아코디언 토글 인라인 script 제거 (sf-acc 영역 자체 삭제됨). -->
+
+  <!-- Phase 6-C19b (2026-05-24): _fmtSpeedNum 스코프 fix — 8번 fix 실패의 진짜 원인 (ChatGPT 진단) -->
+  <script src="/static/lib/uploader.js"></script>
+  <script src="/static/share_files.js"></script>
+</body>
+</html>

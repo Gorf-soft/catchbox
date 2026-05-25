@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#070B14" />
+  <title>캐치박스</title>
+
+  <!-- Phase 6-D1 (2026-05-24): 다크 모달 톤 통일 (share_files 와 동일).
+       마스코트 hero 폐기 → 단순 보내기 버튼.
+       메뉴 3 → 2 (전송내역 폐기, 채팅↑/다운로드한 파일). -->
+
+  <style>
+    :root {
+      /* Phase 6-D1: 다크 톤 (slate-900 베이스, share_files 와 정합) */
+      --cm-canvas:      #070B14;
+      --cm-surface:     #0F172A;
+      --cm-surface-soft:#111827;
+      --cm-ink:         #F8FAFC;
+      --cm-sub:         #94A3B8;
+      --cm-muted-ink:   #CBD5E1;
+      --cm-line:        rgba(148, 163, 184, 0.22);
+      --cm-line-soft:   rgba(148, 163, 184, 0.14);
+
+      /* 액센트 — share_files 의 cyan/teal/green 그라데이션 */
+      --cm-amber:       #38BDF8;
+      --cm-amber-soft:  rgba(56, 189, 248, 0.18);
+      --cm-amber-deep:  #22D3EE;
+      --cm-amber-ink:   #67E8F9;
+      --cm-amber-wash:  rgba(56, 189, 248, 0.08);
+
+      --cm-navy:        #1E293B;
+      --cm-navy-soft:   #273449;
+
+      --cm-success:     #22C55E;
+      --cm-muted:       #64748B;
+
+      --cm-ease:        cubic-bezier(0.22, 0.61, 0.36, 1);
+      --cm-shadow-sm:   0 1px 2px rgba(0,0,0,.32), 0 1px 1px rgba(0,0,0,.22);
+      --cm-shadow-md:   0 8px 24px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.32);
+      --cm-shadow-lg:   0 16px 44px rgba(0,0,0,.55), 0 4px 12px rgba(0,0,0,.35);
+      --cm-glow-amber:  0 0 0 1px rgba(56,189,248,.35), 0 10px 28px rgba(34,211,238,.24);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+                   "Malgun Gothic", "맑은 고딕", sans-serif;
+      background: var(--cm-canvas);
+      color: var(--cm-ink);
+      -webkit-text-size-adjust: 100%;
+    }
+    body {
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    .page {
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 16px 18px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 100dvh;
+    }
+
+    /* ───── Header ───── */
+    .hero-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      opacity: 0;
+      transform: translateY(-4px);
+      animation: cm-fadein 220ms var(--cm-ease) 40ms forwards;
+    }
+    /* Phase 6-U22 (2026-05-26): 브랜드(로고+이름) = 단색 cyan 통일.
+       _이전 그라데이션_ 폐기 — 사용자 합의: "브랜드 = 정체성 단색, 액션 = 그라데이션".
+       PC 트레이뷰 .brand 와 동일 톤 (#38BDF8).
+       Phase 6-U22 (final): 모바일 채팅과 _완전 동일_ — 32px + color inherit. */
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #38BDF8;          /* SVG currentColor + 텍스트 cyan 동시 적용 */
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: opacity 0.12s;
+    }
+    .brand:active { opacity: 0.7; }
+    .brand-logo {
+      width: 32px; height: 32px;
+      display: block;
+      /* color: inherit ← .brand 의 #38BDF8 상속 */
+    }
+    .brand-name {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+      /* color: inherit ← .brand 의 #38BDF8 상속 */
+    }
+    .conn-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--cm-surface);
+      border: 1px solid var(--cm-line);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--cm-sub);
+      white-space: nowrap;
+    }
+    .conn-chip .wifi { width: 14px; height: 14px; color: var(--cm-sub); }
+    .conn-dot {
+      width: 8px; height: 8px;
+      border-radius: 999px;
+      background: var(--cm-muted);
+      transition: background 160ms var(--cm-ease);
+    }
+    .conn-chip[data-state="online"]  .conn-dot  { background: var(--cm-success); box-shadow: 0 0 0 3px rgba(34,197,94,.14); }
+    .conn-chip[data-state="online"]  .conn-text { color: var(--cm-ink); }
+    .conn-chip[data-state="offline"] .conn-dot  { background: var(--cm-muted); }
+    .conn-chip[data-state="offline"] .conn-text { color: var(--cm-sub); }
+
+    /* ───── HERO Card (Phase 6-D1: 다크 카드 + 보내기 CTA, 마스코트 폐기) ─────
+       Phase 6-D1 (2026-05-24): 마스코트 이미지 폐기 → 단순 다크 보내기 카드.
+       카드 = 다크 베이스 + 큰 카피 + 큰 보내기 버튼 (cyan→green gradient). */
+    .card-hero {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      padding: 28px 22px 24px;
+      gap: 18px;
+      border: 1px solid var(--cm-line);
+      background:
+        radial-gradient(ellipse at 30% 0%, rgba(56,189,248,0.22) 0%, transparent 60%),
+        linear-gradient(180deg, #0F172A 0%, #0B1322 100%);
+      border-radius: 20px;
+      box-shadow: var(--cm-shadow-lg);
+      cursor: pointer;
+      text-align: left;
+      color: var(--cm-ink);
+      font-family: inherit;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: transform 160ms var(--cm-ease), border-color 160ms var(--cm-ease);
+      opacity: 0;
+      transform: translateY(8px);
+      animation: cm-fadeup 360ms var(--cm-ease) 100ms forwards;
+    }
+    .card-hero:active {
+      transform: scale(0.992);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .card-hero:focus-visible {
+      outline: 3px solid var(--cm-amber-soft);
+      outline-offset: 2px;
+    }
+    .card-hero-title {
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1.3;
+      letter-spacing: -0.025em;
+      color: #F1F5F9;
+    }
+    .card-hero-title b {
+      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-weight: 900;
+    }
+    .card-hero-sub {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--cm-sub);
+      line-height: 1.5;
+    }
+    .card-hero-cta {
+      display: flex; align-items: center; justify-content: center;
+      gap: 8px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+      color: #051018;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      box-shadow: 0 8px 20px rgba(34, 211, 238, 0.32),
+                  inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    .card-hero-cta-icon {
+      width: 20px; height: 20px;
+    }
+    .card-hero-foot {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px;
+      color: var(--cm-muted);
+    }
+    .card-hero-foot svg { width: 12px; height: 12px; }
+
+    /* ───── List cards: 전송내역 / 캐치박스 / 캐치링크 ───── */
+    .feature-row {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-feat {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 18px;
+      min-height: 72px;
+      border-radius: 18px;
+      background: var(--cm-surface);
+      border: 1px solid var(--cm-line);
+      box-shadow: var(--cm-shadow-sm);
+      cursor: pointer;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: transform 140ms var(--cm-ease), box-shadow 140ms var(--cm-ease), border-color 140ms var(--cm-ease);
+      opacity: 0;
+      transform: translateY(8px);
+      text-decoration: none;
+      color: inherit;
+    }
+    .card-feat:active {
+      transform: scale(0.985);
+      box-shadow: var(--cm-shadow-md);
+      border-color: rgba(30,41,59,.18);
+    }
+    /* Phase 6-D1: history 폐기, 채팅 ↑ / 박스 ↓ 순서 */
+    .card-feat[data-feat="chat"]    { animation: cm-fadeup 320ms var(--cm-ease) 200ms forwards; }
+    .card-feat[data-feat="box"]     { animation: cm-fadeup 320ms var(--cm-ease) 280ms forwards; }
+
+    .card-feat .feat-icon {
+      flex: 0 0 44px;
+      width: 44px; height: 44px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      /* Phase 6-D1: 다크 톤 cyan glow */
+      background: rgba(56, 189, 248, 0.10);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #67E8F9;
+    }
+    .card-feat .feat-icon svg { width: 22px; height: 22px; }
+    .card-feat .feat-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .card-feat .feat-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--cm-ink);
+      letter-spacing: -0.2px;
+    }
+    .card-feat .feat-sub {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--cm-sub);
+      line-height: 1.45;
+    }
+    .card-feat .feat-arrow {
+      width: 18px; height: 18px;
+      color: var(--cm-muted);
+      flex-shrink: 0;
+      transition: transform 200ms var(--cm-ease);
+    }
+    .card-feat:active .feat-arrow { transform: translateX(3px); }
+
+    /* ───── Footer ───── */
+    .footer {
+      margin-top: auto;
+      padding-top: 6px;
+      opacity: 0;
+      animation: cm-fadein 220ms var(--cm-ease) 460ms forwards;
+    }
+    .legal {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--cm-muted);
+      text-align: center;
+      line-height: 1.4;
+    }
+
+    /* ───── Animations ───── */
+    @keyframes cm-fadein {
+      from { opacity: 0; transform: translateY(-4px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes cm-fadeup {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ───── Responsive ───── */
+    @media (max-width: 360px) {
+      .page { padding-left: 14px; padding-right: 14px; gap: 14px; }
+      .card-feat { padding: 14px 16px; min-height: 66px; }
+      .card-feat .feat-icon { width: 40px; height: 40px; flex-basis: 40px; }
+      .brand-name { font-size: 18px; }
+    }
+    @media (min-width: 480px) {
+      .page { padding-top: 22px; }
+    }
+
+    /* ───── Reduced Motion ───── */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0ms !important;
+        animation-iteration-count: 1 !important;
+        animation-delay: 0ms !important;
+        transition: none !important;
+      }
+      .hero-header, .card-hero, .card-feat, .footer {
+        opacity: 1; transform: none;
+      }
+    }
+
+    /* ─────────────────────────────────────────────────────────
+       Send bottom sheet (보내기 방식 선택)
+       ───────────────────────────────────────────────────────── */
+    .chooser-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2147483000;
+      background: rgba(15, 23, 42, 0.45);
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .chooser-overlay.active {
+      display: flex;
+      animation: cm-fade 140ms var(--cm-ease);
+    }
+    .chooser-menu {
+      width: 100%;
+      max-width: 480px;
+      background: var(--cm-surface);
+      border-radius: 22px 22px 0 0;
+      padding: 14px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: cm-slide-up 0.22s var(--cm-ease);
+    }
+    .chooser-grip {
+      width: 36px; height: 4px;
+      border-radius: 999px;
+      background: var(--cm-line);
+      margin: 2px auto 10px;
+    }
+    .chooser-title {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--cm-ink);
+      padding: 0 0 12px;
+    }
+    .chooser-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 14px;
+      background: #fbfaf3;
+      border: 1px solid var(--cm-line-soft);
+      border-radius: 16px;
+      font-family: inherit;
+      color: var(--cm-ink);
+      cursor: pointer;
+      margin-bottom: 10px;
+      text-align: left;
+      transition: background 120ms var(--cm-ease), transform 120ms var(--cm-ease), border-color 120ms var(--cm-ease);
+    }
+    .chooser-item:active {
+      background: #f1eedf;
+      transform: scale(0.99);
+      border-color: rgba(245,158,11,.28);
+    }
+    .chooser-item .chi-icon {
+      flex: 0 0 44px;
+      width: 44px; height: 44px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      background: var(--cm-amber-wash);
+      color: var(--cm-amber-ink);
+      flex-shrink: 0;
+    }
+    .chooser-item .chi-icon svg { width: 22px; height: 22px; }
+    .chooser-item .chi-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .chooser-item .chi-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--cm-ink);
+      letter-spacing: -0.2px;
+    }
+    .chooser-item .chi-sub {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--cm-sub);
+      line-height: 1.4;
+    }
+    .chooser-cancel {
+      width: 100%;
+      padding: 14px;
+      background: none;
+      border: none;
+      font-size: 16px;
+      font-weight: 600;
+      color: #8A95A5;
+      cursor: pointer;
+      margin-top: 2px;
+      font-family: inherit;
+    }
+
+    @keyframes cm-fade {
+      from { opacity: 0; } to { opacity: 1; }
+    }
+    @keyframes cm-slide-up {
+      from { transform: translateY(100%); } to { transform: translateY(0); }
+    }
+
+    /* ─────────────────────────────────────────────────────────
+       Phase 6-D3 (2026-05-24): 업로드 모달 디자인 = share_files 와 _완전 동일_.
+       사용자 지적: "전송대기/전송중/전송완료 스타일 share_files.js 와 똑같이"
+       share_files.html line 295~621 의 sf-* 모달 블록을 _그대로 복사_.
+       (selector 충돌 X — mobile-hero 는 별도 페이지)
+       ───────────────────────────────────────────────────────── */
+    .sf-upload-modal {
+      display: none;
+      position: fixed; inset: 0;
+      z-index: 2147483001;
+      background: rgba(7, 11, 20, 0.55);
+      align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    /* share_files 패턴: inline style="display:none" 이면 숨김,
+       JS 가 style.display="" 로 비우면 자동 flex. */
+    .sf-upload-modal[style*="display: none"] { display: none !important; }
+    .sf-upload-modal:not([style*="display: none"]) {
+      display: flex;
+      animation: sf-upload-fade 160ms ease-out;
+    }
+    @keyframes sf-upload-fade {
+      from { opacity: 0; } to { opacity: 1; }
+    }
+    .sf-upload-modal-card {
+      width: 100%; max-width: 380px;
+      background: #0F172A;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 20px;
+      padding: 20px 18px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: stretch;
+      color: #F8FAFC;
+    }
+
+    .sf-modal-brand {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 13px; font-weight: 700;
+      color: #CBD5E1;
+      letter-spacing: -0.01em;
+    }
+    .sf-modal-brand-logo {
+      width: 20px; height: 20px;
+      color: #38BDF8;
+      flex: 0 0 20px;
+    }
+    .sf-modal-status {
+      font-size: 14px; font-weight: 700;
+      color: #38BDF8;
+      letter-spacing: -0.01em;
+      display: inline-flex; align-items: center; gap: 7px;
+    }
+    .sf-modal-status.success { color: #22C55E; }
+    .sf-modal-status.error   { color: #F87171; }
+    .sf-modal-status.success::before {
+      content: '';
+      display: inline-block;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background-color: #22C55E;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12l5 5L20 7' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+      background-size: 12px 12px;
+      background-repeat: no-repeat;
+      background-position: center;
+      flex-shrink: 0;
+    }
+
+    /* 메인 hero — 큰 속도 숫자 카드 */
+    .sf-hero-speed {
+      background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 16px;
+      padding: 22px 16px 18px;
+      text-align: center;
+      display: flex; flex-direction: column; gap: 2px;
+      align-items: center;
+      position: relative;
+    }
+    .sf-hero-speed-num {
+      font-size: 64px;
+      font-weight: 900;
+      line-height: 1.0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.25));
+    }
+    .sf-hero-speed-unit {
+      font-size: 18px; font-weight: 700;
+      color: #38BDF8;
+      margin-top: 2px;
+      letter-spacing: -0.01em;
+    }
+    .sf-hero-speed-label {
+      font-size: 12px; font-weight: 500;
+      color: #94A3B8;
+      margin-top: 6px;
+    }
+    .sf-hero-speed-sub {
+      font-size: 12px; font-weight: 600;
+      color: #94A3B8;
+      margin-top: 2px;
+      letter-spacing: -0.01em;
+    }
+    .sf-hero-speed-sub b { color: #CBD5E1; font-weight: 700; }
+
+    /* Phase 6-P3 (2026-05-25): 완료 시 최고/평균 _나란히_ 두 column.
+       그라데이션 큰 숫자 사이에 세로 구분선. */
+    .sf-hero-speed-pair {
+      background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 16px;
+      padding: 18px 12px 14px;
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      align-items: center;
+      gap: 12px;
+    }
+    .sf-hero-speed-col { text-align: center; }
+    .sf-hero-speed-col-num {
+      font-size: 44px;
+      font-weight: 900;
+      line-height: 1.0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 12px rgba(34, 211, 238, 0.18));
+    }
+    .sf-hero-speed-col-unit {
+      font-size: 14px; font-weight: 700;
+      color: #38BDF8;
+      margin-top: 2px;
+    }
+    .sf-hero-speed-col-label {
+      font-size: 11.5px; font-weight: 600;
+      color: #94A3B8;
+      margin-top: 4px;
+      letter-spacing: -0.01em;
+    }
+    .sf-hero-speed-pair-divider {
+      width: 1px;
+      height: 50px;
+      background: linear-gradient(180deg,
+        rgba(148, 163, 184, 0) 0%,
+        rgba(148, 163, 184, 0.32) 50%,
+        rgba(148, 163, 184, 0) 100%);
+    }
+
+    /* Phase 6-U17 (2026-05-25): _파일 더 보내기_ 버튼 폐기 → 닫기 단독.
+         이전 (Phase 6-P3) 의 두 버튼 row 는 잔상 버그 (이전 속도 기록 유지)
+         원인이 되어 사용자 요청으로 제거. */
+    .sf-upload-modal-actions {
+      display: flex;
+      margin-top: 12px;
+    }
+    .sf-upload-modal-actions .sf-upload-modal-close {
+      flex: 1;
+      margin-top: 0;
+    }
+
+    .sf-progress-block {
+      display: flex; flex-direction: column; gap: 6px;
+    }
+
+    .sf-core-block {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 12px 14px;
+      background: #0B1322;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+    }
+    .sf-core-label {
+      font-size: 11px;
+      color: #94A3B8;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    /* Phase 6-P4 (2026-05-25): 10코어 보조 설명 */
+    .sf-core-head {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sf-core-hint {
+      font-size: 11px;
+      color: #64748B;
+      letter-spacing: -0.2px;
+      line-height: 1.3;
+    }
+
+    .sf-modal-watermark {
+      font-size: 11px;
+      color: #64748B;
+      text-align: center;
+      margin-top: 2px;
+      letter-spacing: 0.02em;
+    }
+
+    /* 10 슬롯 진행 막대 */
+    .sf-upload-modal-slots {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      padding: 4px 0;
+    }
+    .sf-upload-modal-slots.active { display: flex; }
+    .sf-slot {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .sf-slot-num {
+      flex: 0 0 16px;
+      color: #64748B;
+      font-weight: 700;
+      text-align: center;
+    }
+    .sf-slot-bar-wrap {
+      flex: 1;
+      height: 6px;
+      background: #1E293B;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .sf-slot-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #38BDF8, #22D3EE);
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+      border-radius: 3px;
+      transition: width 80ms linear;
+    }
+    .sf-slot-bar.idle    { background: #1E293B; box-shadow: none; }
+    .sf-slot-bar.done    { background: linear-gradient(90deg, #22C55E, #16A34A); box-shadow: 0 0 6px rgba(34, 197, 94, 0.35); }
+    .sf-slot-bar.aborted { background: #475569; box-shadow: none; }
+    .sf-slot-pct {
+      flex: 0 0 36px;
+      text-align: right;
+      color: #94A3B8;
+      font-size: 10px;
+    }
+
+    /* 전체 진행 막대 */
+    .sf-upload-modal-bar-wrap {
+      width: 100%; height: 10px;
+      border-radius: 999px;
+      background: #1E293B;
+      overflow: hidden;
+    }
+    .sf-upload-modal-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #38BDF8, #22D3EE, #22C55E);
+      border-radius: 999px;
+      transition: width 160ms ease-out;
+    }
+    .sf-upload-modal-bar-wrap.indeterminate {
+      position: relative; overflow: hidden;
+    }
+    .sf-upload-modal-bar-wrap.indeterminate .sf-upload-modal-bar {
+      width: 35% !important;
+      transition: none;
+      animation: sf-indeterm 1.4s infinite cubic-bezier(0.65, 0.05, 0.36, 1);
+    }
+    @keyframes sf-indeterm {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(285%); }
+    }
+    .sf-upload-modal-meta {
+      font-size: 13px; font-weight: 600;
+      color: #94A3B8;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .sf-upload-modal.done .sf-upload-modal-bar {
+      background: linear-gradient(90deg, #22C55E, #16A34A);
+    }
+
+    /* 완료 리포트 */
+    .sf-upload-modal-report {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .sf-upload-modal-report.active { display: flex; }
+    .sf-rep-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .sf-rep-stat {
+      background: #111827;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .sf-rep-stat-label {
+      font-size: 11px;
+      color: #64748B;
+      font-weight: 600;
+    }
+    .sf-rep-stat-value {
+      font-size: 16px; font-weight: 800;
+      color: #F1F5F9;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sf-upload-modal-close {
+      margin-top: 4px;
+      padding: 12px 18px;
+      background: #1E293B;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      font-size: 14px; font-weight: 600;
+      color: #CBD5E1;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .sf-upload-modal-close:hover {
+      background: #273449;
+      border-color: rgba(148, 163, 184, 0.35);
+      color: #F1F5F9;
+    }
+    .sf-upload-modal-close:active { background: #0F172A; }
+    /* Phase 6-P5 (2026-05-25): 중지 버튼 톤다운 균일화 —
+       hover 시 색이 _짙어지는_ 옛 패턴 (위협적) 제거. 차분한 톤 유지. */
+    .sf-upload-modal-close.danger {
+      background: rgba(239, 68, 68, 0.10);
+      border-color: rgba(239, 68, 68, 0.32);
+      color: #FCA5A5;
+    }
+    .sf-upload-modal-close.danger:hover {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.40);
+      color: #FCA5A5;
+    }
+    .sf-upload-modal-close.danger:active {
+      background: rgba(239, 68, 68, 0.18);
+    }
+  </style>
+
+  <!-- 폰 → PC 보내기 워크플로우 (2026-05-20 catchbox/src 이식)
+       - phone-send.css: 10 슬롯, 완료 카드 sparkline, 저장 폴더 모달
+       - phone-send.js: 10 워커 + BATCH 10 + 16MB 청크 + /precheck 중복 스킵 -->
+  <!-- Phase 6-D1b (2026-05-24): cache bust — phone-send.css 다크 톤 일괄 적용 -->
+  <link rel="stylesheet" href="/static/phone-send.css" />
+  <!-- Phase 6-D3 (2026-05-24): 모달 디자인 = share_files 와 완전 일치 -->
+  <script defer src="/static/lib/uploader.js"></script>
+  <script defer src="/static/phone-send.js"></script>
+</head>
+<body>
+
+  <!-- 캐치박스 심볼 SVG (currentColor — tray-view / share_files 와 동일 path) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="cbx-logo" viewBox="0 0 600 600">
+      <g transform="translate(0,600) scale(0.1,-0.1)" fill="currentColor">
+        <path d="M2934 4640 c-29 -9 -1017 -597 -1109 -660 -57 -39 -91 -97 -105 -180 -7 -45 -10 -284 -8 -760 3 -644 4 -698 21 -735 24 -52 60 -89 127 -129 711 -426 1058 -630 1083 -637 46 -13 99 -11 146 6 22 8 227 125 454 261 226 136 473 283 547 327 149 87 180 114 180 156 0 37 -19 53 -182 151 -114 69 -141 81 -164 76 -15 -4 -219 -120 -453 -258 -334 -197 -434 -252 -461 -252 -28 0 -111 45 -425 233 -214 128 -403 246 -420 262 l-30 29 0 555 0 555 25 24 c14 14 203 131 420 260 310 185 402 236 429 236 28 0 122 -52 447 -245 226 -135 425 -250 443 -256 22 -8 40 -8 61 0 50 17 297 170 304 187 13 35 6 81 -16 101 -23 20 -1037 623 -1128 670 -52 27 -138 38 -186 23z"/>
+        <path d="M2683 3702 c-172 -103 -313 -189 -313 -193 0 -11 634 -380 647 -375 12 5 429 251 566 334 31 19 57 38 57 41 0 8 -622 381 -635 381 -6 0 -150 -85 -322 -188z"/>
+        <path d="M2330 2997 l0 -354 292 -174 c161 -96 298 -175 305 -177 9 -3 12 70 10 349 l-2 353 -275 163 c-151 90 -287 171 -302 179 l-28 15 0 -354z"/>
+        <path d="M3378 3172 l-298 -177 0 -352 c0 -194 3 -353 8 -353 4 1 140 80 302 178 l295 177 3 353 c1 193 -1 352 -5 351 -5 0 -142 -80 -305 -177z"/>
+      </g>
+    </symbol>
+  </svg>
+
+  <main class="page" id="hero-page">
+
+    <!-- ───── Header ───── -->
+    <header class="hero-header">
+      <a href="/mobile" class="brand" aria-label="캐치박스 홈" style="text-decoration:none">
+        <svg class="brand-logo" aria-hidden="true"><use href="#cbx-logo"/></svg>
+        <span class="brand-name">캐치박스</span>
+      </a>
+      <div class="conn-chip" id="conn-chip" data-state="checking" aria-live="polite">
+        <svg class="wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+          <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+          <line x1="12" y1="20" x2="12.01" y2="20" />
+        </svg>
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span class="conn-text">확인 중…</span>
+      </div>
+    </header>
+
+    <!-- Phase 6-D1 (2026-05-24): 마스코트 이미지 폐기 → 다크 카드 + 보내기 CTA. -->
+    <button class="card-hero" id="card-send" type="button"
+            aria-label="내 폰 파일을 내 PC로 바로 보내기">
+      <div class="card-hero-title">
+        내 폰 파일을<br>
+        <b>내 PC로</b> 바로
+      </div>
+      <div class="card-hero-sub">
+        서버 없이 안전하게, 빠르게 전송해요
+      </div>
+      <div class="card-hero-cta">
+        <svg class="card-hero-cta-icon" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19V5"/>
+          <path d="M5 12l7-7 7 7"/>
+        </svg>
+        보내기
+      </div>
+      <div class="card-hero-foot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+        중간 서버 없음 · 완벽한 비밀 보장
+      </div>
+    </button>
+
+    <!-- ───── 저장 폴더 row (phone.html 이식, 2026-05-20) ───── -->
+    <div class="folder-row" role="button" tabindex="0" id="folder-row">
+      <span class="fr-icon">📁</span>
+      <div class="fr-body">
+        <span class="fr-label">저장 폴더</span>
+        <span class="fr-path" id="folder-path">Downloads\CatchBox</span>
+      </div>
+      <button type="button" class="fr-change" id="folder-change-btn">변경</button>
+    </div>
+
+    <!-- Phase 6-D1 (2026-05-24): 메뉴 3개 → 2개. 전송내역 폐기, 채팅 ↑, 캐치박스 → "다운로드한 파일". -->
+    <section class="feature-row">
+
+      <!-- 1) 채팅 (맨 위) -->
+      <a class="card-feat" data-feat="chat" href="/mobile/chat"
+         aria-label="채팅 — 폰 ↔ 내 PC">
+        <div class="feat-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+        </div>
+        <div class="feat-body">
+          <span class="feat-title">채팅</span>
+          <span class="feat-sub">폰 ↔ 내 PC</span>
+        </div>
+        <svg class="feat-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </a>
+
+      <!-- Phase 6-U32 (2026-05-26): _받은 파일_ 카드 폐기 — 클릭 시 옛 모바일 box UI
+           (/box → mobile-box.html) 표시되던 진입점. 사용자 결정: "외부공유링크
+           lightbox 로 대체 충분 → 더 이상 필요 없음". -->
+
+    </section>
+
+    <!-- ───── Footer ───── -->
+    <footer class="footer">
+      <p class="legal">개인 보관·공유 용도로 이용해 주세요</p>
+    </footer>
+
+  </main>
+
+  <!-- ─────────────────────────────────────────────────────────────
+       Send bottom sheet — 2옵션
+       ─────────────────────────────────────────────────────────── -->
+  <div class="chooser-overlay" id="hero-chooser-overlay" aria-hidden="true"
+       onclick="if(event.target===this)this.classList.remove('active');">
+    <div class="chooser-menu" role="dialog" aria-label="보내기 방식 선택">
+      <div class="chooser-grip" aria-hidden="true"></div>
+      <div class="chooser-title">보내기 방식 선택</div>
+
+      <button class="chooser-item" type="button" data-auto="quick">
+        <span class="chi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2"/>
+            <circle cx="9" cy="11" r="2"/>
+            <path d="M21 16l-4.5-4.5L9 19"/>
+          </svg>
+        </span>
+        <span class="chi-body">
+          <span class="chi-title">빠르게 사진 보내기</span>
+          <span class="chi-sub">사진을 길게 누르시면 최대 100장까지 선택</span>
+        </span>
+      </button>
+
+      <button class="chooser-item" type="button" data-auto="bulk">
+        <span class="chi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 7.5h5l1.5 2H19v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5A2 2 0 0 1 5 7.5z"/>
+            <path d="M16 3.5h3a2 2 0 0 1 2 2v9"/>
+            <path d="M16 3.5v4h4"/>
+          </svg>
+        </span>
+        <span class="chi-body">
+          <span class="chi-title">여러 개 한꺼번에 보내기</span>
+          <span class="chi-sub">내 파일에서 날짜별·폴더별로 최대 500개 선택</span>
+        </span>
+      </button>
+
+      <button class="chooser-cancel" type="button"
+              onclick="document.getElementById('hero-chooser-overlay').classList.remove('active')">
+        취소
+      </button>
+    </div>
+  </div>
+
+  <!-- Hidden file inputs — user gesture context 유지용 -->
+  <input type="file" id="hero-input-quick" accept="image/*,video/*" multiple hidden />
+  <input type="file" id="hero-input-bulk" multiple hidden />
+
+  <!-- Phase 6-D3 (2026-05-24): 업로드 모달 = share_files.html 의 sf-upload-modal 구조 _그대로_.
+       사용자: "전송대기/전송중/전송완료 스타일 share_files.js 와 똑같이"
+       ID 는 hero- prefix 유지 → phone-send.js 가 동일 ID 로 DOM 참조 (share_files.js 와 같은 클래스 사용). -->
+  <div class="sf-upload-modal" id="hero-upload-overlay" style="display:none">
+    <div class="sf-upload-modal-card" role="status" aria-live="polite">
+      <!-- 브랜드 헤더 (작게) -->
+      <div class="sf-modal-brand">
+        <svg class="sf-modal-brand-logo" aria-hidden="true"><use href="#cbx-logo"/></svg>
+        <span>CatchBox</span>
+      </div>
+
+      <!-- 상태 라벨 (⬆ 전송 중... / ✅ 전송 완료) -->
+      <div class="sf-modal-status" id="hero-modal-status">⬆ 전송 중...</div>
+
+      <!-- 메인 hero — 큰 속도 숫자.
+           진행 중: 실시간 속도 (단일 큰 숫자)
+           완료 (Phase 6-P3): 최고 + 평균 _나란히_ 두 column. -->
+      <div class="sf-hero-speed" id="hero-speed-single">
+        <div class="sf-hero-speed-num" id="hero-speed-num">0</div>
+        <div class="sf-hero-speed-unit">MB/s</div>
+        <div class="sf-hero-speed-label" id="hero-speed-label">현재 전송 속도</div>
+        <div class="sf-hero-speed-sub" id="hero-speed-sub" style="display:none"></div>
+      </div>
+      <!-- Phase 6-P3: 완료 시 _최고/평균_ 나란히 표시. JS 가 토글. -->
+      <div class="sf-hero-speed-pair" id="hero-speed-pair" style="display:none">
+        <div class="sf-hero-speed-col">
+          <div class="sf-hero-speed-col-num" id="hero-speed-pair-max">0</div>
+          <div class="sf-hero-speed-col-unit">MB/s</div>
+          <div class="sf-hero-speed-col-label">최고</div>
+        </div>
+        <div class="sf-hero-speed-pair-divider" aria-hidden="true"></div>
+        <div class="sf-hero-speed-col">
+          <div class="sf-hero-speed-col-num" id="hero-speed-pair-avg">0</div>
+          <div class="sf-hero-speed-col-unit">MB/s</div>
+          <div class="sf-hero-speed-col-label">평균</div>
+        </div>
+      </div>
+
+      <!-- 진행 중 — 진행률 바 + 한 줄 meta -->
+      <div class="sf-progress-block" id="hero-progress-block">
+        <div class="sf-upload-modal-bar-wrap" id="hero-upload-bar-wrap">
+          <div class="sf-upload-modal-bar" id="hero-upload-bar"></div>
+        </div>
+        <div class="sf-upload-modal-meta" id="hero-upload-meta">0%</div>
+      </div>
+
+      <!-- 10 코어(Core) 가속 모드 — 워커 별 진행률 막대 -->
+      <div class="sf-core-block" id="hero-core-block" style="display:none">
+        <div class="sf-core-head">
+          <div class="sf-core-label">10코어(Core) 가속 모드</div>
+          <!-- Phase 6-P4 (2026-05-25): 사용자 카피 — 기술적 정확함 (chunked = 조각 분할) -->
+          <div class="sf-core-hint">파일을 여러 조각으로 나누어 동시 전송 합니다</div>
+        </div>
+        <div class="sf-upload-modal-slots" id="hero-upload-slots"></div>
+      </div>
+
+      <!-- 완료 화면 — 3 stat (용량 / 시간 / 파일) -->
+      <div class="sf-upload-modal-report" id="hero-upload-report"></div>
+
+      <!-- Phase 6-U17 (2026-05-25): 액션 버튼 = [닫기] 단독.
+           이전 [파일 더 보내기] 은 잔상 버그 + 1버튼 단순함 위해 제거. -->
+      <div class="sf-upload-modal-actions" id="hero-upload-actions">
+        <button class="sf-upload-modal-close" id="hero-upload-close" type="button" aria-label="닫기">
+          닫기
+        </button>
+      </div>
+
+      <!-- 워터마크 — Phase 6-P3: 도메인만 (CatchBox · 제거) -->
+      <div class="sf-modal-watermark">catchbox.co.kr</div>
+    </div>
+  </div>
+
+  <!-- Phase 6-U27 (2026-05-26): 저장 폴더 선택 — PC base 의 _1단계 하위만_ 선택.
+       _상위로 / 자유 탐색_ 폐기 (사용자 보고: "너무 마스터 기능, 일반인 혼란").
+       더 깊은 폴더 원하면 PC 트레이뷰에서 base 변경. -->
+  <div class="folder-modal-overlay" id="folder-modal-overlay" aria-hidden="true"
+       onclick="if(event.target===this)this.classList.remove('active');">
+    <div class="folder-modal" role="dialog" aria-label="저장 폴더 선택">
+      <div class="fm-grip" aria-hidden="true"></div>
+      <div class="fm-title">저장 폴더 선택</div>
+
+      <!-- "기본" 항목 = base 직접 저장 (album="") -->
+      <button type="button" class="fm-item fm-default" id="fm-base-item">
+        <span class="fm-item-icon">⭐</span>
+        <span class="fm-item-body">
+          <span class="fm-item-title">기본</span>
+          <span class="fm-item-sub" id="fm-base-display">—</span>
+        </span>
+      </button>
+
+      <!-- 하위 1단계 폴더 목록 (탐색기 fs.scandir 결과) -->
+      <div class="fm-children-list" id="fm-children-list"></div>
+
+      <button type="button" class="fm-close"
+              onclick="document.getElementById('folder-modal-overlay').classList.remove('active')">
+        취소
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // 2026-05-20: 보내기 워크플로우는 /static/phone-send.js 가 담당.
+    // 이 스크립트는 _보존_ 영역: 다른 카드(전송내역/캐치박스/채팅) 추적 +
+    // 연결 상태 chip WS + bfcache 안전장치.
+    (function () {
+      "use strict";
+
+      var KEY_CHOICE = "cm_last_choice";
+      var KEY_SEEN   = "cm_hero_seen";
+
+      function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+
+      try { localStorage.removeItem("cm_skip_hero"); } catch (_) {}
+
+      document.addEventListener("DOMContentLoaded", function () {
+        lsSet(KEY_SEEN, "1");
+
+        // 다른 카드 (전송내역, 캐치박스, 채팅) — <a href> 기본 동작 + 마지막 선택 기록
+        document.querySelectorAll(".card-feat[data-feat]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            lsSet(KEY_CHOICE, el.getAttribute("data-feat") || "");
+          });
+        });
+
+        // bfcache 복귀 시 업로드 오버레이 자동 dismiss (phone-send.js 가 관리하는 DOM 안전장치)
+        window.addEventListener("pageshow", function (e) {
+          if (!e.persisted) return;
+          var upOv = document.getElementById("hero-upload-overlay");
+          if (upOv) {
+            upOv.classList.remove("active");
+            upOv.classList.remove("done");
+          }
+        });
+
+        // ───── Connection status (WebSocket 기반) ─────
+        var chip = document.getElementById("conn-chip");
+        var text = chip && chip.querySelector(".conn-text");
+        function setState(state, label) {
+          if (!chip) return;
+          chip.dataset.state = state;
+          if (text) text.textContent = label;
+        }
+
+        (function _heroWS() {
+          if (location.pathname !== "/mobile") return;
+          var ws = null, retries = 0, keepaliveTimer = null;
+          var DEVICE_ID = (function () {
+            try {
+              var k = "catchbox_device_id";
+              var v = localStorage.getItem(k) || "";
+              if (!v) {
+                if (window.crypto && crypto.randomUUID) v = crypto.randomUUID();
+                else v = "dev-" + Date.now().toString(36) + "-"
+                       + Math.random().toString(36).slice(2, 10);
+                try { localStorage.setItem(k, v); } catch (_) {}
+              }
+              return v;
+            } catch (_) { return "dev-" + Date.now().toString(36); }
+          })();
+          function _startKeepalive() {
+            _stopKeepalive();
+            keepaliveTimer = setInterval(function () {
+              try {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({ type: "ping" }));
+                }
+              } catch (_) {}
+            }, 25000);
+          }
+          function _stopKeepalive() {
+            if (keepaliveTimer) { clearInterval(keepaliveTimer); keepaliveTimer = null; }
+          }
+          function connect() {
+            setState("checking", "확인 중…");
+            try {
+              var proto = location.protocol === "https:" ? "wss:" : "ws:";
+              ws = new WebSocket(proto + "//" + location.host + "/api/ws/mobile");
+              ws.onopen = function () {
+                retries = 0;
+                setState("online", "내 PC에 연결됨");
+                try {
+                  ws.send(JSON.stringify({
+                    type: "mobile_join",
+                    device_id: DEVICE_ID,
+                    device_name: "mobile"
+                  }));
+                } catch (_) {}
+                _startKeepalive();
+              };
+              ws.onclose = function () {
+                _stopKeepalive();
+                ws = null;
+                setState("offline", "연결이 끊어졌어요");
+                retries++;
+                setTimeout(connect, Math.min(retries * 1000, 5000));
+              };
+              ws.onerror = function () {};
+            } catch (_) {
+              setState("offline", "연결이 끊어졌어요");
+              retries++;
+              setTimeout(connect, Math.min(retries * 1000, 5000));
+            }
+          }
+          connect();
+          window.addEventListener("pagehide", function () {
+            try { if (ws) ws.close(); } catch (_) {}
+          });
+        })();
+      });
+    })();
+  </script>
+</body>
+</html>

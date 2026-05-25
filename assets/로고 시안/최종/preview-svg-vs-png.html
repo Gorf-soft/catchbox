@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>캐치박스 SVG vs PNG 비교</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    background: #1a1a1a;
+    color: #e5e7eb;
+    padding: 40px;
+  }
+  h1 { font-size: 20px; font-weight: 800; margin-bottom: 6px; color: #fff; }
+  .desc { color: #9ca3af; font-size: 13px; margin-bottom: 28px; }
+  .row {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+    margin-bottom: 36px;
+  }
+  .card {
+    background: #2a2a2a;
+    border-radius: 14px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .card-title span.tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: #2563EB;
+    color: #fff;
+  }
+  .card-title span.tag.svg { background: #22c55e; }
+  .stage-light {
+    background: #f5f7fa;
+    border-radius: 8px;
+    padding: 32px;
+    display: grid;
+    place-items: center;
+    min-height: 280px;
+  }
+  .stage-dark {
+    background: #111820;
+    border-radius: 8px;
+    padding: 32px;
+    display: grid;
+    place-items: center;
+    min-height: 280px;
+  }
+  .stage-light, .stage-light svg { color: #000; }
+  .stage-dark, .stage-dark svg { color: #fff; }
+  .big { width: 200px; height: 200px; }
+  .sizes-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 16px;
+    border-radius: 8px;
+  }
+  .sizes-row.light { background: #f5f7fa; color: #000; }
+  .sizes-row.dark  { background: #111820; color: #fff; }
+  .overlay {
+    position: relative;
+    width: 256px;
+    height: 256px;
+    background: #f5f7fa;
+    border-radius: 8px;
+  }
+  .overlay > * {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+  .overlay svg { color: #ef4444; opacity: 0.55; }
+  .label-mono { font-family: "Cascadia Code", "Consolas", monospace; font-size: 11px; color: #9ca3af; }
+</style>
+</head>
+<body>
+
+<!-- 단일 SVG 정의 — 이후 <use> 로 재사용 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="cbx" viewBox="0 0 600 600">
+    <g transform="translate(0,600) scale(0.1,-0.1)" fill="currentColor">
+      <path d="M2934 4640 c-29 -9 -1017 -597 -1109 -660 -57 -39 -91 -97 -105 -180 -7 -45 -10 -284 -8 -760 3 -644 4 -698 21 -735 24 -52 60 -89 127 -129 711 -426 1058 -630 1083 -637 46 -13 99 -11 146 6 22 8 227 125 454 261 226 136 473 283 547 327 149 87 180 114 180 156 0 37 -19 53 -182 151 -114 69 -141 81 -164 76 -15 -4 -219 -120 -453 -258 -334 -197 -434 -252 -461 -252 -28 0 -111 45 -425 233 -214 128 -403 246 -420 262 l-30 29 0 555 0 555 25 24 c14 14 203 131 420 260 310 185 402 236 429 236 28 0 122 -52 447 -245 226 -135 425 -250 443 -256 22 -8 40 -8 61 0 50 17 297 170 304 187 13 35 6 81 -16 101 -23 20 -1037 623 -1128 670 -52 27 -138 38 -186 23z"/>
+      <path d="M2683 3702 c-172 -103 -313 -189 -313 -193 0 -11 634 -380 647 -375 12 5 429 251 566 334 31 19 57 38 57 41 0 8 -622 381 -635 381 -6 0 -150 -85 -322 -188z"/>
+      <path d="M2330 2997 l0 -354 292 -174 c161 -96 298 -175 305 -177 9 -3 12 70 10 349 l-2 353 -275 163 c-151 90 -287 171 -302 179 l-28 15 0 -354z"/>
+      <path d="M3378 3172 l-298 -177 0 -352 c0 -194 3 -353 8 -353 4 1 140 80 302 178 l295 177 3 353 c1 193 -1 352 -5 351 -5 0 -142 -80 -305 -177z"/>
+    </g>
+  </symbol>
+</svg>
+
+<h1>캐치박스 심볼 — SVG vs PNG 비교 (자동 트레이싱 결과 반영)</h1>
+<p class="desc">PNG (원본) 와 SVG (자동 트레이싱) 좌우 비교. 라이트/다크 배경, 사이즈별, overlay 모두 확인 가능. SVG 는 <code>fill="currentColor"</code> + CSS color 로 라이트/다크 자동 전환.</p>
+
+<!-- 라이트 모드 큰 사이즈 -->
+<div class="row">
+  <div class="card">
+    <div class="card-title">PNG · 라이트 배경 <span class="tag">PNG</span></div>
+    <div class="stage-light">
+      <img src="catchbox-symbol-black-transparent.png" class="big" alt="" />
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">SVG · 라이트 배경 <span class="tag svg">SVG</span></div>
+    <div class="stage-light">
+      <svg class="big"><use href="#cbx"/></svg>
+    </div>
+  </div>
+</div>
+
+<!-- 다크 모드 큰 사이즈 -->
+<div class="row">
+  <div class="card">
+    <div class="card-title">PNG · 다크 배경 <span class="tag">PNG</span></div>
+    <div class="stage-dark">
+      <img src="catchbox-symbol-white-transparent.png" class="big" alt="" />
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">SVG · 다크 배경 <span class="tag svg">SVG</span></div>
+    <div class="stage-dark">
+      <svg class="big"><use href="#cbx"/></svg>
+    </div>
+  </div>
+</div>
+
+<!-- 사이즈 비교 -->
+<div class="row">
+  <div class="card">
+    <div class="card-title">PNG · 16/24/32/48/64/96 <span class="tag">PNG</span></div>
+    <div class="sizes-row light">
+      <img src="tray-black-16.png" width="16" height="16" />
+      <img src="catchbox-symbol-black-transparent.png" width="24" height="24" />
+      <img src="tray-black-32.png" width="32" height="32" />
+      <img src="tray-black-48.png" width="48" height="48" />
+      <img src="tray-black-64.png" width="64" height="64" />
+      <img src="catchbox-symbol-black-transparent.png" width="96" height="96" />
+    </div>
+    <div class="sizes-row dark">
+      <img src="tray-white-16.png" width="16" height="16" />
+      <img src="catchbox-symbol-white-transparent.png" width="24" height="24" />
+      <img src="tray-white-32.png" width="32" height="32" />
+      <img src="tray-white-48.png" width="48" height="48" />
+      <img src="tray-white-64.png" width="64" height="64" />
+      <img src="catchbox-symbol-white-transparent.png" width="96" height="96" />
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">SVG · 16/24/32/48/64/96 <span class="tag svg">SVG</span></div>
+    <div class="sizes-row light">
+      <svg width="16" height="16"><use href="#cbx"/></svg>
+      <svg width="24" height="24"><use href="#cbx"/></svg>
+      <svg width="32" height="32"><use href="#cbx"/></svg>
+      <svg width="48" height="48"><use href="#cbx"/></svg>
+      <svg width="64" height="64"><use href="#cbx"/></svg>
+      <svg width="96" height="96"><use href="#cbx"/></svg>
+    </div>
+    <div class="sizes-row dark">
+      <svg width="16" height="16"><use href="#cbx"/></svg>
+      <svg width="24" height="24"><use href="#cbx"/></svg>
+      <svg width="32" height="32"><use href="#cbx"/></svg>
+      <svg width="48" height="48"><use href="#cbx"/></svg>
+      <svg width="64" height="64"><use href="#cbx"/></svg>
+      <svg width="96" height="96"><use href="#cbx"/></svg>
+    </div>
+  </div>
+</div>
+
+<!-- Overlay: PNG 검정 + SVG 빨강 반투명 → 차이 보이는 부분 -->
+<div class="row">
+  <div class="card">
+    <div class="card-title">Overlay (PNG 검정 + SVG 빨강 55%)</div>
+    <div class="stage-light" style="padding: 16px;">
+      <div class="overlay">
+        <img src="catchbox-symbol-black-transparent.png" />
+        <svg><use href="#cbx"/></svg>
+      </div>
+    </div>
+    <p class="label-mono">빨간색이 _PNG 와 안 맞는_ 부분 = 차이 영역</p>
+  </div>
+  <div class="card">
+    <div class="card-title">SVG 파일 크기 vs PNG</div>
+    <div style="padding: 16px; font-family: 'Cascadia Code', monospace; font-size: 12px; color: #d1d5db; line-height: 1.8;">
+      PNG (1254×1254): ~420 KB<br>
+      SVG (트레이싱 결과): ~3 KB<br><br>
+      <span style="color:#22c55e;">→ SVG 가 ~140배 작음, 무한 스케일 가능</span><br><br>
+      <span style="color:#9ca3af;">사용 패턴:</span><br>
+      &lt;svg&gt;&lt;use href="#cbx"/&gt;&lt;/svg&gt;<br>
+      CSS: <code style="color:#fbbf24;">color: black;</code> (라이트)<br>
+      CSS: <code style="color:#fbbf24;">color: white;</code> (다크)<br><br>
+      <span style="color:#9ca3af;">한 번 &lt;symbol id="cbx"&gt; 정의 후 모든 사이즈 재사용.</span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

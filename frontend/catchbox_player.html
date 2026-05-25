@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>CatchBox Player</title>
+  <link rel="icon" href="/assets/64.png" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: #000; color: #e7ebf0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      font-size: 14px;
+      min-height: 100vh;
+      display: flex; flex-direction: column;
+    }
+    .cbp-header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 14px;
+      background: #0b0e12;
+      border-bottom: 1px solid #1d2228;
+    }
+    .cbp-back {
+      padding: 6px 12px;
+      background: #1b2027; color: #cbd3dc;
+      border: 1px solid #262c33; border-radius: 8px;
+      cursor: pointer; font: inherit;
+    }
+    .cbp-back:hover { background: #242a33; }
+    .cbp-title {
+      flex: 1; min-width: 0;
+      font-size: 14px; font-weight: 600; color: #e7ebf0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .cbp-stage {
+      flex: 1;
+      display: flex; align-items: center; justify-content: center;
+      background: #000;
+      min-height: 300px;
+    }
+    .cbp-stage video, .cbp-stage audio {
+      max-width: 100%;
+      max-height: calc(100vh - 180px);
+      background: #000;
+    }
+    .cbp-audio-wrap {
+      padding: 40px 20px;
+      text-align: center; color: #cbd3dc;
+    }
+    .cbp-footer {
+      padding: 12px 14px;
+      background: #0b0e12;
+      border-top: 1px solid #1d2228;
+      color: #9aa4af; font-size: 12px;
+      display: flex; gap: 14px;
+      flex-wrap: wrap;
+    }
+    .cbp-err {
+      padding: 40px 20px;
+      text-align: center; color: #F87171;
+    }
+  </style>
+</head>
+<body>
+  <div class="cbp-header">
+    <button class="cbp-back" id="cbp-back">← 뒤로</button>
+    <div class="cbp-title" id="cbp-title">불러오는 중...</div>
+  </div>
+  <div class="cbp-stage" id="cbp-stage">
+    <div class="cbp-err" id="cbp-loading">불러오는 중...</div>
+  </div>
+  <div class="cbp-footer" id="cbp-footer"></div>
+
+  <script>
+  (function () {
+    "use strict";
+    var u = new URL(window.location.href);
+    var sourceId = u.searchParams.get("source_id") || "";
+    var rel = u.searchParams.get("rel") || "";
+    var backRel = u.searchParams.get("back_rel") || "";
+
+    var $title = document.getElementById("cbp-title");
+    var $stage = document.getElementById("cbp-stage");
+    var $footer = document.getElementById("cbp-footer");
+    var $back = document.getElementById("cbp-back");
+
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+    function formatSize(bytes) {
+      if (!bytes) return "";
+      var k = 1024;
+      if (bytes < k) return bytes + " B";
+      if (bytes < k * k) return (bytes / k).toFixed(1) + " KB";
+      if (bytes < k * k * k) return (bytes / k / k).toFixed(1) + " MB";
+      return (bytes / k / k / k).toFixed(2) + " GB";
+    }
+    function formatTime(epoch) {
+      if (!epoch) return "";
+      var d = new Date(epoch * 1000);
+      var pad = function (n) { return n < 10 ? "0" + n : n; };
+      return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+             " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    }
+
+    $back.addEventListener("click", function () {
+      // CatchBox 페이지로 복귀 — 이전 폴더 유지 + 재생 파일 하이라이트
+      var url = "/box/files?source_id=" + encodeURIComponent(sourceId) +
+                "&rel=" + encodeURIComponent(backRel) +
+                "&focus=" + encodeURIComponent(rel);
+      window.location.href = url;
+    });
+
+    if (!sourceId || !rel) {
+      $stage.innerHTML = '<div class="cbp-err">재생할 파일 정보가 없습니다.</div>';
+      return;
+    }
+
+    var metaUrl = "/api/catchbox/meta?source_id=" + encodeURIComponent(sourceId) +
+                  "&rel=" + encodeURIComponent(rel);
+    var streamUrl = "/api/catchbox/stream/" + encodeURIComponent(sourceId) +
+                    "?rel=" + encodeURIComponent(rel);
+
+    fetch(metaUrl).then(function (r) { return r.json(); }).then(function (res) {
+      if (!res || !res.ok) {
+        $stage.innerHTML = '<div class="cbp-err">' +
+          esc((res && res.error) || "파일을 찾을 수 없습니다.") +
+          '</div>';
+        return;
+      }
+      $title.textContent = res.name || "재생";
+      document.title = (res.name || "재생") + " · CatchBox";
+
+      var mime = (res.mime || "").toLowerCase();
+      var isAudio = mime.indexOf("audio/") === 0;
+      var isImage = mime.indexOf("image/") === 0;
+      if (isImage) {
+        $stage.innerHTML =
+          '<img src="' + esc(streamUrl) + '" alt="' + esc(res.name) + '"' +
+          ' style="max-width:100%;max-height:calc(100vh - 140px);object-fit:contain;">';
+      } else if (isAudio) {
+        $stage.innerHTML =
+          '<div class="cbp-audio-wrap">' +
+            '<div style="font-size:48px;margin-bottom:14px;">🎵</div>' +
+            '<div style="font-size:14px;color:#cbd3dc;margin-bottom:16px;">' + esc(res.name) + '</div>' +
+            '<audio controls autoplay preload="metadata" src="' + esc(streamUrl) + '"></audio>' +
+          '</div>';
+      } else {
+        // v5.4 (2026-04-27): iOS Safari 호환 — webkit-playsinline + preload=auto + autoplay 명시
+        $stage.innerHTML =
+          '<video controls autoplay playsinline webkit-playsinline preload="auto" src="' +
+          esc(streamUrl) + '"></video>';
+        // play() Promise 보강 — 차단되면 muted 재시도
+        var $v = $stage.querySelector('video');
+        if ($v) {
+          var pp = $v.play();
+          if (pp && typeof pp.catch === 'function') {
+            pp.catch(function () {
+              try { $v.muted = true; $v.play().catch(function(){}); } catch (_) {}
+            });
+          }
+        }
+      }
+
+      $footer.innerHTML =
+        '<span>' + esc(formatSize(res.size)) + '</span>' +
+        '<span>' + esc(formatTime(res.mtime)) + '</span>' +
+        '<span>' + esc(res.mime || "") + '</span>';
+    }).catch(function () {
+      $stage.innerHTML = '<div class="cbp-err">메타 정보를 불러오지 못했어요.</div>';
+    });
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>캐치박스</title>
+  <style>
+    /* ================================================
+       캐치박스 v2 모바일 — 캐치박스 통합 UI (파일 흐름 앱)
+       ================================================ */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+                   "Malgun Gothic", "맑은 고딕", sans-serif;
+      background: #f5f7fa;
+      color: #1a1a1a;
+      height: 100%;
+      overflow: hidden;
+      -webkit-text-size-adjust: 100%;
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .mobile-app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    /* ── 헤더 ── */
+    /* 2026-05-14: mobile-hero.html 톤과 통일 (cream amber 컬러 시스템) */
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      background: #ffffff;
+      border-bottom: 1px solid #f1eee5;
+      flex-shrink: 0;
+    }
+    /* Phase 6-U20 (2026-05-26): PC 트레이뷰 .brand 패턴 통일.
+       Phase 6-U22 (2026-05-26): 클릭 시 모바일 메인으로 이동 (cursor + tap feedback). */
+    .header-home { display: none !important; }  /* 뒤로가기 폐기 */
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #38BDF8;          /* SVG currentColor + 텍스트 cyan */
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: opacity 0.12s;
+    }
+    .brand:active { opacity: 0.7; }
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      display: block;
+      flex-shrink: 0;
+    }
+    .brand-text {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #38BDF8;
+    }
+
+    /* ── 연결 상태 chip (mobile-hero 스타일과 통일) ── */
+    .conn-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #64748b;
+      flex-shrink: 0;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .conn-dot-mob {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      flex-shrink: 0;
+    }
+    .conn-indicator.ok {
+      background: #f0fdf4;
+      border-color: #bbf7d0;
+    }
+    .conn-indicator.ok .conn-dot-mob {
+      background: #22c55e;
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
+    }
+    .conn-indicator.ok #mob-conn-label { color: #15803d; font-weight: 600; }
+    .conn-indicator.connecting {
+      background: #fffbeb;
+      border-color: #fde68a;
+    }
+    .conn-indicator.connecting .conn-dot-mob {
+      background: #f59e0b;
+      animation: pulse-dot 1s infinite;
+    }
+    .conn-indicator.connecting #mob-conn-label { color: #b45309; font-weight: 600; }
+    .conn-indicator.fail {
+      background: #fef2f2;
+      border-color: #fecaca;
+    }
+    .conn-indicator.fail .conn-dot-mob { background: #ef4444; }
+    .conn-indicator.fail #mob-conn-label { color: #b91c1c; font-weight: 600; }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* ── 피드 영역 (구 채팅) ── */
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px;
+      padding-bottom: 68px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* ── 날짜 구분선 ── */
+    .date-divider {
+      text-align: center;
+      font-size: 12px;
+      color: rgba(0,0,0,0.35);
+      padding: 6px 0;
+    }
+
+    /* ── 메시지 row ── */
+    .msg-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .msg-row.user {
+      flex-direction: row-reverse;
+    }
+
+    /* ── 아바타 (개인 금고형 뷰: 숨김) ── */
+    .msg-avatar {
+      display: none;
+    }
+
+    /* ── 카드 (구 말풍선) — user/bot 색상 구분 제거 ── */
+    .msg-card {
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 14px;
+      max-width: 85%;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+      border: 1px solid #eef1f5;
+      font-size: 15px;
+      line-height: 1.5;
+      color: #1a1d21;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      animation: fadeInUp 0.25s ease;
+    }
+    .msg-card a.msg-link {
+      color: #3268c8;
+      text-decoration: underline;
+      text-decoration-color: rgba(50,104,200,0.3);
+      text-underline-offset: 2px;
+    }
+
+    /* ── 시간 ── */
+    .msg-time {
+      font-size: 11px;
+      color: rgba(0,0,0,0.35);
+      align-self: flex-end;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    /* ── 파일 카드 (카드 내부) — 2단계 UX ── */
+    .file-card-inner {
+      margin-top: 10px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 14px;
+      border: 1px solid #e8edf3;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.03);
+      transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+    }
+    /* 저장 완료 시 시각 차이 — 연한 초록 배경 + 초록 border */
+    .file-card-inner.saved {
+      background: #f3fbf5;
+      border-color: #cfe8d3;
+      box-shadow: 0 1px 6px rgba(46,125,50,0.05);
+    }
+    .file-card-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #5f6b7a;
+      letter-spacing: 0.2px;
+      margin-bottom: 8px;
+    }
+    .file-card-label.done {
+      color: #2e7d32;
+    }
+    .file-card-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #111;
+      word-break: break-all;
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .file-card-meta {
+      font-size: 13px;
+      color: #8A95A5;
+      margin-top: 6px;
+      line-height: 1.3;
+    }
+    .file-card-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .file-card-actions .download-btn {
+      margin-top: 0;
+      flex: 1;
+    }
+    .download-btn.open {
+      background: #e8f5e9;
+      color: #2e7d32;
+      border: 1px solid #c8e6c9;
+    }
+    .download-btn.open:active { background: #dff0e2; }
+
+    /* V3 STEP5: Vault 인라인 재생 버튼 — 주 액션으로 살짝 강조 */
+    .download-btn.play {
+      background: #111;
+      color: #fff;
+      border: 1px solid #111;
+    }
+    .download-btn.play:active { background: #000; }
+    .file-card-inner.saved .download-btn.play {
+      background: #1b5e20;
+      border-color: #1b5e20;
+    }
+
+    /* v2.x: audio 저장 완료 안내 — 버튼 아님, 일반 텍스트 */
+    .file-card-hint {
+      margin-top: 4px;
+      padding: 2px 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: #5f6b7a;
+      line-height: 1.4;
+    }
+    .file-card-hint-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: 12px;
+      font-weight: 400;
+      color: #8A95A5;
+    }
+
+    /* ── 다운로드 버튼 ── */
+    .download-btn {
+      display: block;
+      margin-top: 12px;
+      width: 100%;
+      height: 48px;
+      padding: 0;
+      background: #111;
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      line-height: 48px;
+      box-sizing: border-box;
+      transition: background 0.15s;
+    }
+    button.download-btn { -webkit-appearance: none; appearance: none; }
+    .download-btn:active { background: #000; }
+
+    /* ── 업로드 프로그레스 ── */
+    .upload-progress {
+      margin-top: 10px;
+      height: 6px;
+      background: #e0e0e0;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .upload-progress-fill {
+      height: 100%;
+      background: #111;
+      border-radius: 3px;
+      width: 0%;
+      transition: width 0.3s;
+    }
+    .upload-progress.done .upload-progress-fill { background: #2EAE67; }
+    .upload-progress.fail .upload-progress-fill { background: #e74c3c; }
+    .upload-pct {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #8A95A5;
+      text-align: right;
+    }
+    .retry-btn {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 8px 20px;
+      background: #111;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .retry-btn:active { background: #000; }
+
+    /* ── 온보딩 CTA 영역 (카드 아님, 인라인) ── */
+    .onboarding-cta-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8px 14px 4px;
+      overflow: hidden;
+      max-height: 200px;
+      opacity: 1;
+      transition: opacity 0.3s ease, max-height 0.35s ease, padding 0.3s ease;
+    }
+    .onboarding-cta-area.dismissing {
+      opacity: 0;
+      max-height: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+    }
+
+    .onboarding-cta-btn {
+      width: 100%;
+      max-width: 320px;
+      height: 56px;
+      background: #111;
+      color: #fff;
+      border: none;
+      border-radius: 16px;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+      transition: background 0.15s, transform 0.1s;
+    }
+    .onboarding-cta-btn:active {
+      background: #000;
+      transform: scale(0.98);
+    }
+
+    .onboarding-explorer-link {
+      display: block;
+      text-align: center;
+      margin-top: 10px;
+      padding: 10px 0;
+      font-size: 14px;
+      color: #8A95A5;
+      text-decoration: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .onboarding-explorer-link:active {
+      color: #6b7a8d;
+    }
+
+    /* Phase 6-U20 (2026-05-26): PC 트레이뷰 ci-input-wrap 패턴 통일.
+       + 버튼을 input 라운드 테두리 안에 묶고 send 버튼은 외부. */
+    .chat-input-bar {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      padding-bottom: max(8px, env(safe-area-inset-bottom));
+      background: #0B1220;
+      border-top: 1px solid #334155;
+      z-index: 50;
+    }
+    .ci-input-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      min-height: 40px;
+      padding: 0 4px;
+      background: #1E293B;
+      border: 1.5px solid #334155;
+      border-radius: 22px;
+      transition: border-color 0.12s ease;
+    }
+    .ci-input-wrap:focus-within {
+      border-color: #38BDF8;
+    }
+    /* + 버튼 — PC .ci-clip 패턴 (input wrap 안에 묶임) */
+    .plus-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      font-size: 20px;
+      line-height: 1;
+      color: #94A3B8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.12s, color 0.12s;
+    }
+    .plus-btn:active {
+      background: rgba(56, 189, 248, 0.12);
+      color: #38BDF8;
+    }
+    /* Phase 1C v3 revised: 📋 clipboard-btn 제거됨 (HTML/JS 에서 삭제). */
+    /* Phase 1C revised: PC 클립보드 수신은 일반 채팅 버블로 표시 (특수 UI 폐기) */
+
+    /* Stage 5-D (2026-04-19): 폰 비디오 썸네일 — 첫 프레임 + controls
+       v4.11.10 (2026-04-25): 박스 크기/영상 비율 불일치 수정.
+       - max-width 280 → 340 (화면 폭 대비 여유 확보)
+       - object-fit cover → contain (크롭 없이 전체 프레임 노출; YouTube 는 16:9 라
+         contain 이어도 letterbox 없음, 세로 영상만 위아래 까만 띠) */
+    .msg-video-thumb {
+      position: relative;
+      max-width: 340px; width: 100%;
+      margin-bottom: 6px;
+      border-radius: 10px; overflow: hidden;
+      background: #000;
+      aspect-ratio: 16/9;
+    }
+    .msg-video-thumb video {
+      width: 100%; height: 100%; object-fit: contain; display: block;
+    }
+
+    /* 2026-05-21: 캐치박스 System Blue 톤으로 통일 (이전: cream amber).
+       사진/썸네일 콘텐츠는 풀-블리드 — 버블 프레임 제거 (별도 규칙 아래). */
+    .msg-row.tl-row .msg-card.tl-bubble {
+      background: #eff6ff; /* blue-50 */
+      border: 1px solid #bfdbfe; /* blue-200 */
+      border-radius: 14px 14px 2px 14px;
+    }
+    /* 썸네일/사진만 들어있는 버블 — 프레임 제거, 이미지가 버블 자체 */
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid),
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      box-shadow: none;
+      overflow: hidden;
+    }
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .thumb-grid,
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .thumb-grid img,
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-single,
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-single img {
+      border-radius: 14px 14px 2px 14px;
+    }
+    /* 썸네일 카드 안에서 메타 텍스트 (제목·용량·N장) 숨김 — 이미지에 집중 */
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .thumb-meta,
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-meta {
+      display: none;
+    }
+    .msg-row.tl-row .tl-body {
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .msg-row.tl-row .msg-time.tl-meta {
+      display: inline-flex; gap: 4px; align-items: center;
+    }
+    .msg-row.tl-row .tl-origin { opacity: 0.55; font-size: 11px; }
+
+    /* v5.4 (2026-04-27): 오디오 다운로드 완료 카드 — 앨범커버 + 인라인 audio */
+    .tl-audio-card {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      padding: 8px;
+      background: #fff;
+      border: 1px solid #f4e4b8;
+      border-radius: 12px;
+      max-width: 100%;
+    }
+    .tl-audio-cover {
+      flex-shrink: 0;
+      width: 84px; height: 84px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: linear-gradient(135deg, #fffaf0 0%, #fef3c7 100%);
+      border: 1px solid rgba(180, 132, 9, 0.18);
+    }
+    .tl-audio-cover-fallback {
+      display: flex; align-items: center; justify-content: center;
+      font-size: 32px; color: #b45309;
+    }
+    .tl-audio-meta {
+      flex: 1; min-width: 0;
+      display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    }
+    .tl-audio-title {
+      font-size: 13px; font-weight: 700; color: #0f172a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      line-height: 1.35;
+    }
+    .tl-audio-sub {
+      font-size: 11px; color: #94a3b8; font-weight: 500;
+    }
+    .tl-audio-player {
+      width: 100%; height: 30px; margin-top: 3px;
+    }
+
+    /* Phase 6-U20 (2026-05-26): ci-input-wrap 안에 들어가니 border/bg 제거 — wrap 이 통합 테두리. */
+    .chat-textarea {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 36px;
+      max-height: 80px;
+      padding: 8px 8px;
+      border: 0;
+      background: transparent;
+      border-radius: 0;
+      font-size: 15px;
+      font-family: inherit;
+      line-height: 1.4;
+      resize: none;
+      outline: none;
+      color: #F1F5F9;
+      overflow-y: auto;
+      -webkit-appearance: none;
+      white-space: pre-wrap;
+    }
+    .chat-textarea::placeholder {
+      color: #64748B;
+    }
+
+    .send-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s, color 0.15s;
+      margin-bottom: 4px;
+      /* 기본: 비활성 */
+      background: #e0e3e8;
+      color: #b0b8c1;
+      pointer-events: none;
+    }
+    .send-btn.active {
+      background: #111;
+      color: #fff;
+      pointer-events: auto;
+    }
+    .send-btn.active:active {
+      background: #000;
+    }
+
+    /* ── 파일 선택 chooser 오버레이 ── */
+    .chooser-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0,0,0,0.35);
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .chooser-overlay.active {
+      display: flex;
+    }
+    .chooser-menu {
+      width: 100%;
+      max-width: 480px;
+      background: #fff;
+      border-radius: 20px 20px 0 0;
+      padding: 12px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: slide-up 0.2s ease-out;
+    }
+    @keyframes slide-up {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    /* Phase 6-U20 (2026-05-26): mobile-hero chooser 패턴 통일 (grip + SVG 아이콘). */
+    .chooser-grip {
+      width: 36px; height: 4px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      margin: 2px auto 10px;
+    }
+    .chooser-title {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: #1a1a1a;
+      padding: 0 0 12px;
+    }
+    .chooser-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 14px;
+      background: #f7f8fa;
+      border: 1px solid #eef0f4;
+      border-radius: 16px;
+      font-family: inherit;
+      color: #1a1a1a;
+      cursor: pointer;
+      margin-bottom: 10px;
+      text-align: left;
+      transition: background 0.12s, transform 0.12s, border-color 0.12s;
+    }
+    .chooser-item:active {
+      background: #eef0f4;
+      transform: scale(0.99);
+      border-color: rgba(56, 189, 248, 0.28);
+    }
+    .chooser-item.disabled {
+      opacity: 0.5;
+      pointer-events: none;
+      filter: grayscale(0.3);
+    }
+    /* SVG 아이콘 (hero 패턴) */
+    .chi-icon {
+      flex: 0 0 44px;
+      width: 44px; height: 44px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      background: rgba(56, 189, 248, 0.14);
+      color: #2563EB;
+      flex-shrink: 0;
+    }
+    .chi-icon svg { width: 22px; height: 22px; }
+    .chi-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .chi-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #1a1a1a;
+      letter-spacing: -0.2px;
+      line-height: 1.25;
+    }
+    .chi-sub {
+      font-size: 12px;
+      font-weight: 500;
+      color: #8A95A5;
+      line-height: 1.4;
+    }
+    .chooser-cancel {
+      width: 100%;
+      padding: 14px;
+      background: none;
+      border: none;
+      font-size: 16px;
+      font-weight: 600;
+      color: #8A95A5;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+
+    /* ── 이미지 썸네일 ── */
+    .thumb-single img {
+      display: block;
+      max-width: 240px;
+      max-height: 180px;
+      width: 100%;
+      object-fit: cover;
+      border-radius: 12px;
+      cursor: pointer;
+      background: #e0e0e0;
+    }
+    .thumb-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      max-width: 260px;
+    }
+    /* 2026-05-21: 5장 이상 묶음 — 첫 1장만 큼직하게 + "+N장" 오버레이 */
+    .thumb-grid.bundle {
+      grid-template-columns: 1fr;
+      max-width: 260px;
+    }
+    .thumb-grid.bundle .thumb-grid-cell {
+      aspect-ratio: 16/9;
+    }
+    .thumb-grid-cell {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4/3;
+      overflow: hidden;
+      border-radius: 8px;
+      background: #e0e0e0;
+      cursor: pointer;
+    }
+    .thumb-grid-cell img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .thumb-grid-more {
+      position: absolute;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 700;
+      pointer-events: none; /* 셀 onclick 이 받도록 overlay 는 클릭 투명 */
+    }
+    /* 1B-fix-3: 전체 갤러리 모달 (+N 오버레이 클릭 시) */
+    .gallery-modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.92);
+      display: none; z-index: 2000;
+      overflow: auto;
+    }
+    .gallery-modal-overlay.active { display: block; }
+    .gallery-modal-inner {
+      position: relative;
+      padding: 64px 12px 24px;
+      min-height: 100vh; box-sizing: border-box;
+    }
+    .gallery-modal-close {
+      position: fixed; top: 12px; right: 12px;
+      width: 44px; height: 44px; border-radius: 999px;
+      background: rgba(255,255,255,0.15); color: #fff;
+      border: 0; font-size: 26px; line-height: 1; cursor: pointer;
+      z-index: 2001; display: grid; place-items: center;
+    }
+    .gallery-modal-hint {
+      position: fixed; top: 20px; left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.7); font-size: 12px;
+      pointer-events: none; z-index: 2001;
+    }
+    .gallery-grid {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 6px; max-width: 600px; margin: 0 auto;
+    }
+    .gallery-grid img {
+      width: 100%; aspect-ratio: 1/1;
+      object-fit: cover; border-radius: 8px;
+      background: #222;
+    }
+    .thumb-meta {
+      font-size: 13px;
+      color: rgba(0,0,0,0.45);
+      margin-top: 6px;
+    }
+    /* ── 동영상 미리보기 ── */
+    .vid-thumb {
+      position: relative;
+      max-width: 240px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+      margin-top: 4px;
+      cursor: pointer;
+    }
+    .vid-thumb video {
+      display: block;
+      width: 100%;
+      max-height: 180px;
+      object-fit: cover;
+      pointer-events: none;
+    }
+    .vid-play-icon {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%,-50%);
+      width: 44px;
+      height: 44px;
+      background: rgba(0,0,0,0.55);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 18px;
+      pointer-events: none;
+    }
+    .msg-row.user .thumb-meta { color: rgba(0,0,0,0.45); }
+    /* 복사 아이콘 */
+    .msg-copy-btn {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 6px;
+      font-size: 12px;
+      color: rgba(0,0,0,0.35);
+      background: none;
+      border: none;
+      cursor: pointer;
+      vertical-align: middle;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .msg-copy-btn:active { color: rgba(0,0,0,0.6); }
+
+    /* ── 이미지 모달 ── */
+    .img-modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(0,0,0,0.92);
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+    }
+    .img-modal-overlay.active { display: flex; }
+    .img-modal-overlay img {
+      max-width: 95vw;
+      max-height: 85vh;
+      object-fit: contain;
+      border-radius: 4px;
+    }
+    /* 2026-05-23: 헤더 안 .img-modal-close-top 으로 통합 (share_files 패턴).
+       옛 floating .img-modal-close 는 안 쓰이지만 CSS 는 남겨둠 (안전). */
+    .img-modal-close {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      right: 12px;
+      width: 36px;
+      height: 36px;
+      background: rgba(255,255,255,0.15);
+      border: none;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 20px;
+      cursor: pointer;
+      display: none;        /* 헤더 안 버튼으로 대체됨 */
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+    }
+    /* 라이트박스 상단 헤더 — [카운터 · 선택 · 저장 · 닫기] (share_files 와 동일 UX) */
+    .img-modal-header {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      display: flex; align-items: center; gap: 8px;
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+      background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 100%);
+      z-index: 3;
+      pointer-events: none;  /* 자식 button 만 클릭 가능 (이미지 swipe 영역 보호) */
+    }
+    .img-modal-header > * { pointer-events: auto; }
+    .img-modal-counter-top {
+      font-size: 13px; color: #e7ebf0;
+      padding: 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .img-modal-btn {
+      padding: 6px 12px;
+      background: rgba(255,255,255,0.15);
+      color: #e7ebf0;
+      border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 8px;
+      cursor: pointer;
+      font: inherit; font-size: 12px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .img-modal-btn:active { background: rgba(255,255,255,0.28); }
+    .img-modal-close-top { font-size: 14px; padding: 6px 10px; }
+    /* 2026-05-21: 라이트박스 좌우 네비 — 묶음 사진 사이 이동 */
+    .img-modal-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 48px;
+      height: 64px;
+      background: rgba(255,255,255,0.15);
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 36px;
+      line-height: 1;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .img-modal-nav.prev { left: 8px; }
+    .img-modal-nav.next { right: 8px; }
+    .img-modal-overlay.has-nav .img-modal-nav { display: flex; }
+    .img-modal-nav:active { background: rgba(255,255,255,0.3); }
+    .img-modal-nav:disabled { opacity: 0.3; cursor: default; }
+    .img-modal-counter {
+      position: absolute;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.85);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      background: rgba(0,0,0,0.4);
+      padding: 4px 10px;
+      border-radius: 999px;
+      display: none;
+      z-index: 2;
+    }
+    .img-modal-overlay.has-nav .img-modal-counter { display: block; }
+
+    /* ── Bottom Sheet (롱프레스 메뉴) ── */
+    .bs-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: rgba(0,0,0,0.35);
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .bs-overlay.active { display: flex; }
+    .bs-sheet {
+      width: 100%;
+      max-width: 480px;
+      background: #fff;
+      border-radius: 20px 20px 0 0;
+      padding: 12px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: slide-up 0.2s ease-out;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .bs-handle {
+      width: 36px;
+      height: 4px;
+      background: #d0d0d0;
+      border-radius: 2px;
+      margin: 0 auto 12px;
+    }
+    .bs-text-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      background: #f7f8fa;
+      border-radius: 12px;
+      font-size: 15px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      -webkit-user-select: text;
+      user-select: text;
+      max-height: 50vh;
+      margin-bottom: 12px;
+    }
+    .bs-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bs-action-btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .bs-action-btn.copy { background: #f0f2f5; color: #1a1a1a; }
+    .bs-action-btn.copy:active { background: #e0e3e8; }
+    .bs-action-btn.delete { background: #fff0f0; color: #e74c3c; }
+    .bs-action-btn.delete:active { background: #ffe0e0; }
+    .bs-action-btn.cancel { background: none; color: #8A95A5; font-weight: 500; }
+
+    /* ── 삭제 확인 모달 (텔레그램식) ── */
+    .del-modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 250;
+      background: rgba(0,0,0,0.5);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .del-modal-overlay.active { display: flex; }
+    .del-modal {
+      width: 100%;
+      max-width: 340px;
+      background: #fff;
+      border-radius: 16px;
+      padding: 24px 20px 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+    }
+    .del-modal-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #1a1a1a;
+      margin-bottom: 8px;
+    }
+    .del-modal-desc {
+      font-size: 14px;
+      color: #666;
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+    .del-modal-check {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: #1a1a1a;
+    }
+    .del-modal-check input { margin-top: 2px; }
+    .del-modal-check.disabled { opacity: 0.4; pointer-events: none; }
+    .del-modal-offline-note {
+      font-size: 12px;
+      color: #e5a04e;
+      margin-bottom: 12px;
+      line-height: 1.4;
+    }
+    .del-modal-btns {
+      display: flex;
+      gap: 8px;
+    }
+    .del-modal-btns button {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .del-btn-cancel { background: #f0f2f5; color: #1a1a1a; }
+    .del-btn-confirm { background: #e74c3c; color: #fff; }
+    .del-btn-confirm:active { background: #c0392b; }
+
+    /* ── 토스트 ── */
+    .toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(0,0,0,0.75);
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 20px;
+      font-size: 14px;
+      z-index: 300;
+      opacity: 0;
+      transition: opacity 0.3s, transform 0.3s;
+      pointer-events: none;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── 모바일 다운로드 카드 (소형) ── */
+    .mob-dl-card {
+      background: #ffffff !important;
+      padding: 14px !important;
+    }
+    .mob-dl-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #111;
+      margin-bottom: 6px;
+    }
+    .mob-dl-url {
+      display: block;
+      font-size: 14px;
+      color: #3268c8;
+      text-decoration: underline;
+      text-decoration-color: rgba(50,104,200,0.3);
+      text-underline-offset: 2px;
+      word-break: break-all;
+      line-height: 1.4;
+    }
+    .mob-dl-domain {
+      font-size: 12px;
+      color: #8A95A5;
+      margin-top: 4px;
+    }
+    .mob-dl-note {
+      font-size: 12px;
+      color: #8A95A5;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #eef1f5;
+    }
+
+    /* ── 텔레그램 스타일: 링크+OG 통합 버블 ── */
+    /* v2.x: 긴 URL 이 버블을 확장하지 못하도록 min-width:0 + max-width 고정 */
+    .link-bubble {
+      padding: 10px 14px 8px !important;
+      white-space: normal !important;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .link-bubble-url {
+      color: #0968da;
+      text-decoration: none;
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      line-height: 1.4;
+      display: block;
+      max-width: 100%;
+    }
+    .link-bubble-url:hover { text-decoration: underline; }
+    .link-bubble-text {
+      font-size: 14px; line-height: 1.5; word-break: break-word;
+      margin-bottom: 4px;
+    }
+    .link-bubble-text .msg-link { color: #0968da; text-decoration: underline; text-underline-offset: 2px; }
+    .link-bubble-og { margin-top: 8px; }
+    .link-bubble-og:empty { display: none; }
+    .og-loading { padding: 4px 0; font-size: 13px; color: #8A95A5; }
+    .mob-dots { letter-spacing: 2px; animation: mobDots 1s infinite; }
+    @keyframes mobDots { 0%{opacity:.2} 50%{opacity:1} 100%{opacity:.2} }
+
+    .og-card {
+      border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;
+      max-width: 100%; cursor: pointer; background: #fff;
+    }
+    .og-card-img { width: 100%; max-height: 160px; overflow: hidden; background: #f0f2f5; }
+    .og-card-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .og-card-body { padding: 10px 12px; }
+    .og-card-domain { font-size: 11px; color: #8A95A5; margin-bottom: 3px; }
+    .og-card-title {
+      font-size: 14px; font-weight: 600; color: #1a1a1a; line-height: 1.4;
+      margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    }
+    .og-card-desc {
+      font-size: 12px; color: #666; line-height: 1.4;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .og-card-price {
+      font-size: 13px; color: #e74c3c; font-weight: 700; margin-top: 4px;
+      line-height: 1.3;
+    }
+    /* 쇼핑몰 minimal fallback 카드 */
+    .og-card-minimal {
+      border-left: 3px solid #e67e22;
+    }
+    .og-card-minimal .og-card-desc {
+      color: #999; font-style: italic;
+    }
+
+    /* Phase 6-U19 (2026-05-25): 업로드 완료 카드 (up-rep-*) — PC chat (app.css)
+       에서만 정의되어 있어 모바일 chat 에선 카드가 못생긴 세로 stack 으로 깨지던 버그.
+       (사용자 보고: "broadcast_new 채팅카드에 듀얼 속도가 제대로 표시 안 됨")
+       app.css 의 .up-rep-* 정의를 모바일에 이식 (Phase 6-U10/U11/U14/U19 통합 버전). */
+    .msg-card.tl-bubble:has(.up-rep-card),
+    .tl-bubble:has(.up-rep-card) {
+      background: transparent !important;
+      border: 0 !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+      width: fit-content !important;
+      max-width: 240px !important;
+      box-sizing: border-box;
+    }
+    .tl-body:has(.up-rep-card) {
+      font-size: 0; line-height: 0;
+      width: fit-content; max-width: 100%;
+    }
+    .tl-body .up-rep-card,
+    .tl-body .up-rep-card * { font-size: 12.5px; line-height: 1.4; }
+    .up-rep-head { font-size: 13.5px !important; line-height: 1.2 !important; }
+    .up-rep-speed-num { font-size: 22px !important; line-height: 1.0 !important; }
+    .up-rep-speed-unit { font-size: 10px !important; line-height: 1.0 !important; }
+    .up-rep-speed-label { font-size: 9.5px !important; line-height: 1.0 !important; }
+    .up-rep-stat-label { font-size: 10px !important; line-height: 1.2 !important; }
+    .up-rep-stat-value { font-size: 12px !important; line-height: 1.2 !important; }
+    .up-rep-path { font-size: 11px !important; line-height: 1.3 !important; }
+
+    .up-rep-card {
+      display: flex; flex-direction: column; gap: 7px;
+      padding: 11px 11px 9px;
+      background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-radius: 14px;
+      color: #F1F5F9;
+      min-width: 210px; max-width: 240px;
+    }
+    .up-rep-head {
+      font-size: 13.5px; font-weight: 700;
+      color: #38BDF8; letter-spacing: -0.2px;
+      display: flex; align-items: center; gap: 4px;
+    }
+    .up-rep-speed {
+      display: grid; grid-template-columns: 1fr 1px 1fr;
+      align-items: center; gap: 4px;
+      padding: 6px 4px;
+      background: #0B1322;
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 10px;
+    }
+    .up-rep-speed-col {
+      text-align: center; line-height: 1.0;
+      display: flex; flex-direction: column;
+      align-items: center; gap: 2px;
+    }
+    .up-rep-speed-num {
+      font-size: 22px; font-weight: 900; line-height: 1.0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 5px rgba(34, 211, 238, 0.15));
+    }
+    .up-rep-speed-unit { font-size: 10px; font-weight: 700; color: #38BDF8; line-height: 1.0; }
+    .up-rep-speed-label { font-size: 9.5px; font-weight: 600; color: #94A3B8; line-height: 1.0; }
+    .up-rep-speed-divider {
+      width: 1px; height: 24px;
+      background: linear-gradient(180deg,
+        rgba(148,163,184,0) 0%,
+        rgba(148,163,184,0.32) 50%,
+        rgba(148,163,184,0) 100%);
+    }
+    .up-rep-stats {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    }
+    .up-rep-stat {
+      display: flex; flex-direction: column;
+      align-items: center; gap: 2px;
+      padding: 7px 2px;
+      background: #0B1322;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 9px;
+      min-width: 0;
+    }
+    .up-rep-stat-label {
+      font-size: 10px; font-weight: 600; color: #94A3B8;
+      letter-spacing: -0.01em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 100%;
+    }
+    .up-rep-stat-value {
+      font-size: 12px; font-weight: 800; color: #F1F5F9;
+      letter-spacing: -0.3px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 100%;
+    }
+    .up-rep-path {
+      color: #94A3B8; font-size: 11px;
+      font-family: "Cascadia Code", "Consolas", monospace;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      max-width: 100%; padding: 2px 0;
+    }
+
+    /* 카드 내 OG 카드 — PC 캐치박스 스타일과 통일 */
+    .msg-card .og-card {
+      border-radius: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      border: 1px solid #eef1f5;
+    }
+    .msg-card .og-card-img { max-height: 180px; position: relative; }
+    .msg-card .og-card-title { font-weight: 700; font-size: 15px; color: #111; }
+
+    /* v2.x: YouTube 화질 선택 배지 (OG 썸네일 우측 상단 플로팅) */
+    .quality-badge {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(0,0,0,0.72);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      z-index: 3;
+      -webkit-tap-highlight-color: transparent;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+      letter-spacing: 0.2px;
+    }
+    .quality-badge:active { background: rgba(0,0,0,0.88); transform: scale(0.96); }
+
+    /* 화질 선택 모달 */
+    .quality-modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 260;
+      background: rgba(0,0,0,0.45);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .quality-modal-overlay.active { display: flex; }
+    .quality-modal {
+      width: 100%;
+      max-width: 320px;
+      max-height: 85vh;
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 16px;
+      padding: 18px 16px 10px;
+      box-shadow: 0 12px 36px rgba(0,0,0,0.22);
+      animation: fadeInUp 0.2s ease;
+    }
+    .quality-modal-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #111;
+      text-align: center;
+    }
+    .quality-modal-sub {
+      font-size: 12px;
+      color: #8A95A5;
+      text-align: center;
+      margin: 4px 0 14px;
+    }
+    .quality-opt {
+      width: 100%;
+      padding: 13px;
+      margin-bottom: 8px;
+      background: #f7f8fa;
+      border: 1px solid #eef1f5;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #1a1d21;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .quality-opt:active { background: #eef0f4; }
+    .quality-opt.active {
+      background: #111;
+      color: #fff;
+      border-color: #111;
+    }
+    .quality-cancel {
+      width: 100%;
+      padding: 12px;
+      margin-top: 2px;
+      background: none;
+      border: none;
+      font-size: 15px;
+      font-weight: 600;
+      color: #8A95A5;
+      cursor: pointer;
+    }
+
+    /* ── v2.x: 모바일 원격 다운로드 액션 영역 ── */
+    .remote-dl-area {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #e6eaf0;
+    }
+    .remote-dl-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .remote-dl-btn {
+      flex: 1;
+      height: 44px;
+      border: none;
+      background: #111;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.12s, transform 0.08s;
+    }
+    .remote-dl-btn:active {
+      background: #000;
+      transform: scale(0.97);
+    }
+    .remote-dl-btn[disabled] {
+      opacity: 0.45;
+      pointer-events: none;
+      background: #6b7280;
+    }
+    .remote-dl-hint-off {
+      font-size: 12px;
+      color: #8A95A5;
+      padding: 10px 0 2px;
+      text-align: center;
+    }
+    /* v2.x: 채널/재생목록 PC-only 안내 */
+    .remote-dl-notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #f7f8fa;
+      border: 1px solid #e6eaf0;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #6B7280;
+    }
+    .remote-dl-notice .rdl-notice-icon {
+      flex-shrink: 0;
+      font-size: 14px;
+      line-height: 1.3;
+    }
+    .remote-dl-notice .rdl-notice-text b {
+      color: #1a1d21;
+      font-weight: 700;
+    }
+    .remote-dl-status {
+      display: none;
+      padding: 10px 12px;
+      background: #f7f8fa;
+      border: 1px solid #eef1f5;
+      border-radius: 10px;
+      font-size: 13px;
+      color: #666;
+      line-height: 1.4;
+    }
+    .remote-dl-status.active { display: block; }
+    .remote-dl-status .rdl-label { font-weight: 700; }
+    .remote-dl-status .rdl-bar {
+      margin-top: 6px;
+      height: 4px;
+      background: #e6eaf0;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .remote-dl-status .rdl-bar-fill {
+      height: 100%;
+      background: #111;
+      width: 0%;
+      transition: width 0.3s;
+      border-radius: 2px;
+    }
+    .remote-dl-status.done .rdl-bar-fill { background: #16A34A; }
+    .remote-dl-status.error .rdl-bar-fill { background: #DC2626; }
+    .remote-dl-status.error .rdl-label { color: #DC2626; }
+
+    /* ── 오류/복구 카드 (파일 도착 실패) — 성공 카드 톤과 절대 겹치지 않게 ── */
+    .remote-arrive-timeout {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 12px 14px;
+      margin: 4px 0;
+      background: #FEF2F2;
+      border: 1px solid #FECACA;
+      border-radius: 12px;
+    }
+    .remote-arrive-timeout .rdl-err-icon {
+      font-size: 20px;
+      line-height: 1;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .remote-arrive-timeout .rdl-err-body { flex: 1; min-width: 0; }
+    .remote-arrive-timeout .rdl-err-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #B91C1C;
+      margin-bottom: 4px;
+    }
+    .remote-arrive-timeout .rdl-err-sub {
+      font-size: 12.5px;
+      color: #7F1D1D;
+      line-height: 1.4;
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+    .remote-arrive-timeout .rdl-retry-btn {
+      background: #DC2626;
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .remote-arrive-timeout .rdl-retry-btn:active { background: #991B1B; }
+
+    /* ── 스크롤바 최소화 ── */
+    #chat::-webkit-scrollbar { width: 4px; }
+    #chat::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 2px; }
+
+    /* ── Phase 6 (2026-04-26): V5 외부 공유 링크 카드 ── */
+    .msg-share-link {
+      background: linear-gradient(135deg, #fffbeb 0%, #fff5d6 100%);
+      border: 1px solid #fde68a;
+      border-radius: 12px;
+      padding: 12px 14px;
+      max-width: 88%;
+    }
+    .msl-head {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 13px; font-weight: 700; color: #92400e;
+      margin-bottom: 8px;
+    }
+    .msl-icon { font-size: 16px; }
+    .msl-body { font-size: 13px; line-height: 1.7; color: #1f2937; }
+    .msl-folder b { color: #92400e; }
+    .msl-label { color: #475569; font-size: 12px; }
+    .msl-badges {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 8px;
+      background: rgba(245, 158, 11, 0.15);
+      border-radius: 999px;
+      font-size: 11px;
+      color: #92400e;
+    }
+    .msl-url {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: #fff;
+      border: 1px solid #fde68a;
+      border-radius: 8px;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 11.5px;
+      color: #475569;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+    .msl-actions {
+      display: flex; gap: 8px;
+      margin-top: 10px;
+    }
+    .msl-btn {
+      flex: 1;
+      height: 38px;
+      padding: 0 12px;
+      border: 1px solid #fde68a;
+      border-radius: 8px;
+      background: #fff;
+      color: #92400e;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .msl-btn:active { transform: scale(0.97); }
+    .msl-btn:hover { background: #fef3c7; }
+    .msl-btn.msl-primary {
+      background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+      color: #1c1917;
+      border-color: #f59e0b;
+    }
+    .msl-btn.msl-primary:hover { filter: brightness(1.05); }
+
+    /* ── v5.2 (2026-04-26): 모바일 노크 (OTP) 카드 ── */
+    .msg-knock {
+      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+      border: 1.5px solid #fbbf24;
+      border-radius: 14px;
+      padding: 14px 16px;
+      max-width: 88%;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.18);
+    }
+    .mk-head {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 800;
+      color: #92400e;
+      margin-bottom: 8px;
+    }
+    .mk-icon {
+      font-size: 18px;
+      animation: knockShake 1.3s ease-in-out infinite;
+    }
+    @keyframes knockShake {
+      0%, 50%, 100% { transform: rotate(0deg); }
+      10%, 30% { transform: rotate(-12deg); }
+      20%, 40% { transform: rotate(12deg); }
+    }
+    .mk-body { font-size: 13px; line-height: 1.7; color: #1f2937; }
+    .mk-body b { color: #92400e; }
+    .mk-meta { margin-top: 6px; font-size: 12px; color: #78350f; }
+    .mk-secs { font-weight: 700; }
+    .mk-actions { display: flex; gap: 10px; margin-top: 12px; }
+    .mk-btn {
+      flex: 1; height: 44px;
+      border: none; border-radius: 10px;
+      font-size: 14px; font-weight: 700;
+      cursor: pointer; transition: transform 0.1s, filter 0.15s;
+    }
+    .mk-btn:active { transform: scale(0.97); }
+    .mk-btn.mk-deny {
+      background: #fff;
+      color: #b91c1c;
+      border: 1px solid #fca5a5;
+    }
+    .mk-btn.mk-allow {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: #fff;
+    }
+    .msg-knock.decided {
+      opacity: 0.65;
+      background: #f3f4f6;
+      border-color: #d1d5db;
+      box-shadow: none;
+    }
+    .msg-knock.decided .mk-icon { animation: none; }
+    .msg-knock.is-approved .mk-head { color: #047857; }
+    .msg-knock.is-denied .mk-head { color: #6b7280; }
+
+    /* ═════════════════════════════════════════════════════════════════
+       Phase 6-P1 (2026-05-25): 모바일 채팅 다크 모드 일괄 override.
+       옛 v1 amber/cream 잔재를 덮어쓰기 — 옛 CSS 는 그대로, 다크가 _기본_.
+
+       토큰 (mobile-hero.html 과 동일 hex 패턴):
+         canvas      = #0F172A (slate-900)  배경
+         surface     = #1E293B (slate-800)  카드/Surface
+         surface-soft= #334155 (slate-700)  hover/액티브
+         ink         = #F1F5F9              본문
+         sub         = #94A3B8              부속
+         line        = #334155              보더
+         accent      = #38BDF8 (cyan-400)   시그니처
+         accent-soft = rgba(56,189,248,.14) wash
+       ════════════════════════════════════════════════════════════════ */
+    /* Phase 6-U21 (2026-05-26): PC 트레이뷰와 배경색 통일.
+       canvas = #070B14 (body / 채팅 영역), surface = #0F172A (헤더).
+       이전: body 와 채팅 모두 surface 색이라 헤더와 분리 안 됐고,
+       PC 의 _깊은 다크_ 톤 (#070B14 canvas) 과도 어긋남. */
+    html, body {
+      background: #070B14 !important;
+      color: #F1F5F9 !important;
+    }
+    /* ── 헤더 ── (PC --surface = #0F172A) */
+    .header {
+      background: #0F172A !important;
+      border-bottom-color: #334155 !important;
+    }
+    .header-text { color: #F1F5F9 !important; }
+    .header-sub  { color: #94A3B8 !important; }
+    /* 뒤로가기 — 노란 amber → 다크 + cyan */
+    .header-home {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      color: #38BDF8 !important;
+    }
+    .header-home:active {
+      background: #334155 !important;
+      box-shadow: inset 0 1px 2px rgba(0,0,0,0.4) !important;
+    }
+    /* ── 연결 chip ── */
+    .conn-indicator {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      color: #94A3B8 !important;
+    }
+    /* Phase 6-U23 (2026-05-26): ok chip 초록색 폐기 → PC 트레이뷰 settings-inline-btn.ghost
+       패턴 (cyan ghost outline). 사용자: "초록색 어색, 업데이트 확인 버튼 스타일로". */
+    .conn-indicator.ok {
+      background: #0F172A !important;                        /* --cb-surface */
+      border-color: #38BDF8 !important;                      /* --cb-accent */
+    }
+    .conn-indicator.ok #mob-conn-label { color: #38BDF8 !important; }
+    .conn-indicator.ok .conn-dot-mob {
+      background: #38BDF8 !important;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+    }
+    .conn-indicator.connecting {
+      background: rgba(245, 158, 11, 0.14) !important;
+      border-color: rgba(245, 158, 11, 0.45) !important;
+    }
+    .conn-indicator.connecting #mob-conn-label { color: #FBBF24 !important; }
+    .conn-indicator.fail {
+      background: rgba(239, 68, 68, 0.12) !important;
+      border-color: rgba(239, 68, 68, 0.45) !important;
+    }
+    .conn-indicator.fail #mob-conn-label { color: #F87171 !important; }
+    /* ── 채팅 피드 영역 ── (Phase 6-U21: PC canvas #070B14 통일) */
+    #chat { background: #070B14 !important; }
+    /* Phase 6-U21 (2026-05-26): 발신 (오른쪽) 버블 — PC 트레이뷰 .chat-bubble.tl-bubble
+       다크 override (Phase 6-U12) 와 동일 패턴: #0F172A 단색 + cyan-22% border.
+       _이전 cyan-12% wash_ 폐기. _msg-card_ selector 추가 — mobile.js 가
+       <div class="msg-card tl-bubble"> 생성, 다크 override 가 .msg-card 못 잡아 흰색
+       baseline (line 184) 이 그대로 보였음 (사용자 보고 "발신 버블 흰색"). */
+    .msg-row.right .msg-bubble,
+    .msg-row.right .msg-card,
+    .msg-bubble.right,
+    .msg-card.tl-bubble,
+    .chat-bubble.tube-bubble.right,
+    .chat-bubble.right,
+    .chat-bubble.tl-bubble {
+      background: #0F172A !important;
+      border: 1px solid rgba(56, 189, 248, 0.22) !important;
+      color: #F1F5F9 !important;
+      box-shadow: none !important;
+    }
+    /* 메시지 버블 — PC/상대 (left) */
+    .msg-row.left .msg-bubble,
+    .msg-row.left .msg-card,
+    .msg-bubble.left,
+    .chat-bubble:not(.right):not(.tl-bubble) {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      color: #E2E8F0 !important;
+    }
+    /* OG 카드 / 링크 미리보기 */
+    .og-card, .link-preview, .url-card {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      color: #F1F5F9 !important;
+    }
+    .og-card-title, .og-title { color: #F1F5F9 !important; }
+    .og-card-desc, .og-desc, .og-card-host { color: #94A3B8 !important; }
+    .og-card-img { background: #0F172A !important; }
+    /* 날짜 구분선 */
+    .date-divider { color: #94A3B8 !important; }
+    .date-divider::before, .date-divider::after { background: #334155 !important; }
+    /* 타임스탬프 */
+    .msg-time, .chat-timestamp { color: #94A3B8 !important; }
+    /* ── 하단 채팅 입력바 ── (Phase 6-P7: safe-area / Phase 6-U20: ci-input-wrap 패턴) */
+    .chat-input-bar, .chat-input, .composer {
+      background: #0B1220 !important;
+      border-top-color: #334155 !important;
+      padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
+    }
+    /* wrap 안의 textarea — border 0 / 투명 (wrap 이 통합 테두리) */
+    .chat-input-bar .ci-input-wrap textarea {
+      background: transparent !important;
+      border: 0 !important;
+      color: #F1F5F9 !important;
+    }
+    .chat-input-bar .ci-input-wrap textarea::placeholder {
+      color: #64748B !important;
+    }
+    /* 첨부 + 버튼 */
+    .attach-btn, .composer-attach, .ci-clip {
+      background: transparent !important;
+      color: #94A3B8 !important;
+    }
+    .attach-btn:active, .ci-clip:active {
+      background: rgba(56, 189, 248, 0.12) !important;
+      color: #38BDF8 !important;
+    }
+    /* 보내기 ↑ 버튼 */
+    .send-btn, .composer-send, .ci-send {
+      background: #38BDF8 !important;
+      color: #0F172A !important;
+    }
+    .send-btn:disabled, .composer-send:disabled {
+      background: #334155 !important;
+      color: #64748B !important;
+    }
+    /* ── 액션 시트 / 모달 ── */
+    .bs-sheet, .bottom-sheet, .modal, .del-modal {
+      background: #1E293B !important;
+      color: #F1F5F9 !important;
+    }
+    .bs-action-btn, .modal-btn {
+      background: #334155 !important;
+      color: #F1F5F9 !important;
+    }
+    .bs-action-btn.copy, .modal-btn.copy {
+      background: #334155 !important;
+      color: #F1F5F9 !important;
+    }
+    .bs-action-btn.delete, .del-btn-confirm {
+      background: rgba(239, 68, 68, 0.18) !important;
+      border-color: rgba(239, 68, 68, 0.45) !important;
+      color: #F87171 !important;
+    }
+    .del-btn-cancel {
+      background: #334155 !important;
+      color: #F1F5F9 !important;
+    }
+    .del-modal-desc { color: #94A3B8 !important; }
+    /* Knock 카드 */
+    .msg-knock {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      color: #F1F5F9 !important;
+    }
+    .msg-knock.is-approved .mk-head { color: #4ADE80 !important; }
+    .msg-knock.is-denied .mk-head { color: #94A3B8 !important; }
+    /* 파일 카드 / 썸네일 */
+    .file-card, .tl-file-card, .msg-file {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      color: #F1F5F9 !important;
+    }
+    .file-name, .tl-file-name { color: #F1F5F9 !important; }
+    .file-meta, .tl-file-meta { color: #94A3B8 !important; }
+    /* 빈 상태 */
+    .empty-state, .placeholder {
+      color: #94A3B8 !important;
+    }
+    /* Scrollbar (Chrome) */
+    #chat::-webkit-scrollbar { width: 6px; }
+    #chat::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    #chat::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</head>
+<body>
+  <!-- M01-REFINE v1.0 (2026-04-20): URL 경로 기반 모드 분기.
+       /mobile/phone → 채팅 UI (기존 파일 전송 + 채팅)
+       /mobile/chat  → 채팅 UI (메시지/URL)
+       ※ ?auto= 딥링크 제거 — 히어로 런처 구조에서 불필요.
+         파일 picker 는 히어로 내에서 user gesture 로 직접 호출. -->
+  <script>
+    (function () {
+      var p = (location.pathname || "").toLowerCase();
+      var mode = "phone";
+      if (p.indexOf("/mobile/chat") === 0)  mode = "chat";
+      else if (p.indexOf("/mobile/phone") === 0) mode = "phone";
+      window.CM_MOBILE_MODE = mode;
+
+      function apply() {
+        document.body.setAttribute("data-cm-mode", mode);
+        // Phase 6-U20: header-sub 제거됨 (사용자 요청) — sub.textContent 갱신 폐기.
+      }
+      if (document.body) apply();
+      document.addEventListener("DOMContentLoaded", apply);
+    })();
+  </script>
+  <div class="mobile-app">
+
+    <!-- Phase 6-U20 (2026-05-26): PC 트레이뷰 동일 SVG 로고 (currentColor → cyan).
+         이전 (뒤로가기 amber chip + PNG 로고 + "채팅" 텍스트) → 단일 cyan SVG. -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="cbx-logo" viewBox="0 0 600 600">
+        <g transform="translate(0,600) scale(0.1,-0.1)" fill="currentColor">
+          <path d="M2934 4640 c-29 -9 -1017 -597 -1109 -660 -57 -39 -91 -97 -105 -180 -7 -45 -10 -284 -8 -760 3 -644 4 -698 21 -735 24 -52 60 -89 127 -129 711 -426 1058 -630 1083 -637 46 -13 99 -11 146 6 22 8 227 125 454 261 226 136 473 283 547 327 149 87 180 114 180 156 0 37 -19 53 -182 151 -114 69 -141 81 -164 76 -15 -4 -219 -120 -453 -258 -334 -197 -434 -252 -461 -252 -28 0 -111 45 -425 233 -214 128 -403 246 -420 262 l-30 29 0 555 0 555 25 24 c14 14 203 131 420 260 310 185 402 236 429 236 28 0 122 -52 447 -245 226 -135 425 -250 443 -256 22 -8 40 -8 61 0 50 17 297 170 304 187 13 35 6 81 -16 101 -23 20 -1037 623 -1128 670 -52 27 -138 38 -186 23z"/>
+          <path d="M2683 3702 c-172 -103 -313 -189 -313 -193 0 -11 634 -380 647 -375 12 5 429 251 566 334 31 19 57 38 57 41 0 8 -622 381 -635 381 -6 0 -150 -85 -322 -188z"/>
+          <path d="M2330 2997 l0 -354 292 -174 c161 -96 298 -175 305 -177 9 -3 12 70 10 349 l-2 353 -275 163 c-151 90 -287 171 -302 179 l-28 15 0 -354z"/>
+          <path d="M3378 3172 l-298 -177 0 -352 c0 -194 3 -353 8 -353 4 1 140 80 302 178 l295 177 3 353 c1 193 -1 352 -5 351 -5 0 -142 -80 -305 -177z"/>
+        </g>
+      </symbol>
+    </svg>
+
+    <!-- 헤더 — PC 트레이뷰 .brand 패턴 통일 (SVG cyan + 텍스트만)
+         Phase 6-U22 (2026-05-26): 브랜드 클릭 시 모바일 메인(/mobile)으로 이동. -->
+    <div class="header">
+      <a href="/mobile" class="brand" aria-label="캐치박스 홈" style="text-decoration:none">
+        <svg class="brand-logo" aria-hidden="true"><use href="#cbx-logo"/></svg>
+        <span class="brand-text">캐치박스</span>
+      </a>
+      <span class="conn-indicator" id="mob-conn-indicator">
+        <span class="conn-dot-mob"></span>
+        <span id="mob-conn-label">연결 중</span>
+      </span>
+    </div>
+
+    <!-- 채팅 영역 (단일) -->
+    <div id="chat"></div>
+
+    <!-- Phase 6-U20 (2026-05-26): PC 트레이뷰 ci-input-wrap 패턴 통일.
+         + 버튼을 input 라운드 테두리 안에 묶음. placeholder "메시지 입력". -->
+    <div class="chat-input-bar">
+      <div class="ci-input-wrap">
+        <button class="plus-btn" id="plus-btn" type="button" aria-label="첨부">+</button>
+        <textarea class="chat-textarea" id="chat-textarea"
+                  rows="1"
+                  placeholder="메시지 입력"></textarea>
+      </div>
+      <button class="send-btn" id="send-btn">↑</button>
+    </div>
+
+    <!-- hidden inputs -->
+    <input type="file" id="fileInputGallery" accept="image/*,video/*" multiple hidden />
+    <input type="file" id="fileInputFile" multiple hidden />
+
+    <!-- Phase 6-U20 (2026-05-26): mobile-hero chooser 패턴 통일 (SVG 아이콘 + grip).
+         "PC에서 가져오기" 항목 제거 (사용자 요청). -->
+    <div class="chooser-overlay" id="chooser-overlay">
+      <div class="chooser-menu" id="chooser-menu">
+        <div class="chooser-grip" aria-hidden="true"></div>
+        <div class="chooser-title">보내기 방식 선택</div>
+        <button class="chooser-item" id="chooser-gallery" type="button">
+          <span class="chi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <circle cx="9" cy="11" r="2"/>
+              <path d="M21 16l-4.5-4.5L9 19"/>
+            </svg>
+          </span>
+          <span class="chi-body">
+            <span class="chi-title">빠르게 사진 보내기</span>
+            <span class="chi-sub">사진을 길게 누르시면 최대 100장까지 선택</span>
+          </span>
+        </button>
+        <button class="chooser-item" id="chooser-file" type="button">
+          <span class="chi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 7.5h5l1.5 2H19v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5A2 2 0 0 1 5 7.5z"/>
+              <path d="M16 3.5h3a2 2 0 0 1 2 2v9"/>
+              <path d="M16 3.5v4h4"/>
+            </svg>
+          </span>
+          <span class="chi-body">
+            <span class="chi-title">여러 개 한꺼번에 보내기</span>
+            <span class="chi-sub">내 파일에서 날짜별·폴더별로 최대 500개 선택</span>
+          </span>
+        </button>
+        <button class="chooser-cancel" onclick="document.getElementById('chooser-overlay').classList.remove('active')">취소</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- 이미지 모달 (라이트박스: 좌우 버튼 + 스와이프 네비게이션)
+       2026-05-23: share_files 패턴 이식 — 헤더에 [카운터 · 선택 · 저장 · 닫기] 추가.
+                   모바일 인앱 브라우저 다운로드 제약 회피용 단순 a[download] 사용. -->
+  <div class="img-modal-overlay" id="img-modal">
+    <div class="img-modal-header" id="img-modal-header">
+      <span class="img-modal-counter-top" id="img-modal-counter-top"></span>
+      <span style="flex:1"></span>
+      <!-- 2026-05-23: "선택/선택 저장" 제거 — 채팅은 [저장] + [전체 저장] 만. -->
+      <button class="img-modal-btn" id="img-modal-dl">저장</button>
+      <button class="img-modal-btn" id="img-modal-dlall" style="display:none">전체 저장</button>
+      <button class="img-modal-btn img-modal-close-top" id="img-modal-close">✕</button>
+    </div>
+    <button class="img-modal-nav prev" id="img-modal-prev" aria-label="이전">‹</button>
+    <button class="img-modal-nav next" id="img-modal-next" aria-label="다음">›</button>
+    <img id="img-modal-img" src="" alt="" />
+    <div class="img-modal-counter" id="img-modal-counter"></div>
+  </div>
+
+  <!-- Bottom Sheet (롱프레스 메뉴) -->
+  <div class="bs-overlay" id="bs-overlay">
+    <div class="bs-sheet" id="bs-sheet">
+      <div class="bs-handle"></div>
+      <div class="bs-text-view" id="bs-text-view"></div>
+      <div class="bs-actions">
+        <button class="bs-action-btn copy" id="bs-copy-btn">📋 전체 복사</button>
+        <button class="bs-action-btn delete" id="bs-delete-btn">🗑️ 삭제</button>
+        <button class="bs-action-btn cancel" id="bs-cancel-btn">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 삭제 확인 모달 -->
+  <div class="del-modal-overlay" id="del-modal">
+    <div class="del-modal">
+      <div class="del-modal-title">이 기록을 삭제할까요?</div>
+      <div class="del-modal-desc">채팅 기록만 삭제되며, 실제 파일은 PC에 그대로 남아 있습니다.</div>
+      <label class="del-modal-check" id="del-pc-check-wrap">
+        <input type="checkbox" id="del-pc-check" />
+        <span>PC 캐치박스에서도 이 기록을 함께 삭제합니다</span>
+      </label>
+      <div class="del-modal-offline-note" id="del-offline-note" style="display:none;">
+        현재 PC와 연결되어 있지 않아 모바일 기록만 삭제됩니다.
+      </div>
+      <div class="del-modal-btns">
+        <button class="del-btn-cancel" id="del-cancel-btn">취소</button>
+        <button class="del-btn-confirm" id="del-confirm-btn">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Phase 6-U33 (2026-05-26): inline_player.js 참조 제거 — 파일 자체 없어 404 발생하던 잔재. -->
+  <!-- Phase 6-D2 (2026-05-24): UnifiedUploader — 50MB+ 자동 chunked + 채팅 기본폴더 chat -->
+  <script src="/static/lib/uploader.js"></script>
+  <script src="/static/mobile.js"></script>
+</body>
+</html>

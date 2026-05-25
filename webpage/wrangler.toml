@@ -1,0 +1,29 @@
+#:schema node_modules/wrangler/config-schema.json
+# Cloudflare Pages 배포 설정 (기존 Firebase Hosting 에서 이전)
+#
+# 배포 방법:
+#   cd C:\SearchMong\v4\webpage
+#   wrangler pages deploy . --project-name=catchbox --branch=main --commit-dirty=true
+#
+# 프로젝트 도메인:
+#   - catchbox.pages.dev
+#   - catchbox.co.kr (apex, DNS Cloudflare)
+#   - www.catchbox.co.kr
+#
+# 공유 링크 OG 이미지:
+#   https://catchbox.co.kr/og-share.png  (1200x630)
+#
+# 업데이트 주기: 랜딩/OG 자산 변경시에만 재배포. 공유 페이지 본체는 로컬 PC
+# 캐치박스 앱(포트 8000) 이 서빙하므로 Cloudflare 에 올라가지 않음.
+#
+# KV binding (V5, 2026-04-26):
+#   functions/s/[token].js 가 사용하는 env.TOKEN_IP_MAP 바인딩.
+#   Dashboard 설정에 의존하지 않고 wrangler.toml 에 명시 — 배포마다 자동 적용.
+
+name = "catchbox"
+pages_build_output_dir = "."
+compatibility_date = "2026-04-25"
+
+[[kv_namespaces]]
+binding = "TOKEN_IP_MAP"
+id = "acad2feb9cfc44259efb8317c4968060"

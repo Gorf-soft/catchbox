@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>🔔 입장 승인 대기 — 캐치박스</title>
+  <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
+  <style>
+    :root {
+      --canvas: #f5f1e8;
+      --surface: #ffffff;
+      --border: #ece9e1;
+      --ink: #0f172a;
+      --ink-soft: #475569;
+      --ink-mute: #94a3b8;
+      --amber: #fbbf24;
+      --amber-soft: #f59e0b;
+      --amber-deep: #b45309;
+      --red: #ef4444;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard",
+                   "Apple SD Gothic Neo", sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .ot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.08);
+      padding: 36px 32px 28px;
+      width: min(420px, 100%);
+      text-align: center;
+    }
+    .ot-icon {
+      font-size: 56px;
+      margin-bottom: 12px;
+      line-height: 1;
+      animation: knock 1.4s ease-in-out infinite;
+    }
+    @keyframes knock {
+      0%, 50%, 100% { transform: rotate(0deg); }
+      10%, 30% { transform: rotate(-12deg); }
+      20%, 40% { transform: rotate(12deg); }
+    }
+    .ot-title {
+      font-size: 20px; font-weight: 700;
+      margin: 0 0 10px; color: var(--ink);
+    }
+    .ot-subtitle {
+      font-size: 14px; color: var(--ink-soft);
+      margin: 0 0 22px; line-height: 1.7;
+    }
+    .ot-subtitle b { color: var(--amber-deep); }
+
+    /* 로딩 도트 애니메이션 */
+    .ot-dots {
+      display: inline-flex; gap: 6px;
+      margin: 0 0 22px;
+    }
+    .ot-dot {
+      width: 8px; height: 8px;
+      background: var(--amber);
+      border-radius: 50%;
+      animation: dot 1.4s ease-in-out infinite;
+    }
+    .ot-dot:nth-child(2) { animation-delay: 0.2s; }
+    .ot-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes dot {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+
+    .ot-timer {
+      font-size: 13px; color: var(--ink-mute);
+      margin: 0 0 16px;
+    }
+    .ot-timer span { color: var(--amber-deep); font-weight: 600; }
+
+    .ot-divider {
+      margin: 18px 0 14px;
+      border: 0; border-top: 1px dashed var(--border);
+    }
+    .ot-hint {
+      font-size: 11.5px; color: var(--ink-mute);
+      line-height: 1.7;
+    }
+
+    /* 결과 상태 — 변경됨 */
+    .ot-card.result-denied .ot-icon { animation: none; }
+    .ot-card.result-denied .ot-title { color: var(--red); }
+    .ot-card.result-approved .ot-icon { animation: none; }
+    .ot-card.result-approved .ot-title { color: var(--green); }
+  </style>
+</head>
+<body>
+  <div class="ot-card" id="ot-card">
+    <div class="ot-icon" id="ot-icon">🔔</div>
+    <h1 class="ot-title" id="ot-title">친구가 알림을 보내고 있어요</h1>
+    <p class="ot-subtitle" id="ot-subtitle">
+      친구의 PC 캐치박스에 <b>"손님이 왔어요"</b> 알림이 떴습니다.<br>
+      친구가 <b>허락</b>해야 입장할 수 있어요.
+    </p>
+
+    <div class="ot-dots" id="ot-dots">
+      <span class="ot-dot"></span>
+      <span class="ot-dot"></span>
+      <span class="ot-dot"></span>
+    </div>
+
+    <div class="ot-timer" id="ot-timer">
+      자동 거부까지 <span id="ot-secs">5:00</span></div>
+
+    <hr class="ot-divider">
+    <p class="ot-hint">
+      친구가 자리를 비웠을 수 있어요.<br>
+      잠시 후 다시 시도하거나 친구에게 직접 부탁해주세요.
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var pathParts = location.pathname.replace(/\/+$/, "").split("/");
+      var userToken = pathParts[2] || "";
+      var urlParams = new URLSearchParams(location.search);
+      var key = urlParams.get("k") || "";
+
+      var $card = document.getElementById("ot-card");
+      var $icon = document.getElementById("ot-icon");
+      var $title = document.getElementById("ot-title");
+      var $subtitle = document.getElementById("ot-subtitle");
+      var $dots = document.getElementById("ot-dots");
+      var $timer = document.getElementById("ot-timer");
+      var $secs = document.getElementById("ot-secs");
+
+      function showApproved() {
+        $card.classList.add("result-approved");
+        $icon.textContent = "✅";
+        $title.textContent = "입장 허락받았어요!";
+        $subtitle.innerHTML = "잠시만 기다리세요...";
+        $dots.style.display = "none";
+        $timer.style.display = "none";
+        // 통과 cookie 가 발급됨 — 같은 URL reload 시 share_files.html 진입
+        setTimeout(function () { location.reload(); }, 800);
+      }
+
+      function showDenied(reason) {
+        $card.classList.add("result-denied");
+        $icon.textContent = "🔒";
+        if (reason === "timeout") {
+          $title.textContent = "친구가 자리에 없어요";
+          $subtitle.innerHTML = "60초 안에 응답이 없어 자동 거부됐습니다.<br>잠시 후 다시 시도해주세요.";
+        } else {
+          $title.textContent = "입장이 거부됐어요";
+          $subtitle.innerHTML = "친구가 입장을 허락하지 않았습니다.";
+        }
+        $dots.style.display = "none";
+        $timer.style.display = "none";
+      }
+
+      // 1) 노크 요청 등록
+      var knockId = null;
+      var startTime = Date.now();
+      var KNOCK_TIMEOUT = 300;
+
+      function _fmt(sec) {
+        var m = Math.floor(sec / 60);
+        var s = sec % 60;
+        return m + ":" + (s < 10 ? "0" + s : s);
+      }
+      function tickTimer() {
+        var elapsed = Math.floor((Date.now() - startTime) / 1000);
+        var remaining = Math.max(0, KNOCK_TIMEOUT - elapsed);
+        $secs.textContent = _fmt(remaining);
+        if (remaining > 0) setTimeout(tickTimer, 500);
+      }
+
+      async function startKnock() {
+        try {
+          var r = await fetch("/api/v5/share/knock/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key: key }),
+          }).then(function (x) { return x.json(); });
+
+          if (!r || !r.ok || !r.knock_id) {
+            // 잘못된 link, 비번 누락 등 — 메인홈으로
+            if (r && r.error === "needs_password") {
+              location.href = "/share/" + userToken + "?k=" + encodeURIComponent(key);
+              return;
+            }
+            showDenied("denied");
+            return;
+          }
+          knockId = r.knock_id;
+          KNOCK_TIMEOUT = r.timeout_sec || 300;
+          tickTimer();
+          // 2) long-poll 시작
+          pollStatus();
+        } catch (e) {
+          showDenied("denied");
+        }
+      }
+
+      async function pollStatus() {
+        if (!knockId) return;
+        try {
+          var r = await fetch("/api/v5/share/knock/status?id=" + encodeURIComponent(knockId), {
+            credentials: "same-origin",
+          }).then(function (x) { return x.json(); });
+
+          if (!r || !r.ok) {
+            showDenied("denied");
+            return;
+          }
+          if (r.status === "approved") {
+            showApproved();
+          } else if (r.status === "denied" || r.status === "timeout") {
+            showDenied(r.status);
+          } else {
+            // pending — 비정상 (long-poll 가 끝나야 결과). 안전 재시도.
+            setTimeout(pollStatus, 500);
+          }
+        } catch (e) {
+          // 네트워크 오류 — 짧게 재시도
+          setTimeout(pollStatus, 1500);
+        }
+      }
+
+      if (!key) {
+        showDenied("denied");
+      } else {
+        startKnock();
+      }
+    })();
+  </script>
+</body>
+</html>

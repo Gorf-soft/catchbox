@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>개인정보처리방침 — 캐치박스</title>
+  <link rel="icon" href="favicon.ico" type="image/x-icon" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Pretendard', -apple-system, sans-serif;
+      background: #f9fafb;
+      color: #111827;
+      line-height: 1.75;
+      word-break: keep-all;
+    }
+    header {
+      background: #fff;
+      border-bottom: 1px solid #e5e7eb;
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: inherit;
+    }
+    header img { height: 28px; }
+    header span { font-size: 17px; font-weight: 700; color: #111827; }
+    main {
+      max-width: 760px;
+      margin: 48px auto;
+      padding: 0 24px 80px;
+    }
+    h1 { font-size: 26px; font-weight: 800; margin-bottom: 6px; }
+    .meta { font-size: 13px; color: #6b7280; margin-bottom: 40px; }
+    section { margin-bottom: 36px; }
+    h2 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #111827;
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #e5e7eb;
+    }
+    p { font-size: 15px; color: #374151; margin-bottom: 10px; }
+    ul { padding-left: 20px; margin-bottom: 10px; }
+    li { font-size: 15px; color: #374151; margin-bottom: 6px; }
+    .highlight {
+      background: #eff6ff;
+      border-left: 4px solid #3b82f6;
+      padding: 12px 16px;
+      border-radius: 4px;
+      margin-bottom: 14px;
+      font-size: 14px;
+      color: #1e40af;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+    th, td {
+      border: 1px solid #e5e7eb;
+      padding: 10px 14px;
+      text-align: left;
+    }
+    th { background: #f3f4f6; font-weight: 600; color: #374151; }
+    footer {
+      text-align: center;
+      font-size: 13px;
+      color: #9ca3af;
+      padding: 32px 24px;
+      border-top: 1px solid #e5e7eb;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <a href="/">
+    <img src="logo.png" alt="캐치박스 로고" onerror="this.style.display='none'">
+    <span>캐치박스</span>
+  </a>
+</header>
+
+<main>
+  <h1>개인정보처리방침</h1>
+  <p class="meta">시행일: 2026년 5월 1일 &nbsp;|&nbsp; 청개구리소프트</p>
+
+  <section>
+    <p>청개구리소프트(이하 "회사")가 운영하는 캐치박스(이하 "서비스")은 사용자의 개인정보를 소중히 생각하며, 『정보통신망 이용촉진 및 정보보호 등에 관한 법률』 및 『개인정보 보호법』을 준수합니다.</p>
+    <div class="highlight">
+      캐치박스은 회원가입이나 로그인이 없는 서비스입니다. 파일 공유·저장은 사용자의 로컬 PC와 사용자 본인의 Google Drive 계정에서만 이루어지며, 회사 서버로 개인 파일이나 식별 정보가 전송되지 않습니다.
+    </div>
+  </section>
+
+  <section>
+    <h2>1. 수집하는 개인정보</h2>
+    <p>캐치박스은 서비스 운영을 위해 아래의 최소한의 정보를 처리합니다.</p>
+    <table>
+      <thead>
+        <tr><th>항목</th><th>수집 방법</th><th>목적</th><th>보유 기간</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Google 계정 정보<br>(이름, 이메일, 프로필 사진)</td>
+          <td>Google OAuth 2.0<br>(사용자가 직접 로그인)</td>
+          <td>Google Drive 연동<br>(24시간 클라우드 공유 기능)</td>
+          <td>앱 연결 해제 시 즉시 삭제</td>
+        </tr>
+        <tr>
+          <td>Google Drive 접근 토큰</td>
+          <td>Google OAuth 2.0</td>
+          <td>사용자가 선택한 파일을<br>Drive에 업로드·공유</td>
+          <td>사용자 PC 로컬 저장<br>(앱 연결 해제 시 삭제)</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>위 정보는 사용자가 "24시간 클라우드 공유" 기능을 직접 활성화할 때에만 수집됩니다. 해당 기능을 사용하지 않으면 어떠한 개인정보도 수집되지 않습니다.</p>
+  </section>
+
+  <section>
+    <h2>2. Google API 사용 범위</h2>
+    <p>캐치박스은 Google Drive API를 사용할 때 <strong>최소 권한 원칙</strong>을 따릅니다.</p>
+    <ul>
+      <li><strong>요청 범위</strong>: <code>https://www.googleapis.com/auth/drive.file</code></li>
+      <li>이 범위는 캐치박스이 직접 업로드한 파일에만 접근할 수 있습니다.</li>
+      <li>사용자의 기존 Drive 파일, 문서, 사진 등에는 접근하지 않습니다.</li>
+    </ul>
+    <p>Google API로 수집한 데이터는 서비스 운영 목적 외에 사용되지 않으며, AI 학습·광고 등 제3자 목적으로 공유하지 않습니다. <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API 서비스 사용자 데이터 정책</a>을 준수합니다.</p>
+  </section>
+
+  <section>
+    <h2>3. 개인정보의 제3자 제공</h2>
+    <p>회사는 사용자의 개인정보를 원칙적으로 제3자에게 제공하지 않습니다. 단, 아래의 경우는 예외입니다.</p>
+    <ul>
+      <li>사용자가 사전에 동의한 경우</li>
+      <li>법령에 의하여 요구되는 경우</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>4. 개인정보의 보유 및 파기</h2>
+    <p>Google 계정 연동 토큰은 사용자 PC의 앱 데이터 폴더에만 저장됩니다. 앱 내 "Google Drive 연결 해제" 기능을 사용하거나 앱을 삭제하면 토큰이 즉시 파기됩니다. 회사의 서버에는 어떠한 토큰도 저장되지 않습니다.</p>
+  </section>
+
+  <section>
+    <h2>5. 기술적·관리적 보호조치</h2>
+    <ul>
+      <li>Google OAuth 토큰은 Windows DPAPI로 암호화하여 로컬 저장합니다.</li>
+      <li>모든 API 통신은 HTTPS를 통해 암호화됩니다.</li>
+      <li>PC 공유·파일 전송은 직결(P2P) 방식으로, 회사 서버를 거치지 않습니다.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>6. 아동의 개인정보 보호</h2>
+    <p>캐치박스은 만 14세 미만 아동의 개인정보를 의도적으로 수집하지 않습니다.</p>
+  </section>
+
+  <section>
+    <h2>7. 개인정보처리방침의 변경</h2>
+    <p>본 방침은 법령 또는 서비스 변경에 따라 수정될 수 있습니다. 변경 시 앱 업데이트 공지 또는 홈페이지(catchbox.co.kr)를 통해 안내합니다.</p>
+  </section>
+
+  <section>
+    <h2>8. 개인정보 보호책임자</h2>
+    <ul>
+      <li>회사명: 청개구리소프트</li>
+      <li>대표자: 한성욱</li>
+      <li>이메일: <a href="mailto:ceo@hanmacro.com">ceo@hanmacro.com</a></li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  © 2026 청개구리소프트. All rights reserved. &nbsp;|&nbsp;
+  <a href="/terms.html">이용약관</a>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Logs
+logs/
+*.log
+
+# Data (사용자 데이터 — git 추적 불필요)
+data/
+
+# Thumbnails cache
+catchbox_thumbs/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Backup files (로컬 안전망, 추적 X)
+*.bak
+*.bak.*
+*.bak-*
+**/*.bak.20*
+*~
+
+# Installer output
+installer/output/
+installer/*.exe
+
+# Node (혹시 있으면)
+node_modules/
+
+# Env
+.env
+.env.*
+
+# Cloudflare Workers / Pages local cache
+.wrangler/
+
+# Large bundled binaries / archived builds (재다운로드 가능 / 재생성 가능)
+ffmpeg/
+_archived-prebuild/
+
+# Backup zip
+*.zip
+
