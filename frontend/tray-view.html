@@ -564,6 +564,9 @@
     flex: 1 !important;
     overflow-y: auto;
     min-height: 0;
+    /* Phase 6-U88 v3 (2026-05-27): 모바일 #chat 과 padding 통일 — 트레이 좁은 폭 컨텍스트.
+       app.css 의 base 18px 20px → 16px 14px (사용자 명시). */
+    padding: 16px 14px !important;
   }
   .pane[data-pane="chat"] .chat-input {
     flex-shrink: 0;
@@ -696,6 +699,10 @@
   .tl-thumb-grid { max-width: 128px; }
   .tl-thumb-grid.single,
   .tl-thumb-grid.bundle { max-width: 184px; }
+  /* Phase 6-U86 v3 (2026-05-27): 2-4장 grid 가 세로형 이미지면 cell aspect 3:4 */
+  .tl-thumb-grid.portrait .tl-thumb-cell {
+    aspect-ratio: 3/4 !important;
+  }
   /* OG 카드 (링크 프리뷰) 이미지 — 그대로 유지 */
   .link-preview .vc-thumb.big { height: 144px; }
   /* 단일 미디어 카드 폭도 썸네일에 맞춤 (260 → 208). */
@@ -707,6 +714,104 @@
   .chat-bubble.tl-bubble {
     background: #eff6ff;
     border-color: #bfdbfe;
+    position: relative;  /* Phase 6-U86 v3: .msg-time-overlay absolute 컨텍스트 */
+  }
+  /* Phase 6-U87 v4 (2026-05-27): 모바일과 _완전 통일_ — 좌하단 꼬리.
+     PC 트레이뷰 chat-row 도 _시각적으로 좌측에 보이므로_ (트레이 좁은 폭) 좌하단이 자연스러움.
+     longhand 4 corners + !important + .pane prefix 로 app.css 옛 룰 확실히 override. */
+  .pane[data-pane="chat"] .chat-bubble.tl-bubble,
+  .pane[data-pane="chat"] .chat-row.right .chat-bubble.tl-bubble {
+    border-top-left-radius: 14px !important;
+    border-top-right-radius: 14px !important;
+    border-bottom-right-radius: 14px !important;
+    border-bottom-left-radius: 6px !important;   /* ← 좌하단 꼬리 (모바일 통일) */
+  }
+  /* 썸네일 카드 (single/bundle) 의 라운드도 동일 (좌하단 꼬리) */
+  .tl-bubble:has(.tl-thumb-grid.single) .tl-thumb-grid.single,
+  .tl-bubble:has(.tl-thumb-grid.single) .tl-thumb-grid.single img,
+  .tl-bubble:has(.tl-thumb-grid.bundle) .tl-thumb-grid.bundle,
+  .tl-bubble:has(.tl-thumb-grid.bundle) .tl-thumb-cell:first-child img {
+    border-radius: 14px 14px 14px 6px;  /* TL TR BR BL — 좌하단 꼬리 */
+  }
+
+  /* ════════════════════════════════════════════════════════════
+     Phase 6-U86 v3 (2026-05-27): PC 트레이뷰 timeline 통합
+       - 날짜 헤더 (sticky pill, scroll-aware)
+       - 말풍선 안 시간 (inline float / overlay absolute)
+     ════════════════════════════════════════════════════════════ */
+  .pane[data-pane="chat"] .date-divider {
+    position: sticky;
+    top: 8px;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 14px;
+    margin: 8px auto;
+    background: rgba(15, 23, 42, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #94A3B8;
+    letter-spacing: -0.2px;
+    z-index: 8;
+    pointer-events: none;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+    opacity: 0;
+    transition: opacity .25s ease;
+    width: fit-content;
+  }
+  body.chat-scrolling .pane[data-pane="chat"] .date-divider { opacity: 1; }
+  .pane[data-pane="chat"] .date-divider::before,
+  .pane[data-pane="chat"] .date-divider::after {
+    content: '';
+    width: 18px;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.4;
+    flex-shrink: 0;
+  }
+
+  /* 말풍선 안 시간 — text/url 단독 = float right, 이미지/카드 = absolute overlay */
+  .chat-bubble.tl-bubble .msg-time-inline {
+    float: right;
+    margin: 6px 0 0 10px;
+    font-size: 11px;
+    color: rgba(15, 23, 42, 0.45);
+    white-space: nowrap;
+    user-select: none;
+    pointer-events: none;
+    line-height: 1;
+    transform: translateY(4px);
+  }
+  /* Phase 6-U87 v4 (2026-05-27): 텔레그램 식 _존재감 낮춤_ — 흐릿한 배경 + 옅은 흰 글씨. */
+  .chat-bubble.tl-bubble .msg-time-overlay {
+    position: absolute;
+    bottom: 6px;
+    right: 8px;
+    font-size: 10.5px;
+    color: rgba(255,255,255,0.72);
+    padding: 1px 7px;
+    background: rgba(0,0,0,0.28);
+    border-radius: 9px;
+    white-space: nowrap;
+    user-select: none;
+    pointer-events: none;
+    z-index: 2;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    letter-spacing: -0.1px;
+  }
+  /* 옛 외부 시간 (tl-time-side / tl-time / tl-origin) 완전 폐기 */
+  .pane[data-pane="chat"] .tl-time-side,
+  .pane[data-pane="chat"] .tl-time,
+  .pane[data-pane="chat"] .tl-origin { display: none !important; }
+
+  /* 다크 모드 보정 — inline 시간 밝은 회색 */
+  :root[data-theme="dark"] .chat-bubble.tl-bubble .msg-time-inline {
+    color: rgba(241, 245, 249, 0.48);
   }
   /* 도착 카드 안쪽 phone origin 뱃지만 제거 — 시간 옆 💻/📱 아이콘은 유지 (PC/모바일 발신 구분 신호) */
   .tl-origin-chip { display: none !important; }
@@ -3698,6 +3803,19 @@
     }
     if ($min)   $min.addEventListener("click", function(ev){ ev.preventDefault(); _callApi("minimize_tray"); });
     if ($close) $close.addEventListener("click", function(ev){ ev.preventDefault(); _callApi("hide_tray"); });
+
+    // Phase 6-U89 (2026-05-27): 헤더 드래그 영역 _더블클릭_ → 최대화 ↔ 기본 사이즈 토글.
+    //   Windows 표준 (Chrome / 탐색기) 패턴. frameless 라 native 안 됨 → 직접 구현.
+    //   backend toggle_maximize() 가 _이미 완전 구현_ (1280x820 기본 복원 로직 포함).
+    //   버튼/chip 위 더블클릭은 무시 — 실수 trigger 방지.
+    var $header = document.querySelector("header.cb-drag-region");
+    if ($header) {
+      $header.addEventListener("dblclick", function(ev){
+        if (ev.target.closest("button, .win-ctrl, .conn-chip")) return;
+        ev.preventDefault();
+        _callApi("toggle_maximize");
+      });
+    }
   })();
 
   // ───── 연결 chip — V4.phoneStatus 단일 소스 구독 (HTTP 폴링 없음) ─────

@@ -1484,17 +1484,18 @@
         }
       };
 
-      const originIc = m.origin === 'mobile' ? '📱' : '💻';
+      // Phase 6-U86 v3 (2026-05-27): origin 이모지 (💻/📱) 폐기. 시간만 표시.
+      //   시간 inline (text/url 단독) / overlay (이미지/카드/OG) 분기.
       const tsDate = new Date((m.ts || 0) * 1000);
       const tsLabel = tsDate.toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'});
+      const _hasOg = !!(m.og && (m.og.title || m.og.image));
+      const _useInline = (m.type === 'text' || m.type === 'url') && !_hasOg;
+      const _timeInlineHtml  = `<span class="msg-time-inline">${tsLabel}</span>`;
+      const _timeOverlayHtml = `<span class="msg-time-overlay">${tsLabel}</span>`;
 
-      // Stage 2 (2026-04-18): 폰에서 온 메시지는 시각적으로 구분되도록 클래스 추가.
-      //   origin='mobile' → .tl-from-mobile 클래스 (CSS 에서 보더 강조 + "폰에서" 칩)
-      //   origin='pc'     → 기본 스타일 (내가 PC 에서 쓴 것)
+      // origin class 는 유지 (CSS 가 활용할 수 있음) 하지만 _시각적 칩_ 은 폐기.
       const originClass = m.origin === 'mobile' ? 'tl-from-mobile' : 'tl-from-pc';
-      // Stage 5-A (2026-04-19): "폰에서" 글자 제거, 📱 아이콘만. 공간 절약 + 장식 절제.
-      const originChip = m.origin === 'mobile'
-        ? '<span class="tl-origin-chip" title="폰에서 전송됨">📱</span>' : '';
+      const originChip = '';  // Phase 6-U86 v3: 이모지 칩 폐기
 
       // v4.11.0 (2026-04-23) — 채널 새 영상 통합 배치 메시지 (origin="system")
       //   channel_monitor 가 한 cycle (30분) 에 감지한 모든 새 영상을 1 메시지로.
@@ -1515,10 +1516,7 @@
 
       let inner = '';
       if (m.type === 'text') {
-        // v5.3 (2026-04-26): text 메시지에 URL 포함되면 백엔드가 m.og 부착함.
-        //   여기서 함께 OG 카드 렌더 — "https://...\n링크를 길게 눌러..." 같은
-        //   혼합 메시지도 OG 카드 자동 표시.
-        //   v5.3 fix: URL 정규식 더 strict + 끝 문장부호 분리 + 줄바꿈 <br> 변환.
+        // Phase 6-U86 v3: OG 없으면 inline 시간 (마지막 텍스트 줄 끝 float).
         const safe = _esc(String(m.content || ''));
         let linked = safe.replace(/(https?:\/\/[^\s<>"']+)/g, function(u) {
           var trail = '';
@@ -1527,22 +1525,26 @@
           return '<a class="msg-link" href="' + u + '" target="_blank" rel="noopener">' + u + '</a>' + trail;
         });
         linked = linked.replace(/\r?\n/g, '<br>');
-        let body_ = `<div class="tl-body">${originChip}${linked}</div>`;
-        if (m.og && (m.og.title || m.og.image)) {
+        let body_;
+        if (_useInline) {
+          body_ = `<div class="tl-body">${linked}${_timeInlineHtml}</div>`;
+        } else {
+          body_ = `<div class="tl-body">${linked}</div>`;
           try {
             const cardId = 'tlog-' + (m.id || Date.now());
-            // v5.4 (2026-04-27): 복원 카드 표시 — "분석 중" 무한 stuck 방지.
             body_ += _buildOgCardHtml(m.og, m.og.url || '', cardId, { restored: true });
           } catch (e) { console.debug('[Tube] og render failed:', e); }
         }
         inner = body_;
       } else if (m.type === 'url') {
-        // v5.2 (2026-04-26): 백엔드가 catchlink/post 시 og-preview 자동 호출 →
-        //   m.og 에 메타 저장. 여기서 OG 카드 자동 렌더 (jsonl 영구 저장 = 재진입 복원).
         const u = String(m.content || '');
         const safe = _esc(u);
-        let body_ = `<div class="tl-body">${originChip}<a class="msg-link" href="${safe}" target="_blank" rel="noopener">${safe}</a></div>`;
-        if (m.og && (m.og.title || m.og.image)) {
+        const linkHtml = `<a class="msg-link" href="${safe}" target="_blank" rel="noopener">${safe}</a>`;
+        let body_;
+        if (_useInline) {
+          body_ = `<div class="tl-body">${linkHtml}${_timeInlineHtml}</div>`;
+        } else {
+          body_ = `<div class="tl-body">${linkHtml}</div>`;
           try {
             const cardId = 'tlog-' + (m.id || Date.now());
             body_ += _buildOgCardHtml(m.og, u, cardId, { restored: true });
@@ -1692,13 +1694,18 @@
 
           // 한 줄 file 카드 (텔레그램 스타일)
           //   Phase 6-U83 (2026-05-27): 아이콘 = 이모지 📄 → SVG file-text (모바일과 통일).
+          //   Phase 6-U87 (2026-05-27): 일반 파일 클릭 = _Windows 기본 프로그램_ 으로 열기.
+          //     (라이트박스는 이미지 viewer 라 PDF/ZIP/문서 등엔 의미 없음 — 즉시 OS 핸들오프.)
+          //     local_path 없으면 라이트박스 fallback (옛 동작).
           const buildFileCard = (f, idxInFiles) => {
             const fn = _esc(f.name || '파일');
             const fSz = f.size ? _fmtBytes(f.size) : '';
             const ext = (f.name && f.name.indexOf('.') >= 0)
               ? (f.name.split('.').pop() || '').toUpperCase().slice(0, 6) : '';
             const metaT = [fSz, ext].filter(Boolean).join(' · ');
-            const onClickAttr = `V4.Tube._openGallery('${galleryId}', ${idxInFiles})`;
+            const onClickAttr = f.local_path
+              ? `V4.Tube.play('${_jsEscAttr(f.local_path)}')`
+              : `V4.Tube._openGallery('${galleryId}', ${idxInFiles})`;
             return `<div class="tl-file-card tl-file-card-row" onclick="${onClickAttr}"
                        oncontextmenu="V4.Tube._showThumbMenu('${galleryId}', ${idxInFiles}, event);return false;">
               <span class="tl-fc-icon" aria-hidden="true">
@@ -1824,22 +1831,81 @@
           </div>
         </div>`;
       } else {
-        inner = `<div class="tl-body">${originChip}[알 수 없는 유형: ${_esc(m.type)}]</div>`;
+        inner = `<div class="tl-body">[알 수 없는 유형: ${_esc(m.type)}]</div>`;
       }
 
-      // v4.11.9 (2026-04-24): 시간/출처 표시를 말풍선 하단에서 좌측 바깥으로 이동.
-      //   .chat-row.right 가 flex-direction:row-reverse 라, DOM 상 .chat-col 뒤에
-      //   meta 를 두면 시각적으로 말풍선 좌측에 붙는다 (배치 카드와 일관된 레이아웃).
+      // Phase 6-U86 v3 (2026-05-27): 외부 tl-time-side 폐기 — 시간을 _말풍선 안_.
+      //   _useInline 케이스는 tl-body 안에 inline 시간 이미 포함.
+      //   그 외 (이미지/카드/OG) 는 .tl-bubble 우하단 absolute overlay.
       const html =
         `<div class="chat-row right tl-row ${originClass}" data-mid="${m.id}">
           <div class="chat-col">
-            <div class="chat-bubble user tl-bubble">${inner}</div>
+            <div class="chat-bubble user tl-bubble">${inner}${_useInline ? '' : _timeOverlayHtml}</div>
           </div>
-          <div class="tl-time-side"><span class="tl-origin">${originIc}</span><span class="tl-time">${tsLabel}</span></div>
         </div>`;
+      // 신규 row 시 날짜 헤더 자동 삽입 (이전 메시지와 다른 날이면)
+      if (!_existingRow) _maybePcInsertDateHeader(m.ts);
       _swap(html);
-      if (!silent) _scrollToBottom();
+      // portrait 감지 — 그리드 첫 이미지 naturalSize 측정 후 .portrait 클래스
+      const newRow = body.querySelector(`.chat-row[data-mid="${m.id}"]`);
+      if (newRow) _detectPortraitGridPc(newRow);
+      // Phase 6-U87 v3 (2026-05-27): 이미지 lazy load 후 높이 변경 → 스크롤 END 보정.
+      //   1차 즉시, 2차 각 이미지 load 시.
+      if (!silent) {
+        _scrollToBottom();
+        if (newRow) {
+          newRow.querySelectorAll('img').forEach((img) => {
+            if (!img.complete) img.addEventListener('load', _scrollToBottom, { once: true });
+          });
+        }
+      }
     }
+
+    // ── Phase 6-U86 v3 (2026-05-27) PC 트레이뷰 timeline 헬퍼 ──
+    let _lastPcMsgDay = '';
+    function _addPcDateDiv(d) {
+      const body = document.getElementById('chat-body');
+      if (!body) return;
+      const el = document.createElement('div');
+      el.className = 'date-divider';
+      el.textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+      body.appendChild(el);
+    }
+    function _maybePcInsertDateHeader(tsSec) {
+      const d = new Date((tsSec || 0) * 1000);
+      if (!tsSec || isNaN(d.getTime())) return;
+      const dayKey = d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate();
+      if (dayKey === _lastPcMsgDay) return;
+      _lastPcMsgDay = dayKey;
+      _addPcDateDiv(d);
+    }
+    function _detectPortraitGridPc(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      const grids = rootEl.querySelectorAll('.tl-thumb-grid:not(.bundle):not(.single)');
+      if (!grids.length) return;
+      grids.forEach((g) => {
+        const firstImg = g.querySelector('img');
+        if (!firstImg) return;
+        const _check = () => {
+          const nw = firstImg.naturalWidth, nh = firstImg.naturalHeight;
+          if (nw > 0 && nh > nw * 1.15) g.classList.add('portrait');
+        };
+        if (firstImg.complete && firstImg.naturalWidth > 0) _check();
+        else firstImg.addEventListener('load', _check, { once: true });
+      });
+    }
+    // chat-body scroll → body.chat-scrolling 토글 (날짜 헤더 fade in/out)
+    (function _bindPcChatScroll(){
+      const cb = document.getElementById('chat-body');
+      if (!cb || cb._scrollFlagBound) return;
+      cb._scrollFlagBound = true;
+      let _t = null;
+      cb.addEventListener('scroll', () => {
+        document.body.classList.add('chat-scrolling');
+        if (_t) clearTimeout(_t);
+        _t = setTimeout(() => document.body.classList.remove('chat-scrolling'), 800);
+      }, { passive: true });
+    })();
 
     function _fmtBytes(n) {
       n = Number(n) || 0;

@@ -1128,12 +1128,60 @@
     return true; // 기본 동작(다운로드) 유지 — 저장 전 1회만
   };
 
-  // ── 날짜 구분선 ──
+  // Phase 6-U86 v2 (2026-05-27): 스크롤 중에만 날짜 헤더 표시.
+  //   chat scroll event → body.chat-scrolling 토글, 800ms 정지 시 fade out.
+  (function _bindChatScrollFlag(){
+    if (!$chat) return;
+    var _scrollTimer = null;
+    $chat.addEventListener("scroll", function(){
+      document.body.classList.add("chat-scrolling");
+      if (_scrollTimer) clearTimeout(_scrollTimer);
+      _scrollTimer = setTimeout(function(){
+        document.body.classList.remove("chat-scrolling");
+      }, 800);
+    }, { passive: true });
+  })();
+
+  // ── 날짜 구분선 (Phase 6-U86 2026-05-27) ──
+  //   형식: "5월 27일" (요일/연도 제거 — 단순화).
+  //   sticky pill 형태로 ─── M월 D일 ─── 표시 (CSS ::before / ::after 가 dash).
   function addDateDiv(d) {
-    d=d||new Date();
-    var el=document.createElement("div"); el.className="date-divider";
-    el.textContent=d.getFullYear()+"년 "+(d.getMonth()+1)+"월 "+d.getDate()+"일";
+    d = d || new Date();
+    var el = document.createElement("div");
+    el.className = "date-divider";
+    el.textContent = (d.getMonth()+1) + "월 " + d.getDate() + "일";
     $chat.appendChild(el);
+  }
+
+  // Phase 6-U86 v2 (2026-05-27): 2-4장 grid 의 첫 이미지가 _세로형_ 이면 .portrait 클래스.
+  //   첫 이미지의 naturalWidth/Height 측정 후 height > width*1.15 면 세로로 인식.
+  //   bundle (5+) 은 16:9 유지 (이미 정사각 아닌 가로 비율).
+  function _detectPortraitGrid(rootEl) {
+    if (!rootEl || !rootEl.querySelectorAll) return;
+    var grids = rootEl.querySelectorAll('.thumb-grid:not(.bundle)');
+    if (!grids.length) return;
+    grids.forEach(function(g){
+      var firstImg = g.querySelector('img');
+      if (!firstImg) return;
+      function _check(){
+        var nw = firstImg.naturalWidth, nh = firstImg.naturalHeight;
+        if (nw > 0 && nh > nw * 1.15) g.classList.add('portrait');
+      }
+      if (firstImg.complete && firstImg.naturalWidth > 0) _check();
+      else firstImg.addEventListener('load', _check, { once: true });
+    });
+  }
+
+  // 메시지 추가 직전 호출 — ts 의 _날짜_ 가 이전 메시지와 다르면 날짜 헤더 자동 삽입.
+  //   초기 로드 (loadChatHistory) 와 실시간 추가 (catchlink_new) 양쪽 대응.
+  var _lastMsgDay = "";
+  function _maybeInsertDateHeader(tsSec) {
+    var d = new Date((tsSec || 0) * 1000);
+    if (!tsSec || isNaN(d.getTime())) return;
+    var dayKey = d.getFullYear() + "-" + (d.getMonth()+1) + "-" + d.getDate();
+    if (dayKey === _lastMsgDay) return;
+    _lastMsgDay = dayKey;
+    addDateDiv(d);
   }
 
   // ── CTA dismiss ──
@@ -1189,9 +1237,15 @@
     //   기존 row 가 있으면 replaceWith 로 갱신 (이전: return 으로 skip → 묶음 업데이트 누락).
     var _existingRow = document.querySelector('.msg-row[data-mid="'+m.id+'"]');
 
-    var originIc = m.origin === "pc" ? "💻" : "📱";
+    // Phase 6-U86 (2026-05-27): origin 이모지 (💻/📱) 폐기. 시간만 표시.
     var tsDate = new Date((m.ts||0)*1000);
     var tsLabel = tsDate.toLocaleTimeString("ko-KR", {hour:"numeric", minute:"2-digit"});
+    // 시간 inline (텍스트 마지막 줄 끝 float) / overlay (미디어 카드 우하단 absolute) 분기.
+    //   text/url 단독 = inline. OG 카드 / image / file / upload = overlay.
+    var _hasOg = !!(m.og && (m.og.title || m.og.image));
+    var _useInline = (m.type === "text" || m.type === "url") && !_hasOg;
+    var _timeInlineHtml  = '<span class="msg-time-inline">'+tsLabel+'</span>';
+    var _timeOverlayHtml = '<span class="msg-time-overlay">'+tsLabel+'</span>';
 
     var row = document.createElement("div");
     row.className = "msg-row user tl-row"; // 모두 user(오른쪽) — Saved Messages 스타일
@@ -1201,18 +1255,27 @@
     if (m.type === "text") {
       // v5.3 (2026-04-26): text + URL 혼합 메시지에도 OG 카드 자동 렌더.
       //   백엔드가 m.og 자동 부착 → 여기서 _buildMobOgHtml 호출.
-      var body_ = '<div class="tl-body">'+_renderLinked(String(m.content||''))+'</div>';
-      if (m.og && (m.og.title || m.og.image)) {
+      //   Phase 6-U86: OG 없으면 _tl-body 끝에_ inline 시간 (float trick).
+      var _textHtml = _renderLinked(String(m.content||''));
+      var body_;
+      if (_useInline) {
+        body_ = '<div class="tl-body">'+_textHtml+_timeInlineHtml+'</div>';
+      } else {
+        body_ = '<div class="tl-body">'+_textHtml+'</div>';
         try { body_ += _buildMobOgHtml(m.og, m.og.url || ''); }
         catch(e) { console.debug('[mob] og render failed:', e); }
       }
       inner = body_;
     } else if (m.type === "url") {
       // v5.2 (2026-04-26): 백엔드가 og-preview 미리 fetch → m.og 에 메타 저장.
-      //   기존 URL 텍스트만 표시 → OG 카드도 함께 렌더 (재진입시에도 유지).
+      //   Phase 6-U86: url _단독_ = inline, url + OG = overlay.
       var u = String(m.content||'');
-      var body_ = '<div class="tl-body"><a class="msg-link" href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(u)+'</a></div>';
-      if (m.og && (m.og.title || m.og.image)) {
+      var _linkHtml = '<a class="msg-link" href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(u)+'</a>';
+      var body_;
+      if (_useInline) {
+        body_ = '<div class="tl-body">'+_linkHtml+_timeInlineHtml+'</div>';
+      } else {
+        body_ = '<div class="tl-body">'+_linkHtml+'</div>';
         try { body_ += _buildMobOgHtml(m.og, u); }
         catch(e) { console.debug('[mob] og render failed:', e); }
       }
@@ -1396,15 +1459,31 @@
       // 기존 자기 row 보존 — 다음 broadcast (전체 files) 까지 기다림
       return;
     }
-    row.innerHTML =
-      '<div class="msg-card tl-bubble">'+inner+'</div>' +
-      '<span class="msg-time tl-meta"><span class="tl-origin">'+originIc+'</span> '+tsLabel+'</span>';
+    // Phase 6-U86 (2026-05-27): 외부 시간 라벨 / 이모지 폐기 — 모두 말풍선 _안_.
+    //   _useInline 케이스는 .tl-body 안에 이미 _timeInlineHtml 들어감.
+    //   그 외 (이미지/파일/OG 카드) 는 .msg-card 우하단 absolute overlay 추가.
+    var _bubbleHtml = '<div class="msg-card tl-bubble">' + inner +
+                      (_useInline ? '' : _timeOverlayHtml) +
+                      '</div>';
+    row.innerHTML = _bubbleHtml;
     if (_existingRow) {
       _existingRow.replaceWith(row);
     } else {
+      // 신규 추가 — 날짜 헤더 자동 삽입 (이전 메시지와 _다른 날_ 이면 헤더)
+      _maybeInsertDateHeader(m.ts);
       $chat.appendChild(row);
     }
-    if (!silent) scrollB();
+    // Phase 6-U86 v2: 그리드 portrait 감지 (첫 이미지 load 후 .portrait 클래스)
+    _detectPortraitGrid(row);
+    // Phase 6-U87 v3 (2026-05-27): 이미지 lazy load 후 _높이 변경_ → 스크롤 다시 END.
+    //   사용자 보고: "새 사진 도착 시 윗부분만 보이고 매번 직접 스크롤 내려야".
+    //   1차 scrollB (즉시), 2차 scrollB (각 이미지 load 시).
+    if (!silent) {
+      scrollB();
+      row.querySelectorAll('img').forEach(function(img){
+        if (!img.complete) img.addEventListener('load', scrollB, { once: true });
+      });
+    }
   }
 
   function renderSession(s) {
@@ -1923,11 +2002,20 @@
       }
     }
 
-    var row=document.createElement("div"); row.className="msg-row user"; row.id=mid;
-    row.innerHTML='<div class="msg-card" id="'+mid+'-bbl">'+previewHtml+
+    // Phase 6-U86 v3 (2026-05-27): self-row 부터 _tl-row + tl-bubble_ 적용.
+    //   _이전_ 옛 .msg-row.user / .msg-card 로 시작 → _finishUpload 가 tl-row/tl-bubble 추가
+    //   하면서 _사이즈가 바뀜_ (사용자 보고: "처음 크게 → 나중 작게").
+    //   _이제_ 처음부터 같은 클래스 → broadcast replaceWith 후와 _완전히 동일한 사이즈_.
+    //   진행률 바 / % 텍스트는 thumb 위 absolute overlay 로 표시 (CSS .upload-progress 정의).
+    var row=document.createElement("div"); row.className="msg-row user tl-row"; row.id=mid;
+    row.innerHTML='<div class="msg-card tl-bubble" id="'+mid+'-bbl">'+previewHtml+
       '<div class="upload-progress" id="'+progId+'"><div class="upload-progress-fill" id="'+progId+'-fill"></div></div>'+
-      '<div class="upload-pct" id="'+progId+'-pct">0%</div></div><span class="msg-time">'+timeNow()+'</span>';
+      '<div class="upload-pct" id="'+progId+'-pct">0%</div></div>';
+    // 신규 추가 시 날짜 헤더 자동 삽입 (실시간 업로드 path)
+    _maybeInsertDateHeader(Date.now() / 1000);
     $chat.appendChild(row); scrollB();
+    // Phase 6-U86 v3: portrait 감지 _self-row 도_ 적용 — 업로드 직후부터 세로 길죽.
+    _detectPortraitGrid(row);
 
     // Phase 6-D2 (2026-05-24): UnifiedUploader 통합 — UI 무변경.
     //   사용자: "채팅은 UI 바꾸지 마, 10워커 16MB 청크, 50MB 이하 통파일, 이상은 쪼개기"
@@ -2026,6 +2114,15 @@
           // thumb-meta 도 명시적으로 제거 (CSS 가 hide 하지만, 일관성)
           var metas = bbl ? bbl.querySelectorAll(".thumb-meta") : null;
           if (metas) for (var mi = 0; mi < metas.length; mi++) metas[mi].remove();
+          // Phase 6-U86 (2026-05-27): 말풍선 안 overlay 시간 추가 (새 패턴).
+          //   catchlink_new broadcast 가 도착해 replaceWith 되면 renderCatchlinkMessage 가
+          //   서버 ts 기준 새 시간으로 다시 그림 — 그 사이 짧은 갭만 timeNow() 사용.
+          if (bbl && !bbl.querySelector(".msg-time-overlay")) {
+            var _ovr = document.createElement("span");
+            _ovr.className = "msg-time-overlay";
+            _ovr.textContent = timeNow();
+            bbl.appendChild(_ovr);
+          }
         }
         _dismissCTA();
         try {

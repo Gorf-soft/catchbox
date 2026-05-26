@@ -205,12 +205,42 @@
       -webkit-overflow-scrolling: touch;
     }
 
-    /* ── 날짜 구분선 ── */
+    /* ── 날짜 구분선 (Phase 6-U86 v2 2026-05-27) ──
+       형식: ─── 5월 27일 ─── · sticky pill · 스크롤 중에만 표시 (자동 fade out) */
     .date-divider {
-      text-align: center;
+      position: sticky;
+      top: 8px;
+      align-self: center;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 14px;
+      margin: 8px auto;
+      background: rgba(7, 11, 20, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-radius: 999px;
       font-size: 12px;
-      color: rgba(0,0,0,0.35);
-      padding: 6px 0;
+      font-weight: 600;
+      color: #94A3B8;
+      letter-spacing: -0.2px;
+      z-index: 8;
+      pointer-events: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+      /* Phase 6-U86 v2: 스크롤 중에만 보이도록 — body.chat-scrolling 일 때만 노출.
+         정지 상태에선 fade out 으로 시선 방해 제거. */
+      opacity: 0;
+      transition: opacity .25s ease;
+    }
+    body.chat-scrolling .date-divider { opacity: 1; }
+    .date-divider::before,
+    .date-divider::after {
+      content: '';
+      width: 18px;
+      height: 1px;
+      background: currentColor;
+      opacity: 0.4;
+      flex-shrink: 0;
     }
 
     /* ── 메시지 row ── */
@@ -231,11 +261,14 @@
       display: none;
     }
 
-    /* ── 카드 (구 말풍선) — user/bot 색상 구분 제거 ── */
+    /* ── 카드 (구 말풍선) — user/bot 색상 구분 제거 ──
+       Phase 6-U87 v2 (2026-05-27): iMessage/텔레그램 식 — 좌측 정렬 = 좌하단 꼬리.
+       라운드 차이를 _확실히 보이게_ 키움 (4 → 6px). 이전 v3 의 4px 는 너무 작아서
+       사용자가 _꼬리가 안 보인다_ 보고 → 6px 로 시각적 강조. */
     .msg-card {
       background: #ffffff;
-      border-radius: 16px;
-      padding: 14px;
+      border-radius: 18px 18px 18px 6px;  /* TL TR BR BL — 좌하단 6 (꼬리 = 좌하단) */
+      padding: 10px 12px;
       max-width: 85%;
       box-shadow: 0 2px 8px rgba(0,0,0,0.05);
       border: 1px solid #eef1f5;
@@ -246,6 +279,40 @@
       overflow-wrap: anywhere;
       white-space: pre-wrap;
       animation: fadeInUp 0.25s ease;
+      position: relative;
+    }
+    /* Phase 6-U86: 말풍선 _안_ inline 시간 (텔레그램 식 float trick) — text/URL 케이스.
+       text 가 짧으면 같은 줄 끝, 길면 자동 줄바꿈 후 마지막 줄 끝. */
+    .msg-time-inline {
+      float: right;
+      margin: 6px 0 0 10px;
+      font-size: 11px;
+      color: rgba(0,0,0,0.42);
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
+      /* float 끝나는 줄에 자연스럽게 정렬 — line-height 보정 */
+      line-height: 1;
+      transform: translateY(4px);
+    }
+    /* 이미지/카드 위 overlay 시간 (썸네일/OG 카드 / 파일카드 안 우측 하단)
+       Phase 6-U87 v4 (2026-05-27): 텔레그램 식 _존재감 낮춤_ — 흐릿한 배경 + 옅은 흰 글씨. */
+    .msg-time-overlay {
+      position: absolute;
+      bottom: 6px;
+      right: 8px;
+      font-size: 10.5px;
+      color: rgba(255,255,255,0.72);
+      padding: 1px 7px;
+      background: rgba(0,0,0,0.28);
+      border-radius: 9px;
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
+      z-index: 2;
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      letter-spacing: -0.1px;
     }
     .msg-card a.msg-link {
       color: #3268c8;
@@ -254,7 +321,8 @@
       text-underline-offset: 2px;
     }
 
-    /* ── 시간 ── */
+    /* ── 시간 (옛 외부 시간 — Phase 6-U86 에서 _bubble 안_ 으로 이동, 외부 클래스는
+       타임라인 외 다른 경로 (transfer-session 카드 등) 호환용으로 남김) ── */
     .msg-time {
       font-size: 11px;
       color: rgba(0,0,0,0.35);
@@ -262,6 +330,10 @@
       flex-shrink: 0;
       white-space: nowrap;
     }
+    /* Phase 6-U86 (2026-05-27): 타임라인 (tl-row) 의 외부 시간 + origin 이모지 폐기.
+       시간은 말풍선 _안_ (.msg-time-inline / .msg-time-overlay) 으로 이동, origin 이모지 제거. */
+    .msg-row.tl-row > .msg-time.tl-meta { display: none !important; }
+    .tl-origin { display: none !important; }
 
     /* Phase 6-U67 (2026-05-26): 텔레그램 스타일 한 줄 파일 카드.
        _이전_ 큰 카드 + 라벨 + 이름 + 메타 + 저장/열기 버튼 (들쭉날쭉 + 두 번 클릭).
@@ -567,11 +639,12 @@
     }
 
     /* 2026-05-21: 캐치박스 System Blue 톤으로 통일 (이전: cream amber).
-       사진/썸네일 콘텐츠는 풀-블리드 — 버블 프레임 제거 (별도 규칙 아래). */
+       사진/썸네일 콘텐츠는 풀-블리드 — 버블 프레임 제거 (별도 규칙 아래).
+       Phase 6-U87 v2 (2026-05-27): iMessage 식 좌하단 꼬리 + 시각적 강조 (2 → 4px). */
     .msg-row.tl-row .msg-card.tl-bubble {
       background: #eff6ff; /* blue-50 */
       border: 1px solid #bfdbfe; /* blue-200 */
-      border-radius: 14px 14px 2px 14px;
+      border-radius: 14px 14px 14px 4px;  /* TL TR BR BL — 좌하단 4 (꼬리) */
     }
     /* 썸네일/사진만 들어있는 버블 — 프레임 제거, 이미지가 버블 자체 */
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid),
@@ -586,12 +659,36 @@
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .thumb-grid img,
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-single,
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-single img {
-      border-radius: 14px 14px 2px 14px;
+      border-radius: 14px 14px 14px 4px;  /* 좌하단 4 (좌측 정렬 발신자 꼬리) */
     }
     /* 썸네일 카드 안에서 메타 텍스트 (제목·용량·N장) 숨김 — 이미지에 집중 */
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .thumb-meta,
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-meta {
       display: none;
+    }
+    /* Phase 6-U86 v3 (2026-05-27): self-row 가 처음부터 tl-row+tl-bubble 적용되므로
+       풀-블리드 카드에서 _업로드 진행률 bar/% 텍스트_ 를 absolute overlay 로 표시.
+       _이전_ 카드 padding 안 inline → 카드가 padding:0 되면 _바깥_ 으로 삐져나옴. */
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .upload-progress,
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .upload-progress {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      margin: 0;
+      height: 4px;
+      border-radius: 0;
+      background: rgba(0,0,0,0.45);
+      z-index: 3;
+    }
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-grid) .upload-pct,
+    .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .upload-pct {
+      position: absolute; bottom: 10px; right: 10px;
+      margin: 0;
+      color: #ffffff;
+      background: rgba(0,0,0,0.55);
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      z-index: 3;
+      text-align: center;
     }
     .msg-row.tl-row .tl-body {
       word-break: break-word;
@@ -988,11 +1085,11 @@
       font-family: inherit;
     }
 
-    /* ── 이미지 썸네일 ── */
+    /* ── 이미지 썸네일 (Phase 6-U86 v2 2026-05-27: 사이즈 50% up + portrait grid) ── */
     .thumb-single img {
       display: block;
-      max-width: 240px;
-      max-height: 180px;
+      max-width: 360px;       /* 240 → 360 (50% up) */
+      max-height: 270px;      /* 180 → 270 (50% up) */
       width: 100%;
       object-fit: cover;
       border-radius: 12px;
@@ -1003,15 +1100,20 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 4px;
-      max-width: 260px;
+      max-width: 390px;       /* 260 → 390 (50% up) */
     }
     /* 2026-05-21: 5장 이상 묶음 — 첫 1장만 큼직하게 + "+N장" 오버레이 */
     .thumb-grid.bundle {
       grid-template-columns: 1fr;
-      max-width: 260px;
+      max-width: 390px;       /* 260 → 390 */
     }
     .thumb-grid.bundle .thumb-grid-cell {
       aspect-ratio: 16/9;
+    }
+    /* Phase 6-U86 v2: 세로형 이미지 묶음 (2-4장) — cell aspect 3:4 로 길죽.
+       JS 가 첫 이미지 naturalSize 측정 후 .portrait 클래스 부여. */
+    .thumb-grid.portrait .thumb-grid-cell {
+      aspect-ratio: 3/4;
     }
     .thumb-grid-cell {
       position: relative;
@@ -2334,9 +2436,21 @@
     .og-card-title, .og-title { color: #F1F5F9 !important; }
     .og-card-desc, .og-desc, .og-card-host { color: #94A3B8 !important; }
     .og-card-img { background: #0F172A !important; }
-    /* 날짜 구분선 */
-    .date-divider { color: #94A3B8 !important; }
-    .date-divider::before, .date-divider::after { background: #334155 !important; }
+    /* 날짜 구분선 — Phase 6-U86 (2026-05-27): sticky pill 다크 톤 */
+    .date-divider {
+      color: #94A3B8 !important;
+      background: rgba(7, 11, 20, 0.78) !important;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.45) !important;
+    }
+    .date-divider::before, .date-divider::after {
+      background: currentColor !important;
+      opacity: 0.35 !important;
+    }
+    /* Phase 6-U86: 말풍선 _안_ 시간 — 다크 톤 (밝은 회색) */
+    .msg-time-inline {
+      color: rgba(241, 245, 249, 0.48) !important;
+    }
+    /* overlay 시간은 검은 반투명 박스 + 흰 글씨 — 다크/라이트 동일 (이미지 위에서 잘 보임) */
     /* 타임스탬프 */
     .msg-time, .chat-timestamp { color: #94A3B8 !important; }
     /* ── 하단 채팅 입력바 ── (Phase 6-P7: safe-area / Phase 6-U20: ci-input-wrap 패턴) */
