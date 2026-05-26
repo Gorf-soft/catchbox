@@ -184,7 +184,14 @@ def _local_path_of(msg: Dict[str, Any], idx: int) -> Optional[str]:
 @router.get("/catchlink/file/{msg_id}/{idx}")
 async def catchlink_file(msg_id: str, idx: int):
     """채팅 메시지 안 파일을 _사용자 원본 디스크에서 직접 스트림_.
-    사본 안 만들고 우리 메모리에도 안 올림. PIL/aiofiles 도 안 씀 — 그냥 FileResponse."""
+    사본 안 만들고 우리 메모리에도 안 올림. PIL/aiofiles 도 안 씀 — 그냥 FileResponse.
+
+    Phase 6-U70 (2026-05-26): _Content-Disposition: inline_ 명시 — 모바일 크롬이
+    형식별 처리 (PDF/이미지/MP4 = 인라인 viewer, 미지원 = 다운로드). _이전_ filename
+    인자가 FastAPI 가 attachment 강제 → 모든 파일이 다운로드 강제됐던 버그.
+    filename* (RFC 5987) 으로 한글 파일명도 다운로드 시 보존.
+    """
+    from urllib.parse import quote
     if not _MSG_ID_RE.match(msg_id) or idx < 0:
         raise HTTPException(status_code=404, detail="invalid id/idx")
     msg = _lookup_message_by_id(msg_id)
@@ -196,7 +203,13 @@ async def catchlink_file(msg_id: str, idx: int):
     fmeta = (content.get("files") or [])[idx] or {}
     fname = fmeta.get("name") or os.path.basename(lp)
     mime = fmeta.get("mime") or "application/octet-stream"
-    return FileResponse(lp, media_type=mime, filename=fname)
+    return FileResponse(
+        lp,
+        media_type=mime,
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{quote(fname)}",
+        },
+    )
 
 
 @router.get("/catchlink/thumb/{msg_id}/{idx}")
@@ -563,6 +576,49 @@ def _delete_by_id(msg_id: str) -> bool:
             pass
         return False
     return found
+
+
+def _delete_by_ids(msg_ids: List[str]) -> List[str]:
+    """여러 id 한꺼번에 단일 rewrite 패스로 제거. 반환 = 실제 삭제된 id 리스트.
+
+    Phase 6-U85 (2026-05-27): 선택 모드 다중 삭제 — _delete_by_id 를 N 번 호출하면
+    파일 rewrite 가 N 번 발생. 한 번의 패스로 정리.
+
+    절대 규칙: timeline 항목만 제거 — content.files[].local_path 의 실 파일은
+    절대 건드리지 않음 (feedback_never_delete_user_files.md).
+    """
+    path = _timeline_path()
+    if not path.exists() or not msg_ids:
+        return []
+    targets = set(msg_ids)
+    tmp = path.with_suffix(".jsonl.tmp")
+    removed: List[str] = []
+    try:
+        with open(path, "r", encoding="utf-8") as r, open(tmp, "w", encoding="utf-8") as w:
+            for line in r:
+                line_stripped = line.strip()
+                if not line_stripped:
+                    continue
+                try:
+                    rec = json.loads(line_stripped)
+                except Exception:
+                    w.write(line)
+                    continue
+                rid = rec.get("id")
+                if rid in targets:
+                    removed.append(rid)
+                    continue
+                w.write(line_stripped + "\n")
+        os.replace(tmp, path)
+    except Exception:
+        logger.exception("timeline batch delete failed")
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except Exception:
+            pass
+        return []
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -1340,6 +1396,425 @@ async def local_stream(p: str, request: Request):
         raise HTTPException(status_code=403, detail="path outside allowed roots")
 
     return FileResponse(abs_p)
+
+
+class DeleteBatchRequest(BaseModel):
+    ids: List[str]
+
+
+@router.post("/catchlink/delete-batch")
+async def delete_messages_batch(req: DeleteBatchRequest) -> Dict[str, Any]:
+    """Phase 6-U85 (2026-05-27): 선택 모드 다중 삭제 — id 배열 받아 단일 rewrite 로 정리.
+
+    body: { "ids": ["m_xxx", "m_yyy", ...] }
+    response: { "success": true, "removed": ["m_xxx", "m_yyy"] }
+
+    절대 규칙: 첨부파일 원본은 _절대 건드리지 않음_. timeline 항목만 정리.
+    """
+    ids = [str(x).strip() for x in (req.ids or []) if x and str(x).strip()]
+    if not ids:
+        return {"success": False, "error": "no ids", "removed": []}
+
+    async with _write_lock:
+        removed = _delete_by_ids(ids)
+
+    if not removed:
+        return {"success": False, "error": "not found", "removed": []}
+
+    # 양쪽 UI 에 'catchlink_delete' broadcast — 기존 단건 이벤트 재사용해서 호환 유지
+    try:
+        from backend.api import manager
+        for rid in removed:
+            await manager.broadcast({"type": "catchlink_delete", "id": rid})
+    except Exception:
+        pass
+    try:
+        from backend.api_mobile_chat import mobile_chat_mgr
+        for rid in removed:
+            await mobile_chat_mgr.broadcast({"type": "catchlink_delete", "id": rid})
+    except Exception:
+        pass
+    return {"success": True, "removed": removed}
+
+
+def _html_escape(s: str) -> str:
+    """간단 HTML 이스케이프 — 외부 라이브러리 없이."""
+    if s is None:
+        return ""
+    return (
+        str(s)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&#39;")
+    )
+
+
+def _fmt_size(n: int) -> str:
+    try:
+        n = float(n or 0)
+    except Exception:
+        return ""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024.0:
+            return f"{n:,.1f} {unit}" if unit != "B" else f"{int(n)} B"
+        n /= 1024.0
+    return f"{n:,.1f} PB"
+
+
+def _build_export_html(saved_path: Optional[str] = None) -> str:
+    """Phase 6-U85 v2 (2026-05-27): 사람이 읽을 수 있는 HTML 형식 내보내기.
+
+    텔레그램 채팅 export 와 유사 — 자기완결형 HTML (인라인 CSS).
+    이미지/파일 첨부는 _파일명·크기·종류만_ 표기 (원본 데이터 폴더는 그대로 두는
+    원칙이라 인라인 base64 / 외부 폴더 복사 안 함). 사용자는 PC 의
+    `data/catchlink_files/` 에 가서 직접 백업하면 됨.
+
+    Phase 6-U85 v3 (2026-05-27): saved_path 인자 추가 — 헤더에 _이 파일이 저장된 절대경로_
+    표시. 사용자가 나중에 다시 봤을 때 "어디서 내보낸 파일인지" 추적 가능.
+    """
+    path = _timeline_path()
+    recs: List[Dict[str, Any]] = []
+    if path.exists():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        recs.append(json.loads(line))
+                    except Exception:
+                        continue
+        except Exception:
+            logger.exception("export-html: read failed")
+
+    # ts 오름차순 (jsonl 자체가 append-only 라 이미 그렇지만 안전 정렬)
+    recs.sort(key=lambda r: r.get("ts", 0))
+
+    exported_at = time.strftime("%Y년 %m월 %d일 (%a) %H:%M", time.localtime())
+    total = len(recs)
+
+    parts: List[str] = []
+    last_day = ""
+
+    def _fmt_day(ts: float) -> str:
+        t = time.localtime(ts)
+        weekday = ["월", "화", "수", "목", "금", "토", "일"][t.tm_wday]
+        return f"{t.tm_year}년 {t.tm_mon}월 {t.tm_mday}일 ({weekday})"
+
+    def _fmt_hm(ts: float) -> str:
+        t = time.localtime(ts)
+        hh, mm = t.tm_hour, t.tm_min
+        ap = "오전" if hh < 12 else "오후"
+        h12 = hh if hh <= 12 else hh - 12
+        if h12 == 0:
+            h12 = 12
+        return f"{ap} {h12}:{mm:02d}"
+
+    for rec in recs:
+        ts = float(rec.get("ts") or 0)
+        day = _fmt_day(ts) if ts else ""
+        if day and day != last_day:
+            parts.append(f'<div class="day-sep">{_html_escape(day)}</div>')
+            last_day = day
+
+        mtype = rec.get("type") or "text"
+        origin = rec.get("origin") or "pc"
+        origin_label = "💻 PC" if origin == "pc" else "📱 모바일" if origin == "mobile" else _html_escape(origin)
+        content = rec.get("content")
+        body_html = ""
+
+        if mtype in ("text", "url"):
+            txt = content if isinstance(content, str) else ""
+            if mtype == "url":
+                safe = _html_escape(txt)
+                body_html = f'<a class="msg-url" href="{safe}" target="_blank" rel="noopener">{safe}</a>'
+            else:
+                # 줄바꿈 보존 + 자동 링크는 안 함 (보안)
+                body_html = f'<div class="msg-text">{_html_escape(txt).replace(chr(10), "<br>")}</div>'
+        elif mtype in ("image", "file"):
+            c = content if isinstance(content, dict) else {}
+            files = c.get("files") or []
+            caption = c.get("caption") or c.get("text") or ""
+            items_html: List[str] = []
+            for f in files:
+                if not isinstance(f, dict):
+                    continue
+                name = f.get("name") or f.get("client_name") or "(이름 없음)"
+                size = f.get("size") or 0
+                mime = (f.get("mime") or "").lower()
+                kind = "이미지" if mime.startswith("image/") else "동영상" if mime.startswith("video/") else "파일"
+                icon = "🖼" if mime.startswith("image/") else "🎬" if mime.startswith("video/") else "📄"
+                items_html.append(
+                    f'<div class="att-row">'
+                    f'<span class="att-icon">{icon}</span>'
+                    f'<span class="att-name">{_html_escape(name)}</span>'
+                    f'<span class="att-meta">{_html_escape(kind)} · {_html_escape(_fmt_size(size))}</span>'
+                    f'</div>'
+                )
+            if caption:
+                items_html.insert(0, f'<div class="msg-caption">{_html_escape(caption)}</div>')
+            body_html = "".join(items_html) or '<div class="msg-text">(첨부 정보 없음)</div>'
+        elif mtype == "upload_complete":
+            c = content if isinstance(content, dict) else {}
+            saved = c.get("saved_count") or 0
+            total_size = c.get("total_size") or 0
+            body_html = (
+                f'<div class="msg-text msg-system">'
+                f'📥 업로드 완료 — {saved}개 파일 · {_html_escape(_fmt_size(total_size))}'
+                f'</div>'
+            )
+        else:
+            body_html = f'<div class="msg-text msg-system">[{_html_escape(mtype)}] 시스템 메시지</div>'
+
+        time_label = _fmt_hm(ts) if ts else ""
+        parts.append(
+            f'<div class="msg">'
+            f'<div class="msg-meta"><span class="msg-origin">{origin_label}</span>'
+            f'<span class="msg-time">{_html_escape(time_label)}</span></div>'
+            f'<div class="msg-body">{body_html}</div>'
+            f'</div>'
+        )
+
+    body_inner = "\n".join(parts) or '<div class="empty">대화 기록이 없습니다.</div>'
+
+    # 캐치박스 디자인 토큰 — 라이트 모드 기준 (HTML export 는 라이트 권장).
+    style = """
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 32px 16px 64px;
+  background: #F8FAFC;
+  color: #0F172A;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.wrap { max-width: 720px; margin: 0 auto; }
+.head {
+  display: flex; align-items: center; gap: 14px;
+  padding: 16px 20px; margin-bottom: 24px;
+  background: linear-gradient(135deg, #2563EB 0%, #38BDF8 100%);
+  color: #fff;
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(56,189,248,0.32);
+}
+.head-logo {
+  width: 40px; height: 40px;
+  background: rgba(255,255,255,0.18);
+  border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 22px;
+}
+.head-title { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
+.head-sub { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+.day-sep {
+  text-align: center;
+  color: #64748B;
+  font-size: 12px;
+  font-weight: 600;
+  margin: 24px 0 12px;
+  letter-spacing: -0.1px;
+}
+.msg {
+  background: #ffffff;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 6px 0;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+}
+.msg-meta {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11.5px;
+  color: #64748B;
+  margin-bottom: 6px;
+}
+.msg-origin { font-weight: 600; }
+.msg-time { font-variant-numeric: tabular-nums; }
+.msg-text { color: #0F172A; word-break: break-word; white-space: pre-wrap; }
+.msg-text.msg-system { color: #64748B; font-style: italic; }
+.msg-url { color: #2563EB; text-decoration: none; word-break: break-all; }
+.msg-url:hover { text-decoration: underline; }
+.msg-caption { color: #0F172A; margin-bottom: 6px; }
+.att-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  background: #F1F5F9;
+  border-radius: 8px;
+  margin-top: 4px;
+}
+.att-icon { font-size: 18px; flex-shrink: 0; }
+.att-name { flex: 1; font-weight: 500; color: #0F172A; word-break: break-all; }
+.att-meta { color: #64748B; font-size: 12px; flex-shrink: 0; }
+.footer {
+  text-align: center;
+  margin-top: 36px;
+  color: #94A3B8;
+  font-size: 11.5px;
+}
+.empty { text-align: center; color: #94A3B8; padding: 64px 16px; }
+"""
+
+    saved_path_html = ""
+    if saved_path:
+        saved_path_html = (
+            f'<div class="saved-path" title="이 파일이 저장된 위치">'
+            f'<span class="saved-path-icon">📁</span>'
+            f'<code class="saved-path-text">{_html_escape(saved_path)}</code>'
+            f'</div>'
+        )
+
+    extra_style = """
+.saved-path {
+  display: flex; align-items: center; gap: 8px;
+  margin: -8px 0 24px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #475569;
+  overflow: hidden;
+}
+.saved-path-icon { flex-shrink: 0; font-size: 14px; }
+.saved-path-text {
+  font-family: 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  color: #0F172A;
+  background: transparent;
+  word-break: break-all;
+  user-select: all;
+}
+"""
+
+    return f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>캐치박스 대화내용</title>
+  <style>{style}{extra_style}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="head-logo">💬</div>
+    <div>
+      <div class="head-title">캐치박스 대화내용</div>
+      <div class="head-sub">{_html_escape(exported_at)} 내보냄 · 총 {total}건</div>
+    </div>
+  </div>
+  {saved_path_html}
+  {body_inner}
+  <div class="footer">
+    첨부 파일은 캐치박스 PC 의 <code>data/catchlink_files/</code> 폴더에 그대로 보관되어 있습니다.
+  </div>
+</div>
+</body>
+</html>
+"""
+
+
+@router.post("/catchlink/export-html")
+async def export_timeline_html(request: Request) -> Dict[str, Any]:
+    """Phase 6-U85 v2 (2026-05-27): 대화내용을 _사람이 읽을 수 있는 HTML_ 로 내보내기.
+
+    동작:
+      1) pywebview SAVE_DIALOG 띄움 → 사용자가 저장 위치 선택
+      2) 백엔드가 HTML 생성 후 해당 경로에 직접 기록
+      3) {ok, path, removed_no} 응답
+
+    pywebview 없는 환경 (CLI 등) 에서는 webview_window=None → 에러 반환.
+    """
+    from backend.api import _get_app_state
+    state = _get_app_state(request)
+    window = getattr(state, "webview_window", None)
+    if not window:
+        return {"ok": False, "error": "PC 창에서만 사용할 수 있습니다."}
+
+    try:
+        import webview as _wv
+        try:
+            save_dialog_const = _wv.FileDialog.SAVE
+        except AttributeError:
+            save_dialog_const = _wv.SAVE_DIALOG
+    except Exception as e:
+        logger.warning(f"[catchlink/export-html] pywebview import failed: {e}")
+        return {"ok": False, "error": "pywebview 를 사용할 수 없습니다."}
+
+    ts = time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    default_name = f"catchbox_chat_{ts}.html"
+
+    loop = asyncio.get_event_loop()
+    try:
+        result = await loop.run_in_executor(
+            None,
+            lambda: window.create_file_dialog(
+                save_dialog_const,
+                save_filename=default_name,
+                file_types=("HTML 파일 (*.html)", "모든 파일 (*.*)"),
+            ),
+        )
+    except Exception as e:
+        logger.exception("[catchlink/export-html] save dialog error")
+        return {"ok": False, "error": f"저장 대화상자 오류: {e}"}
+
+    if not result:
+        return {"ok": False, "cancelled": True}
+
+    picked = result[0] if isinstance(result, (list, tuple)) else str(result)
+    target_path = Path(picked)
+    # 확장자 .html 강제 (사용자가 누락한 경우)
+    if target_path.suffix.lower() not in (".html", ".htm"):
+        target_path = target_path.with_suffix(".html")
+
+    try:
+        html = _build_export_html(saved_path=str(target_path))
+        target_path.write_text(html, encoding="utf-8")
+    except Exception as e:
+        logger.exception("[catchlink/export-html] write failed")
+        return {"ok": False, "error": f"파일 저장 실패: {e}"}
+
+    return {"ok": True, "path": str(target_path)}
+
+
+@router.get("/catchlink/export")
+async def export_timeline() -> StreamingResponse:
+    """Phase 6-U85 (2026-05-27): 대화내용 내보내기 — JSONL 원본 그대로 스트리밍.
+
+    _고급 사용자용_. 일반 사용자는 /catchlink/export-html (사람이 읽는 HTML) 사용.
+    JSONL 은 raw 백업 — 추후 복원/마이그레이션 등 데이터 분석 용도.
+    """
+    path = _timeline_path()
+    ts = time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    fname = f"catchbox_chat_{ts}.jsonl"
+
+    def _iter():
+        if not path.exists():
+            return
+        try:
+            with open(path, "rb") as f:
+                while True:
+                    chunk = f.read(64 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+        except Exception:
+            logger.exception("timeline export failed")
+            return
+
+    return StreamingResponse(
+        _iter(),
+        media_type="application/x-ndjson",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/catchlink/clear")

@@ -557,12 +557,29 @@
       _menuCtx = { item: it, x: e.clientX, y: e.clientY };
 
       // v4.9 (2026-04-22): 메뉴 항목 컨텍스트별 표시/숨김.
-      //   "메시지 삭제" 는 캐치링크 채팅 메시지 전용 (_msg_id 있음). 캐치폰
-      //   파일은 _msg_id 가 없으므로 숨긴다.
-      const delItem = menu.querySelector('[data-action="delete"]');
-      if (delItem) {
-        delItem.style.display = it._msg_id ? '' : 'none';
-      }
+      //   "메시지 삭제" / "선택" 은 캐치링크 채팅 전용 (_msg_id 있음). 캐치폰 파일은 _msg_id 없음.
+      // Phase 6-U85 v3 (2026-05-27): data-msg-only="1" 마킹된 항목 일괄 토글.
+      const isMsg = !!it._msg_id;
+      menu.querySelectorAll('[data-msg-only="1"]').forEach((el) => {
+        el.style.display = isMsg ? '' : 'none';
+      });
+      // 텍스트/URL 메시지는 path 없으므로 reveal/copy/save 비활성 (회색 + click no-op)
+      const hasPath = !!(it.local_path || it.source_id);
+      ['reveal','copy','save'].forEach((act) => {
+        const el = menu.querySelector('[data-action="'+act+'"]');
+        if (!el) return;
+        if (hasPath) {
+          el.style.display = '';
+          el.style.opacity = '';
+          el.style.pointerEvents = '';
+        } else {
+          // path 없는 텍스트 메시지에서는 path-aware 항목 자체 _숨김_ (회색 비활성 대신 깔끔하게)
+          el.style.display = 'none';
+        }
+      });
+      // 모든 항목이 숨겨지면 메뉴 자체 안 열기 (방어)
+      const visible = menu.querySelectorAll('.lb-menu-item:not([style*="display: none"])').length;
+      if (!visible) { _menuCtx = null; return; }
 
       menu.style.left = Math.max(8, Math.min(window.innerWidth - 220, e.clientX)) + 'px';
       menu.style.top  = Math.max(8, Math.min(window.innerHeight - 260, e.clientY)) + 'px';
@@ -751,6 +768,18 @@
           }
         } else if (action === 'delete') {
           if (!msgId) { V4.toast('메시지 ID 정보가 없어 삭제할 수 없습니다', 'error'); return; }
+          // Phase 6-U85 v3 (2026-05-27): _묶음 전체 손실 사고_ (2026-05-21) 재발 방지.
+          //   V4.Tube 의 _confirmModal 사용 — 같은 모달 패턴.
+          let ok = true;
+          try {
+            const Tube = (window.V4 && window.V4.Tube) || null;
+            if (Tube && typeof Tube._confirmDeleteOne === 'function') {
+              ok = await Tube._confirmDeleteOne();
+            } else {
+              ok = window.confirm('이 메시지를 삭제하시겠습니까?\n\n실제 파일은 보존됩니다 — 채팅 표시만 비워집니다.');
+            }
+          } catch (_) { ok = false; }
+          if (!ok) return;
           try {
             const r = await fetch('/api/catchlink/msg/' + encodeURIComponent(msgId), { method: 'DELETE' });
             const j = await r.json();
@@ -764,6 +793,15 @@
             }
           } catch (e) {
             V4.toast('삭제 실패: ' + e.message, 'error');
+          }
+        } else if (action === 'select') {
+          // Phase 6-U85 v3 (2026-05-27): 메뉴에서 "선택" → V4.Tube 선택 모드 진입.
+          if (!msgId) { V4.toast('메시지 ID 없음', 'error'); return; }
+          const Tube = (window.V4 && window.V4.Tube) || null;
+          if (Tube && typeof Tube._enterSelMode === 'function') {
+            Tube._enterSelMode(msgId);
+          } else {
+            V4.toast('선택 모드를 사용할 수 없습니다', 'error');
           }
         }
       } catch (err) {

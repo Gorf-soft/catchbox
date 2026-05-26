@@ -1554,14 +1554,15 @@
         const files = c.files || [];
         const total = c.count || files.length;
         const sizeTxt = _fmtBytes(c.total_size || 0);
-        // Stage 5-C (2026-04-19): 영상도 이미지처럼 썸네일로 보여주기.
-        //   "file" 타입 메시지라도 모든 파일이 video/image 이면 thumb grid 로 전환.
-        //   <video preload="metadata"> 는 브라우저가 첫 프레임을 자동 표시.
+        // Phase 6-U66 (2026-05-26): 영상 제외 — 일반 파일 카드 흐름.
+        //   사용자 명시: 갤럭시 고급 영상 포맷이 PC 코덱 없이는 미리보기 못 함.
+        //   양방향 영상은 일반 파일 카드 (이름 + 크기 + 다운로드) 동일 처리.
+        //   _이전_ image/video 둘 다 media → 썸네일 그리드 (디코딩 부담 + 깨짐).
         const isMedia = function(f) {
           const mm = (f && f.mime || '').toLowerCase();
           const nm = (f && f.name || '').toLowerCase();
-          return mm.startsWith('image/') || mm.startsWith('video/')
-            || /\.(jpe?g|png|gif|webp|avif|bmp|mp4|webm|mov|mkv|m4v)(\?|$)/i.test(nm);
+          return mm.startsWith('image/')
+            || /\.(jpe?g|png|gif|webp|avif|bmp)(\?|$)/i.test(nm);
         };
         // v5.4 (2026-04-27): 오디오 감지 — 단일 파일이고 audio mime/확장자이면 별도 카드.
         const isAudioFile = function(f) {
@@ -1672,25 +1673,95 @@
           }
           inner = `<div class="tl-body">${originChip}${grid}${titleLine}<div class="tl-file-meta">${countLabel}${sizeTxt ? ' · ' + sizeTxt : ''}</div></div>`;
         } else {
-          // 파일 카드 — URL 있으면 라이트박스로, local_path 만 있으면 OS 기본 플레이어 열기.
-          // Stage 5-E (2026-04-19): local_path 만 있는 경우 (PC-origin 구 다운로드 등)
-          //   클릭이 무반응이던 버그 수정 — V4.Tube.play 로 OS 기본 플레이어 연결.
-          const first = files[0] || {};
-          const fn = _esc(first.name || `파일 ${total}개`);
-          const extraLabel = total > 1 ? ` <span class="tl-sz">+ ${total - 1}개</span>` : '';
+          // Phase 6-U75 (2026-05-26): PC 트레이뷰도 모바일과 동일 패턴.
+          //   _이전_ 첫 파일만 + "+N개" → 사용자 보고: "PC 가 옛 방식, 모바일이랑 다름".
+          //   _이제_ 혼합 = (사진 5+ thumbGrid bundle 또는 1~4 각 카드) + 일반 파일 stack.
+          //   파일만 = 각 파일 카드 stack.
           window._catchlinkGalleries = window._catchlinkGalleries || {};
           const galleryId = 'gal_' + m.id;
           window._catchlinkGalleries[galleryId] = files;
-          const hasUrl = !!(first.url);
-          const hasLocalPath = !!(first.local_path);
-          if (hasUrl) {
-            inner = `<div class="tl-body">${originChip}<div class="tl-file-card" onclick="V4.Tube._openGallery('${galleryId}', 0)" oncontextmenu="V4.Tube._showThumbMenu('${galleryId}', 0, event);return false;">📄 ${fn}${sizeTxt ? `<span class="tl-sz"> · ${sizeTxt}</span>` : ''}${extraLabel}</div></div>`;
-          } else if (hasLocalPath) {
-            const safeLp = _jsEscAttr(first.local_path);
-            inner = `<div class="tl-body">${originChip}<div class="tl-file-card" onclick="V4.Tube.play('${safeLp}')" oncontextmenu="V4.Tube._showThumbMenu('${galleryId}', 0, event);return false;">📄 ${fn}${sizeTxt ? `<span class="tl-sz"> · ${sizeTxt}</span>` : ''}${extraLabel}</div></div>`;
-          } else {
-            inner = `<div class="tl-body">${originChip}<div class="tl-file-card">📄 ${fn}${sizeTxt ? `<span class="tl-sz"> · ${sizeTxt}</span>` : ''}${extraLabel}</div></div>`;
+
+          const _isImgFile = (f) => {
+            const mm = (f.mime || '').toLowerCase();
+            const nm = (f.name || '').toLowerCase();
+            return mm.startsWith('image/')
+              || /\.(jpe?g|png|gif|webp|avif|bmp)(\?|$)/i.test(nm);
+          };
+          const imgsX = files.filter(_isImgFile);
+          const nonImgsX = files.filter((f) => !_isImgFile(f));
+
+          // 한 줄 file 카드 (텔레그램 스타일)
+          //   Phase 6-U83 (2026-05-27): 아이콘 = 이모지 📄 → SVG file-text (모바일과 통일).
+          const buildFileCard = (f, idxInFiles) => {
+            const fn = _esc(f.name || '파일');
+            const fSz = f.size ? _fmtBytes(f.size) : '';
+            const ext = (f.name && f.name.indexOf('.') >= 0)
+              ? (f.name.split('.').pop() || '').toUpperCase().slice(0, 6) : '';
+            const metaT = [fSz, ext].filter(Boolean).join(' · ');
+            const onClickAttr = `V4.Tube._openGallery('${galleryId}', ${idxInFiles})`;
+            return `<div class="tl-file-card tl-file-card-row" onclick="${onClickAttr}"
+                       oncontextmenu="V4.Tube._showThumbMenu('${galleryId}', ${idxInFiles}, event);return false;">
+              <span class="tl-fc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                </svg>
+              </span>
+              <span class="tl-fc-body">
+                <span class="tl-fc-name">${fn}</span>
+                ${metaT ? `<span class="tl-fc-meta">${_esc(metaT)}</span>` : ''}
+              </span>
+            </div>`;
+          };
+
+          let stackHtml = '';
+
+          // 사진 부분
+          if (imgsX.length >= 5) {
+            // 5+ = thumbGrid bundle (기존 패턴 — 첫 사진 + +N장)
+            const showFirst = imgsX[0] || {};
+            const firstIdxInFiles = files.indexOf(showFirst);
+            const firstDisplayUrl = _escAttr(showFirst.thumb_url || showFirst.url || '');
+            const onClickFirst = `V4.Tube._openAlbum('${galleryId}')`;
+            stackHtml += `<div class="tl-thumb-grid bundle">
+              <div class="tl-thumb-cell" data-gallery="${galleryId}" data-idx="${firstIdxInFiles}"
+                   onclick="${onClickFirst}"
+                   oncontextmenu="V4.Tube._showThumbMenu('${galleryId}', ${firstIdxInFiles}, event);return false;">
+                <img src="${firstDisplayUrl}" alt="" loading="lazy">
+                <div class="tl-thumb-more">+${imgsX.length}장</div>
+              </div>
+            </div>`;
+          } else if (imgsX.length >= 1) {
+            // 1~4 = 각 사진 = file 카드 (작은 썸네일 아이콘) — 라이트박스 진입
+            for (let ii = 0; ii < imgsX.length; ii++) {
+              const im = imgsX[ii];
+              const imIdx = files.indexOf(im);
+              const imThumb = _escAttr(im.thumb_url || im.url || '');
+              const onClickIm = `V4.Tube._openGallery('${galleryId}', ${imIdx})`;
+              const imName = _esc(im.name || '사진');
+              const imSz = im.size ? _fmtBytes(im.size) : '';
+              const imExt = (im.name && im.name.indexOf('.') >= 0)
+                ? (im.name.split('.').pop() || '').toUpperCase().slice(0, 6) : '';
+              const imMeta = [imSz, imExt].filter(Boolean).join(' · ');
+              stackHtml += `<div class="tl-file-card tl-file-card-row" onclick="${onClickIm}"
+                                 oncontextmenu="V4.Tube._showThumbMenu('${galleryId}', ${imIdx}, event);return false;">
+                <span class="tl-fc-icon tl-fc-icon-thumb"><img src="${imThumb}" alt="" loading="lazy"></span>
+                <span class="tl-fc-body">
+                  <span class="tl-fc-name">${imName}</span>
+                  ${imMeta ? `<span class="tl-fc-meta">${_esc(imMeta)}</span>` : ''}
+                </span>
+              </div>`;
+            }
           }
+
+          // 일반 파일 stack
+          for (let nfi = 0; nfi < nonImgsX.length; nfi++) {
+            const nf = nonImgsX[nfi];
+            const nfIdx = files.indexOf(nf);
+            stackHtml += buildFileCard(nf, nfIdx);
+          }
+
+          inner = `<div class="tl-body">${originChip}${stackHtml}</div>`;
         }
       } else if (m.type === 'upload_complete') {
         // Phase 6-U9 (2026-05-25): 정수 용량 + 헤더 간결 + originChip 제거 +
@@ -1893,6 +1964,169 @@
         V4.toast('삭제 실패: ' + e.message, 'error');
       }
     };
+
+    // Phase 6-U85 (2026-05-27): 개별 / 다중 메시지 삭제 (텔레그램식).
+    //   - 우클릭 → 컨텍스트 메뉴 (🗑 삭제 / ☑ 선택)
+    //   - 선택 모드 진입 시 상단 액션바 + 클릭 = 토글 선택
+    //   - 단일/다중 모두 확인 모달 후 백엔드 호출
+    //   - 첨부 원본 _절대_ 안 건드림 (timeline 항목만 삭제)
+    T._selMode = false;
+    T._selIds = new Set();
+
+    function _confirmModal(message, okLabel) {
+      // V4 공용 모달이 없어서 inline 으로 만든다. Promise<boolean>.
+      return new Promise((resolve) => {
+        // 기존 잔존 모달 정리
+        const old = document.getElementById('msg-del-confirm');
+        if (old) old.remove();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'msg-del-confirm';
+        overlay.className = 'msg-del-overlay';
+        overlay.innerHTML = `
+          <div class="msg-del-modal" role="dialog" aria-modal="true">
+            <div class="msg-del-body">${message}</div>
+            <div class="msg-del-actions">
+              <button type="button" class="msg-del-cancel">취소</button>
+              <button type="button" class="msg-del-ok">${okLabel || '삭제'}</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+        const _close = (v) => { overlay.remove(); resolve(v); };
+        overlay.querySelector('.msg-del-cancel').addEventListener('click', () => _close(false));
+        overlay.querySelector('.msg-del-ok').addEventListener('click', () => _close(true));
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) _close(false); });
+        const _esc = (e) => {
+          if (e.key === 'Escape') { document.removeEventListener('keydown', _esc); _close(false); }
+        };
+        document.addEventListener('keydown', _esc);
+      });
+    }
+
+    function _updateSelBar() {
+      let bar = document.getElementById('msg-sel-bar');
+      if (!T._selMode) {
+        if (bar) bar.remove();
+        document.body.classList.remove('msg-sel-mode');
+        return;
+      }
+      document.body.classList.add('msg-sel-mode');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'msg-sel-bar';
+        bar.innerHTML = `
+          <button type="button" class="msg-sel-cancel" title="선택 취소">✕</button>
+          <span class="msg-sel-count">0개 선택</span>
+          <button type="button" class="msg-sel-delete">삭제</button>
+        `;
+        document.body.appendChild(bar);
+        bar.querySelector('.msg-sel-cancel').addEventListener('click', () => T._exitSelMode());
+        bar.querySelector('.msg-sel-delete').addEventListener('click', () => T._deleteSelected());
+      }
+      const n = T._selIds.size;
+      bar.querySelector('.msg-sel-count').textContent = `${n}개 선택`;
+      bar.querySelector('.msg-sel-delete').disabled = (n === 0);
+    }
+
+    T._enterSelMode = function(initialMid) {
+      T._selMode = true;
+      T._selIds = new Set();
+      if (initialMid) T._selIds.add(initialMid);
+      // 시각 표시
+      document.querySelectorAll('.chat-row[data-mid]').forEach((row) => {
+        if (T._selIds.has(row.dataset.mid)) row.classList.add('msg-selected');
+        else row.classList.remove('msg-selected');
+      });
+      _updateSelBar();
+    };
+
+    T._exitSelMode = function() {
+      T._selMode = false;
+      T._selIds = new Set();
+      document.querySelectorAll('.chat-row.msg-selected').forEach((r) => r.classList.remove('msg-selected'));
+      _updateSelBar();
+    };
+
+    T._toggleSel = function(mid) {
+      if (!mid) return;
+      if (T._selIds.has(mid)) {
+        T._selIds.delete(mid);
+        const r = document.querySelector(`.chat-row[data-mid="${mid}"]`);
+        if (r) r.classList.remove('msg-selected');
+      } else {
+        T._selIds.add(mid);
+        const r = document.querySelector(`.chat-row[data-mid="${mid}"]`);
+        if (r) r.classList.add('msg-selected');
+      }
+      _updateSelBar();
+    };
+
+    // V4.Lightbox.delete 액션이 호출하는 단일 메시지 삭제 확인 — 같은 모달 패턴 공유.
+    T._confirmDeleteOne = function() {
+      return _confirmModal('메시지 1개를 삭제하시겠습니까?', '삭제');
+    };
+
+    T._deleteOne = async function(mid) {
+      if (!mid) return;
+      const ok = await _confirmModal('메시지 1개를 삭제하시겠습니까?', '삭제');
+      if (!ok) return;
+      try {
+        const r = await _api(`/api/catchlink/msg/${encodeURIComponent(mid)}`, { method: 'DELETE' });
+        if (r && r.success) {
+          // WS broadcast 가 row 제거하지만, 자기자신 broadcast 가 지연될 수 있어 즉시 제거.
+          const el = document.querySelector(`.chat-row[data-mid="${mid}"]`);
+          if (el) el.remove();
+        } else {
+          V4.toast((r && r.error) || '삭제 실패', 'error');
+        }
+      } catch (e) {
+        V4.toast('삭제 실패: ' + e.message, 'error');
+      }
+    };
+
+    T._deleteSelected = async function() {
+      const ids = Array.from(T._selIds);
+      if (!ids.length) return;
+      const ok = await _confirmModal(`메시지 ${ids.length}개를 삭제하시겠습니까?`, '삭제');
+      if (!ok) return;
+      try {
+        const r = await _api('/api/catchlink/delete-batch', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ ids }),
+        });
+        if (r && r.success) {
+          (r.removed || []).forEach((mid) => {
+            const el = document.querySelector(`.chat-row[data-mid="${mid}"]`);
+            if (el) el.remove();
+          });
+          V4.toast(`${(r.removed || []).length}개 삭제됨`, 'info');
+        } else {
+          V4.toast((r && r.error) || '삭제 실패', 'error');
+        }
+      } catch (e) {
+        V4.toast('삭제 실패: ' + e.message, 'error');
+      } finally {
+        T._exitSelMode();
+      }
+    };
+
+    // Phase 6-U85 v3 (2026-05-27): chat-row 우클릭 시 V4.Lightbox 메뉴를 _msg_id only item 으로 호출.
+    //   path 없는 텍스트 메시지는 path-aware 항목 (reveal/copy/save) 이 LB.showMenu 로직에서
+    //   _자동 숨김_ 되고 🗑 삭제 + ☑ 선택만 남는다.
+    function _openMenuForMsgRow(rowEl, evt) {
+      if (!rowEl) return;
+      const mid = rowEl.dataset && rowEl.dataset.mid;
+      if (!mid || !window.V4 || !V4.Lightbox || typeof V4.Lightbox.showMenuFor !== 'function') return;
+      // pseudo item — path 없음, _msg_id 만 있으면 됨
+      const items = [{
+        url: '', name: '', mime: '', size: 0,
+        rel: '', local_path: '', source_id: '',
+        _msg_id: mid, type: 'text',
+      }];
+      V4.Lightbox.showMenuFor(items, 0, evt);
+    }
 
     // 텍스트·URL 을 timeline 에 post. 기존 tubeChatSend 의 fallback 경로로 사용.
     T.postText = async function(text) {
@@ -2345,50 +2579,40 @@
     //   document 리스너를 unbind → 두 번째 우클릭 때 stale 리스너가 새 메뉴를
     //   즉시 닫아버리던 버그 해결.
     // ─────────────────────────────────────────────────────────────
-    let _ctxOffClick = null;
-    let _ctxOffCtx = null;
-    function _hideChatCtxMenu() {
-      const m = document.getElementById('chat-ctx-menu');
-      if (m) m.remove();
-      if (_ctxOffClick) { document.removeEventListener('click', _ctxOffClick); _ctxOffClick = null; }
-      if (_ctxOffCtx)   { document.removeEventListener('contextmenu', _ctxOffCtx); _ctxOffCtx = null; }
-    }
-    function _showChatCtxMenu(x, y) {
-      _hideChatCtxMenu();
-      const menu = document.createElement('div');
-      menu.id = 'chat-ctx-menu';
-      menu.innerHTML = '<div class="chat-ctx-item">🗑 대화내용 비우기</div>';
-      Object.assign(menu.style, {
-        position: 'fixed', left: x + 'px', top: y + 'px',
-        zIndex: '9999',
-      });
-      document.body.appendChild(menu);
-      menu.querySelector('.chat-ctx-item').addEventListener('click', () => {
-        _hideChatCtxMenu();
-        T.clearTimeline();
-      });
-      setTimeout(() => {
-        _ctxOffClick = (e) => { if (!menu.contains(e.target)) _hideChatCtxMenu(); };
-        document.addEventListener('click', _ctxOffClick);
-        // 다른 영역 우클릭만 메뉴 닫음. chat-body 안 우클릭은 chat-body 핸들러가
-        //   _showChatCtxMenu 호출 → 그 안의 _hideChatCtxMenu 가 리스너 정리 + 새 메뉴 생성.
-        _ctxOffCtx = (e) => {
-          if (e.target.closest('#chat-body')) return;
-          _hideChatCtxMenu();
-        };
-        document.addEventListener('contextmenu', _ctxOffCtx);
-      }, 0);
-    }
+    // Phase 6-U85 v3 (2026-05-27): chat-body 우클릭 핸들러 — _단일 메뉴_ 라우팅.
+    //   1) 썸네일 cell / 파일 카드 등 inline `oncontextmenu="V4.Tube._showThumbMenu(...)"` 가
+    //      _이미_ 박혀있는 영역 → 그쪽이 V4.Lightbox 메뉴 띄움 (기존 + 삭제/선택 추가됨)
+    //   2) 텍스트 버블 등 chat-row[data-mid] 위 (inline 핸들러 없음) → 같은 V4.Lightbox 메뉴를
+    //      _msg_id only item 으로 호출 (_openMenuForMsgRow) → path-aware 항목 자동 숨김.
+    //   3) 빈 영역 → 아무것도 안 함. (옛 "대화내용 비우기" 메뉴 폐기 — 사용자 요청 2026-05-27)
+    //
+    // 옛 _showChatCtxMenu / _showMsgCtxMenu / _hideChatCtxMenu / _ctxOff* 일체 제거.
     function _bindChatCtxMenu() {
       const body = document.getElementById('chat-body');
       if (!body || body._ctxMenuBound) return;
       body._ctxMenuBound = true;
       body.addEventListener('contextmenu', (e) => {
-        // .chat-row (실제 메시지) 안에서 우클릭하면 기존 메뉴 (썸네일 메뉴 등) 우선.
-        if (e.target.closest('.chat-row')) return;
-        e.preventDefault();
-        _showChatCtxMenu(e.clientX, e.clientY);
+        // inline oncontextmenu 가 박힌 영역은 그쪽이 처리 — 우리는 중복 안 띄움.
+        // (이미지 cell / 파일 카드 wrapper 가 inline 핸들러 + return false 로 default 막음.)
+        if (e.target.closest('.tl-thumb-cell')) return;
+        if (e.target.closest('[oncontextmenu]')) return;
+        const row = e.target.closest('.chat-row[data-mid]');
+        if (row) {
+          e.preventDefault();
+          _openMenuForMsgRow(row, e);
+          return;
+        }
+        // 빈 영역 — 메뉴 안 띄움 (단일 메뉴 정책)
       });
+      // 선택 모드에서 chat-row 클릭 = 토글 선택. capture 단계로 잡아 a/button click 보다 먼저.
+      body.addEventListener('click', (e) => {
+        if (!T._selMode) return;
+        const row = e.target.closest('.chat-row[data-mid]');
+        if (!row) return;
+        e.preventDefault();
+        e.stopPropagation();
+        T._toggleSel(row.dataset.mid);
+      }, true);
     }
     T._bindChatCtxMenu = _bindChatCtxMenu;
 

@@ -376,10 +376,10 @@ async def upload_finish(req: FinishRequest, request: Request):
     #     - chat timeline append + broadcast_new (채팅 메시지 등장)
     #     - _save_transfer_session (전송내역 영구 기록)
     #   from_send=True (보내기 메뉴) 는 채팅 timeline append 만 skip — single 과 동일.
-    catchlink_msg_id = None
+    post_result = None
     if result.get("ok") and session.target.kind == "mobile_chat":
         try:
-            catchlink_msg_id = await _post_finish_mobile_chat(
+            post_result = await _post_finish_mobile_chat(
                 state, session.target, result
             )
         except Exception:
@@ -395,12 +395,18 @@ async def upload_finish(req: FinishRequest, request: Request):
         await mgr.remove(req.session_id)
         logger.info(f"[upload/finish] session done + removed: {req.session_id}")
 
-    if catchlink_msg_id is not None:
-        result["catchlink_msg_id"] = catchlink_msg_id
+    # Phase 6-U77 (2026-05-26): post_result = {id, files} (또는 None / 구 str id).
+    #   frontend `_finishUpload` 가 catchlink_msg_id + files[name+url] 로 자기 row 갱신.
+    if post_result is not None:
+        if isinstance(post_result, dict):
+            result["catchlink_msg_id"] = post_result.get("id")
+            result["files"]            = post_result.get("files") or []
+        else:
+            result["catchlink_msg_id"] = post_result
     return result
 
 
-async def _post_finish_mobile_chat(state, target, finish_result) -> Optional[str]:
+async def _post_finish_mobile_chat(state, target, finish_result):
     """mobile_chat chunked 의 finish 직후 후처리 (Phase 6-D2, 2026-05-24).
 
     1 파일 단위로 호출됨 (chunked = file_id 1개 = finish 1회):
@@ -408,7 +414,9 @@ async def _post_finish_mobile_chat(state, target, finish_result) -> Optional[str
       - _save_transfer_session 영구 기록 (전송내역 카드)
       - from_send=False 일 때만 chat timeline append + broadcast_new (채팅 메시지 등장)
 
-    Returns: catchlink_msg_id (timeline 추가 시) 또는 None.
+    Phase 6-U77 (2026-05-26): 반환 = {id, files} dict — frontend `_finishUpload` 가
+      자기 row 의 file 카드들에 _backend url_ 부여 (data-name 매칭).
+      single endpoint 와 응답 구조 통일.
     """
     from datetime import datetime as _dt
     from backend.api import manager
@@ -417,6 +425,7 @@ async def _post_finish_mobile_chat(state, target, finish_result) -> Optional[str
 
     saved_path_str = finish_result.get("saved_path") or ""
     saved_name = finish_result.get("saved_name") or ""
+    client_name = finish_result.get("client_name") or saved_name  # Phase 6-U80
     size = int(finish_result.get("size") or 0)
     if not saved_path_str or not saved_name:
         return None
@@ -473,7 +482,7 @@ async def _post_finish_mobile_chat(state, target, finish_result) -> Optional[str
     if from_send:
         return None
     try:
-        from backend.api_catchlink import append_file_arrival, broadcast_new
+        from backend.api_catchlink import append_file_arrival, broadcast_new, _inject_file_urls
         rel = "/".join([p for p in (sub_raw, saved_name) if p])
         tf = {**fd, "rel": rel, "local_path": str(saved_path.resolve())}
         cl_msg = await append_file_arrival(
@@ -489,7 +498,21 @@ async def _post_finish_mobile_chat(state, target, finish_result) -> Optional[str
             await broadcast_new(cl_msg)
         except Exception:
             logger.exception("[upload/finish] catchlink broadcast_new failed")
-        return cl_msg.get("id")
+        # Phase 6-U77/U80: frontend 가 자기 row file 카드에 url 부여하도록 file 정보 반환.
+        #   client_name = 폰 측 원본 이름 (Windows 가 _(N) 추가하기 전).
+        #   frontend 매칭 = data-name (= 폰 원본) vs client_name 우선.
+        injected = _inject_file_urls(cl_msg)
+        files_with_url = []
+        if injected:
+            inj_content = injected.get("content") or {}
+            for f in (inj_content.get("files") or []):
+                if isinstance(f, dict):
+                    files_with_url.append({
+                        "name": f.get("name"),
+                        "client_name": client_name,  # chunked = 파일 1개 = 같은 client_name
+                        "url":  f.get("url"),
+                    })
+        return {"id": cl_msg.get("id"), "files": files_with_url}
     except Exception:
         logger.exception("[upload/finish] catchlink append_file_arrival failed")
         return None

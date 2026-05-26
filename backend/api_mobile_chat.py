@@ -628,11 +628,13 @@ async def mobile_chat_upload(request: Request):
     saved_count = 0
     total_size = 0
     file_details = []
+    client_names = []  # Phase 6-U80: 원본 client 이름 보존 (frontend 매칭용)
     CHUNK_SIZE = 16 * 1024 * 1024  # 16MB
 
     for f in files:
         if not hasattr(f, "filename") or not f.filename:
             continue
+        orig_client_name = f.filename  # _safe_filename 변환 전 원본 보존
         safe_name = _safe_filename(f.filename)
         target = _claim_target(session_dir, safe_name)
         fsize = 0
@@ -661,10 +663,33 @@ async def mobile_chat_upload(request: Request):
             "ext": ext_str,
             "category": cat,
         })
+        client_names.append(orig_client_name)  # Phase 6-U80: 응답 매칭용
         logger.info(f"Mobile upload: {target.name} ({fsize} bytes, {cat})")
 
     if saved_count == 0:
         return {"success": False, "error": "저장된 파일이 없습니다."}
+
+    # Phase 6-U77/U80 (2026-05-26) helper — append_file_arrival 후 frontend 매칭용.
+    #   client_name = 폰 측 원본 이름 (Windows _(N) 추가 전). 같은 순서로 zip.
+    def _build_response_files(cl_msg_param):
+        if not cl_msg_param:
+            return []
+        from backend.api_catchlink import _inject_file_urls
+        inj = _inject_file_urls(cl_msg_param)
+        if not inj:
+            return []
+        out = []
+        inj_content = inj.get("content") or {}
+        inj_files = inj_content.get("files") or []
+        for idx_, ff in enumerate(inj_files):
+            if isinstance(ff, dict):
+                cn = client_names[idx_] if idx_ < len(client_names) else ff.get("name")
+                out.append({
+                    "name": ff.get("name"),
+                    "client_name": cn,
+                    "url": ff.get("url"),
+                })
+        return out
 
     from collections import Counter as _Counter
     cat_counts = _Counter(fd["category"] for fd in file_details)
@@ -786,13 +811,17 @@ async def mobile_chat_upload(request: Request):
         "files": file_details,
     })
 
+    # Phase 6-U77 (2026-05-26): catchlink_new replaceWith race 시에도 자기 row 의 file 카드
+    #   _즉시_ 클릭 가능하도록 _catchlink url_ 을 응답에 포함. frontend `_finishUpload` 가
+    #   _name → url_ 매핑으로 자기 row 카드들에 onclick 부여.
+    response_files = _build_response_files(cl_msg) if 'cl_msg' in locals() and cl_msg else []
     return {
         "success": True,
         "count": saved_count,
         "total_size": total_size,
         "session_id": session_id,
         "category": primary_cat,
-        "files": file_details,
+        "files": response_files if response_files else file_details,
         # 채팅 timeline 메시지 ID (보내기 메뉴 from_send=True 일 때는 None)
         "catchlink_msg_id": catchlink_msg_id,
     }

@@ -75,6 +75,58 @@
       color: #38BDF8;
     }
 
+    /* ── chip 드롭다운 (Phase 6-U85 v7 — chip 자체가 트리거) ──
+       텍스트/아이콘 = cyan accent (chip "연결됨" label 과 통일).
+       chip 의 우측 끝과 정렬 (right 기준). 헤더는 position: relative. */
+    .header-menu-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 10px;
+      min-width: 180px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(2, 6, 23, 0.18);
+      padding: 6px;
+      z-index: 230;
+      animation: hdrMenuFade .14s cubic-bezier(.2,.8,.2,1);
+    }
+    @keyframes hdrMenuFade { from { transform: translateY(-4px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .header-menu-dropdown.active { display: block; }
+    .header-menu-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 11px 12px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #2563EB;  /* cyan/blue accent — "연결됨" 톤 */
+      font-size: 14.5px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s;
+      letter-spacing: -0.2px;
+      font-family: inherit;
+    }
+    .header-menu-item:active { background: rgba(37, 99, 235, 0.08); }
+    .header-menu-item.danger { color: #DC2626; }
+    .header-menu-item.danger:active { background: rgba(220, 38, 38, 0.10); }
+    .header-menu-icon {
+      width: 20px; height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #2563EB;
+    }
+    .header-menu-item.danger .header-menu-icon { color: #DC2626; }
+    /* 헤더는 position 컨텍스트가 필요 — 드롭다운 right 기준 */
+    .header { position: relative; }
+
     /* ── 연결 상태 chip (mobile-hero 스타일과 통일) ── */
     .conn-indicator {
       display: inline-flex;
@@ -88,7 +140,21 @@
       font-weight: 500;
       color: #64748b;
       flex-shrink: 0;
-      transition: background 0.2s, border-color 0.2s;
+      transition: background 0.2s, border-color 0.2s, transform .08s;
+      /* Phase 6-U85 v7: chip 자체 = 메뉴 트리거. button reset + cursor pointer. */
+      cursor: pointer;
+      font-family: inherit;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .conn-indicator:active { transform: scale(0.96); }
+    .conn-caret {
+      flex-shrink: 0;
+      margin-left: 2px;
+      transition: transform .14s ease;
+      opacity: 0.7;
+    }
+    .conn-indicator[aria-expanded="true"] .conn-caret {
+      transform: rotate(180deg);
     }
     .conn-dot-mob {
       width: 7px;
@@ -153,8 +219,11 @@
       gap: 8px;
       align-items: flex-start;
     }
+    /* Phase 6-U76 (2026-05-26): 모든 메시지 좌측 정렬 (사용자 명시).
+       _이전_ user = flex-direction: row-reverse (우측, Saved Messages 패턴).
+       _이제_ row (기본, 좌측) — 사진/혼합/텍스트/링크 모두 통일. */
     .msg-row.user {
-      flex-direction: row-reverse;
+      flex-direction: row;
     }
 
     /* ── 아바타 (개인 금고형 뷰: 숨김) ── */
@@ -194,61 +263,83 @@
       white-space: nowrap;
     }
 
-    /* ── 파일 카드 (카드 내부) — 2단계 UX ── */
+    /* Phase 6-U67 (2026-05-26): 텔레그램 스타일 한 줄 파일 카드.
+       _이전_ 큰 카드 + 라벨 + 이름 + 메타 + 저장/열기 버튼 (들쭉날쭉 + 두 번 클릭).
+       _이제_ 가로 한 줄 [아이콘 48 + 이름(ellipsis) + 용량/확장자] · 카드 전체 = OS 핸들오프.
+       이미지 파일은 아이콘 자리에 _썸네일_ (혼합 stack 시각 통일).
+       Phase 6-U83 (2026-05-27): 흰 배경 → 반투명 다크 톤 (PC 트레이뷰 .tl-file-card-row 통일). */
     .file-card-inner {
-      margin-top: 10px;
-      background: #ffffff;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      margin-top: 6px;
+      background: rgba(15, 23, 42, 0.04);
       border-radius: 14px;
-      padding: 14px;
-      border: 1px solid #e8edf3;
-      box-shadow: 0 1px 4px rgba(0,0,0,0.03);
-      transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      text-decoration: none;
+      color: inherit;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
     }
-    /* 저장 완료 시 시각 차이 — 연한 초록 배경 + 초록 border */
-    .file-card-inner.saved {
-      background: #f3fbf5;
-      border-color: #cfe8d3;
-      box-shadow: 0 1px 6px rgba(46,125,50,0.05);
+    .file-card-inner:active {
+      background: rgba(15, 23, 42, 0.08);
+      border-color: rgba(15, 23, 42, 0.16);
     }
-    .file-card-label {
+    a.file-card-inner, a.file-card-inner:visited {
+      color: inherit;
+    }
+    /* Phase 6-U79 (2026-05-26): href 없는 placeholder <a> = 커서 default (클릭 안 됨 시각) */
+    a.file-card-inner:not([href]) {
+      cursor: default;
+    }
+    .file-card-icon {
+      flex: 0 0 48px;
+      width: 48px; height: 48px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #38BDF8, #22D3EE);
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      color: #5f6b7a;
-      letter-spacing: 0.2px;
-      margin-bottom: 8px;
-    }
-    .file-card-label.done {
-      color: #2e7d32;
-    }
-    .file-card-name {
-      font-size: 15px;
-      font-weight: 700;
-      color: #111;
-      word-break: break-all;
-      line-height: 1.35;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
+      justify-content: center;
+      color: #fff;
       overflow: hidden;
+      flex-shrink: 0;
+    }
+    .file-card-icon svg {
+      width: 24px; height: 24px;
+      flex-shrink: 0;
+      display: block;
+    }
+    .file-card-icon img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .file-card-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    /* Phase 6-U84 (2026-05-27): color #111 hardcoded → inherit (다크 톤 말풍선 안에서도 보이게).
+       부모 .msg-card.tl-bubble 의 ink 색 자동 따름. */
+    .file-card-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: inherit;
+      line-height: 1.35;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .file-card-meta {
-      font-size: 13px;
+      font-size: 12px;
       color: #8A95A5;
-      margin-top: 6px;
       line-height: 1.3;
     }
-    .file-card-actions {
-      display: flex;
-      gap: 8px;
-      margin-top: 12px;
-    }
-    .file-card-actions .download-btn {
-      margin-top: 0;
-      flex: 1;
-    }
+    /* 옛 .file-card-label / .file-card-actions / .file-card-inner.saved 폐기 (이제 안 씀). */
+    /* Phase 6-U73: .file-stack-more 폐기 — 새 카드 만들지 말고 thumbGrid bundle 재사용. */
     .download-btn.open {
       background: #e8f5e9;
       color: #2e7d32;
@@ -1277,6 +1368,293 @@
     .del-btn-confirm { background: #e74c3c; color: #fff; }
     .del-btn-confirm:active { background: #c0392b; }
 
+    /* ════════════════════════════════════════════════════════════════
+       Phase 6-U85 v2 (2026-05-27): 메시지 개별/다중 삭제 — 캐치박스 디자인 통합
+         디자인 토큰: 액센트 #38BDF8 (cyan-400 — 디자인 시스템 v2 다크 액센트),
+                     surface #0F172A (slate-900), line #334155 (slate-700),
+                     ink #F1F5F9.
+       ════════════════════════════════════════════════════════════════ */
+
+    /* ── 컨텍스트 액션 시트 (롱프레스 → 삭제/선택) ──
+       텔레그램 스타일 — 하단 시트 + 카드 그룹화 + 캐치박스 톤 */
+    .msg-ctx-sheet-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 240;
+      background: rgba(2, 6, 23, 0.55);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px 12px env(safe-area-inset-bottom, 16px);
+      animation: msgCtxFade .18s ease;
+      /* Phase 6-U85 v4 (2026-05-27): 시트 위 롱프레스도 selection 안 잡히게.
+         Android Chrome 은 .msg-row 에서 시작된 long-press 가 시트가 뜬 뒤
+         시트 텍스트로 _계속 이어져_ selection 트리거. 시트 전체 selection 차단. */
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    @keyframes msgCtxFade { from { opacity: 0; } to { opacity: 1; } }
+    .msg-ctx-sheet-overlay.active { display: flex; }
+    .msg-ctx-sheet {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: msgCtxSlide .22s cubic-bezier(.2,.8,.2,1);
+    }
+    @keyframes msgCtxSlide { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    /* 시트 _안_ 카드 그룹 — 텔레그램의 라운드 그룹 패턴 */
+    .msg-ctx-group {
+      background: #fff;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(2, 6, 23, 0.32);
+    }
+    .msg-ctx-action {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 14px 16px;
+      border: 0;
+      background: transparent;
+      font-size: 15px;
+      font-weight: 500;
+      color: #0F172A;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .msg-ctx-action + .msg-ctx-action { border-top: 1px solid #f1f5f9; }
+    .msg-ctx-action:active { background: #f1f5f9; }
+    .msg-ctx-action .msg-ctx-icon {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #38BDF8;
+    }
+    .msg-ctx-action.danger { color: #DC2626; }
+    .msg-ctx-action.danger .msg-ctx-icon { color: #DC2626; }
+    .msg-ctx-action.cancel {
+      justify-content: center;
+      color: #38BDF8;
+      font-weight: 600;
+      background: #fff;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(2, 6, 23, 0.32);
+    }
+
+    /* ── 선택 모드 액션바 (헤더 덮어쓰기) ──
+       Phase 6-U85 v5 (2026-05-27): 복사 / 지우기 / 전체 지우기 3액션 확장. */
+    #msg-sel-bar {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 220;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border-bottom: 1px solid #f1eee5;
+      color: #0F172A;
+      user-select: none;
+      box-shadow: 0 2px 8px rgba(2, 6, 23, 0.06);
+      animation: msgSelBarSlide .18s cubic-bezier(.2,.8,.2,1);
+    }
+    @keyframes msgSelBarSlide { from { transform: translateY(-4px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    #msg-sel-bar.active { display: flex; }
+    #msg-sel-bar .msg-sel-cancel {
+      width: 34px; height: 34px;
+      border: 0; border-radius: 10px;
+      background: transparent;
+      color: #0F172A;
+      font-size: 17px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.12s;
+    }
+    #msg-sel-bar .msg-sel-cancel:active { background: rgba(15,23,42,0.06); }
+    #msg-sel-bar .msg-sel-count {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+      flex-shrink: 0;
+      min-width: 32px;
+      color: #0F172A;
+    }
+    #msg-sel-bar .msg-sel-actions {
+      display: flex;
+      flex: 1;
+      gap: 6px;
+      justify-content: flex-end;
+      min-width: 0;
+    }
+    #msg-sel-bar .msg-sel-act {
+      padding: 7px 10px;
+      border: 0;
+      border-radius: 9px;
+      background: #f1f5f9;
+      color: #0F172A;
+      font-weight: 600;
+      font-size: 12.5px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background .12s, transform .08s;
+      letter-spacing: -0.2px;
+    }
+    #msg-sel-bar .msg-sel-act:active { transform: scale(0.96); background: #e2e8f0; }
+    #msg-sel-bar .msg-sel-act:disabled {
+      background: #f8fafc;
+      color: #cbd5e1;
+      cursor: not-allowed;
+    }
+    #msg-sel-bar .msg-sel-act.danger {
+      background: rgba(220, 38, 38, 0.10);
+      color: #DC2626;
+    }
+    #msg-sel-bar .msg-sel-act.danger:active {
+      background: rgba(220, 38, 38, 0.18);
+    }
+    #msg-sel-bar .msg-sel-act.danger:disabled {
+      background: #f8fafc;
+      color: #cbd5e1;
+    }
+    #msg-sel-bar .msg-sel-act.danger-strong {
+      background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(220,38,38,0.32);
+    }
+    #msg-sel-bar .msg-sel-act.danger-strong:active {
+      transform: scale(0.96);
+      box-shadow: 0 1px 3px rgba(220,38,38,0.32);
+    }
+
+    /* ── 선택 인디케이터 (체크박스) ──
+       선택 안 됨: 빈 원 + 회색 보더
+       선택됨   : cyan 채움 + 흰 체크 마크 (::after) */
+    body.msg-sel-mode .msg-row[data-mid] {
+      position: relative;
+      padding-left: 32px;
+      cursor: pointer;
+      transition: padding-left .14s ease;
+    }
+    body.msg-sel-mode .msg-row[data-mid]::before {
+      content: '';
+      position: absolute;
+      left: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid #cbd5e1;
+      background: #ffffff;
+      box-sizing: border-box;
+      transition: background .14s ease, border-color .14s ease;
+    }
+    /* selected ::after — 흰 체크 마크 (border-trick 으로 ✓ 그림) */
+    body.msg-sel-mode .msg-row[data-mid]::after {
+      content: '';
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      width: 5px;
+      height: 10px;
+      transform: translateY(-65%) rotate(45deg);
+      border: solid transparent;
+      border-width: 0 2px 2px 0;
+      pointer-events: none;
+      transition: border-color .12s ease;
+    }
+    /* specificity: body.msg-sel-mode 포함해야 unselected 룰을 이긴다 */
+    body.msg-sel-mode .msg-row[data-mid].msg-selected::before {
+      background: #38BDF8;
+      border-color: #38BDF8;
+    }
+    body.msg-sel-mode .msg-row[data-mid].msg-selected::after {
+      border-color: #ffffff;
+    }
+
+    /* 선택 모드일 때 헤더 시각적으로 숨김 (액션바가 덮어쓰지만 헤더 자체 공간은 그대로 — flex 흐름 유지) */
+    body.msg-sel-mode .header { visibility: hidden; }
+
+    /* Phase 6-U85 v4 (2026-05-27): 메시지 영역 텍스트/URL/이미지 _크롬 네이티브_ 유지.
+       모바일에서 URL 복사·텍스트 복사·이미지 저장이 핵심 사용 패턴 — 우리가 절대 막지 않음.
+       선택 모드는 _빈영역 long-press → 시트 → "선택 삭제"_ 로 진입하므로
+       메시지 자체의 long-press 는 항상 네이티브 동작. */
+    .msg-row[data-mid] {
+      -webkit-user-select: text;
+      -moz-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
+
+    /* ── 단순 삭제 확인 모달 (PC 체크박스 없음 — 보관함 정리용) ── */
+    #msg-del-confirm {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 260;
+      background: rgba(2, 6, 23, 0.55);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    #msg-del-confirm.active { display: flex; animation: msgCtxFade .18s ease; }
+    #msg-del-confirm .msg-del-modal {
+      width: 100%;
+      max-width: 320px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 22px 20px 18px;
+      box-shadow: 0 20px 48px rgba(2, 6, 23, 0.36);
+      animation: msgCtxSlide .22s cubic-bezier(.2,.8,.2,1);
+    }
+    #msg-del-confirm .msg-del-body {
+      font-size: 15px;
+      font-weight: 500;
+      color: #0F172A;
+      line-height: 1.5;
+      margin-bottom: 18px;
+      letter-spacing: -0.2px;
+    }
+    #msg-del-confirm .msg-del-actions {
+      display: flex;
+      gap: 8px;
+    }
+    #msg-del-confirm .msg-del-actions button {
+      flex: 1;
+      padding: 12px;
+      border: 0;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .12s, transform .08s;
+    }
+    #msg-del-confirm .msg-del-actions button:active { transform: scale(0.97); }
+    #msg-del-confirm .msg-del-cancel { background: #f1f5f9; color: #0F172A; }
+    #msg-del-confirm .msg-del-ok {
+      background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(220,38,38,0.32);
+    }
+
     /* ── 토스트 ── */
     .toast {
       position: fixed;
@@ -2017,6 +2395,71 @@
       color: #F1F5F9 !important;
     }
     .del-modal-desc { color: #94A3B8 !important; }
+    /* Phase 6-U85 v2: 컨텍스트 시트 / 선택바 / 삭제 모달 — 캐치박스 다크 통합 */
+    .msg-ctx-group { background: #1E293B !important; box-shadow: 0 8px 24px rgba(0,0,0,0.5) !important; }
+    .msg-ctx-action { color: #F1F5F9 !important; }
+    .msg-ctx-action + .msg-ctx-action { border-top-color: #334155 !important; }
+    .msg-ctx-action:active { background: #334155 !important; }
+    .msg-ctx-action .msg-ctx-icon { color: #38BDF8 !important; }
+    .msg-ctx-action.danger { color: #F87171 !important; }
+    .msg-ctx-action.danger .msg-ctx-icon { color: #F87171 !important; }
+    .msg-ctx-action.cancel {
+      background: #1E293B !important;
+      color: #38BDF8 !important;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5) !important;
+    }
+    /* 선택 액션바 — 헤더 톤과 동일 #0F172A */
+    #msg-sel-bar {
+      background: #0F172A !important;
+      border-bottom: 1px solid #334155 !important;
+      color: #F1F5F9 !important;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4) !important;
+    }
+    #msg-sel-bar .msg-sel-cancel { color: #F1F5F9 !important; }
+    #msg-sel-bar .msg-sel-cancel:active { background: rgba(241,245,249,0.08) !important; }
+    #msg-sel-bar .msg-sel-count { color: #F1F5F9 !important; }
+    /* 액션 버튼 — 다크 surface-soft */
+    #msg-sel-bar .msg-sel-act {
+      background: #1E293B !important;
+      color: #F1F5F9 !important;
+    }
+    #msg-sel-bar .msg-sel-act:active { background: #334155 !important; }
+    #msg-sel-bar .msg-sel-act:disabled { background: #1E293B !important; color: #475569 !important; }
+    #msg-sel-bar .msg-sel-act.danger {
+      background: rgba(248, 113, 113, 0.14) !important;
+      color: #F87171 !important;
+    }
+    #msg-sel-bar .msg-sel-act.danger:active { background: rgba(248, 113, 113, 0.22) !important; }
+    /* danger-strong (전체 지우기) 는 라이트와 동일 — 빨강 gradient */
+    /* Phase 6-U85 v7: 드롭다운 다크 — cyan accent (#38BDF8) 통일 */
+    .header-menu-dropdown {
+      background: #1E293B !important;
+      border-color: #334155 !important;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+    }
+    .header-menu-item { color: #38BDF8 !important; }
+    .header-menu-item:active { background: rgba(56, 189, 248, 0.14) !important; }
+    .header-menu-item.danger { color: #F87171 !important; }
+    .header-menu-item.danger:active { background: rgba(248, 113, 113, 0.14) !important; }
+    .header-menu-item .header-menu-icon { color: #38BDF8 !important; }
+    .header-menu-item.danger .header-menu-icon { color: #F87171 !important; }
+    /* chip caret 다크 — cyan */
+    .conn-indicator .conn-caret { color: #94A3B8 !important; }
+    .conn-indicator.ok .conn-caret { color: #38BDF8 !important; opacity: 0.85 !important; }
+    /* 삭제 확인 모달 */
+    #msg-del-confirm .msg-del-modal { background: #1E293B !important; box-shadow: 0 20px 48px rgba(0,0,0,0.6) !important; }
+    #msg-del-confirm .msg-del-body { color: #F1F5F9 !important; }
+    #msg-del-confirm .msg-del-cancel { background: #334155 !important; color: #F1F5F9 !important; }
+    /* 선택 인디케이터 — 다크 surface + cyan accent */
+    body.msg-sel-mode .msg-row[data-mid]::before {
+      background: #0F172A !important;
+      border-color: #334155 !important;
+    }
+    body.msg-sel-mode .msg-row[data-mid].msg-selected::before {
+      background: #38BDF8 !important;
+      border-color: #38BDF8 !important;
+    }
+    /* cyan 채움 위 흰 체크 마크 — 다크/라이트 동일 */
     /* Knock 카드 */
     .msg-knock {
       background: #1E293B !important;
@@ -2087,10 +2530,37 @@
         <svg class="brand-logo" aria-hidden="true"><use href="#cbx-logo"/></svg>
         <span class="brand-text">캐치박스</span>
       </a>
-      <span class="conn-indicator" id="mob-conn-indicator">
+      <!-- Phase 6-U85 v7 (2026-05-27): chip 자체가 메뉴 트리거.
+           우측 ⌄ caret 으로 드롭다운 가능 표시. 클릭 시 드롭다운 토글. -->
+      <button type="button" class="conn-indicator" id="mob-conn-indicator" aria-haspopup="true" aria-expanded="false">
         <span class="conn-dot-mob"></span>
         <span id="mob-conn-label">연결 중</span>
-      </span>
+        <svg class="conn-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+      <div class="header-menu-dropdown" id="header-menu-dropdown" role="menu" aria-hidden="true">
+        <button type="button" class="header-menu-item" id="header-menu-select" role="menuitem">
+          <span class="header-menu-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 11 12 14 22 4"></polyline>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+            </svg>
+          </span>
+          메시지 선택
+        </button>
+        <button type="button" class="header-menu-item danger" id="header-menu-clear" role="menuitem">
+          <span class="header-menu-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path><path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </span>
+          전체 지우기
+        </button>
+      </div>
     </div>
 
     <!-- 채팅 영역 (단일) -->
@@ -2201,6 +2671,29 @@
     </div>
   </div>
 
+  <!-- Phase 6-U85 v5 (2026-05-27): 메시지 long-press 가 _유일한_ 진입점.
+       옛 #msg-ctx-overlay (하단 시트 = 삭제/선택/취소) 폐기.
+       액션바에 복사 / 지우기 / 전체 지우기 3개 액션. -->
+  <!-- Phase 6-U85 v7 (2026-05-27): 액션바 간소화 — [✕] [N개] [지우기] 만.
+       복사/전체 폐기. 복사는 크롬 네이티브로, 전체 지우기는 헤더 chip 메뉴로. -->
+  <div id="msg-sel-bar">
+    <button type="button" class="msg-sel-cancel" id="msg-sel-cancel-btn" title="선택 취소">✕</button>
+    <span class="msg-sel-count" id="msg-sel-count">0개</span>
+    <div class="msg-sel-actions">
+      <button type="button" class="msg-sel-act danger-strong" id="msg-sel-delete-btn">🗑 지우기</button>
+    </div>
+  </div>
+
+  <div id="msg-del-confirm">
+    <div class="msg-del-modal" role="dialog" aria-modal="true">
+      <div class="msg-del-body" id="msg-del-body">메시지 1개를 삭제하시겠습니까?</div>
+      <div class="msg-del-actions">
+        <button type="button" class="msg-del-cancel" id="msg-del-cancel">취소</button>
+        <button type="button" class="msg-del-ok" id="msg-del-ok">삭제</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 삭제 확인 모달 -->
   <div class="del-modal-overlay" id="del-modal">
     <div class="del-modal">
@@ -2256,6 +2749,7 @@
   <!-- Phase 6-U50 (2026-05-26): LAN Token Gate — _가장 먼저_ 로드해서 fetch/WS wrapping. -->
   <script src="/static/lan-token-bind.js"></script>
   <script src="/static/lib/uploader.js"></script>
-  <script src="/static/mobile.js"></script>
+  <!-- Phase 6-U85 v4 (2026-05-27): cache-bust — long-press 핸들러 캐시 회피 -->
+  <script src="/static/mobile.js?v=20260527-lp4"></script>
 </body>
 </html>

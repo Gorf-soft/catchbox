@@ -384,6 +384,10 @@ class UploadSession:
             "ok": True,
             "saved_path": str(final_path),
             "saved_name": final_path.name,
+            # Phase 6-U80 (2026-05-26): client 원본 파일명도 반환 — frontend 자기 row 의
+            # 카드 _data-name_ 과 매칭용. Windows 가 중복 방지로 _(N) 자동 추가하면
+            # saved_name 이 달라져서 매칭 실패하던 버그 해결.
+            "client_name": slot.filename,
             "size": total_written,
         }
 

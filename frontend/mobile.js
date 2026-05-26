@@ -756,19 +756,22 @@
 
   function _makeMsgId(sessionId) { return sessionId || ("msg-"+(++_msgIdCounter)); }
 
+  // Phase 6-U82 (2026-05-27): tl-row + tl-bubble 클래스 추가 — renderCatchlinkMessage
+  //   와 동일 패턴. _이전_ msg-card 만 = 흰 배경 (PC 트레이뷰 blue-50 과 다름). 새로고침 시
+  //   renderCatchlinkMessage 가 그리는 카드는 정상 (tl-bubble 있음). 즉시 추가도 통일.
   function addBotMsg(html,timeStr,sid) {
     var t=timeStr||timeNow(); var id=_makeMsgId(sid);
-    var row=document.createElement("div"); row.className="msg-row"; row.dataset.sid=sid||"";
+    var row=document.createElement("div"); row.className="msg-row tl-row"; row.dataset.sid=sid||"";
     row.id=id;
-    row.innerHTML='<div class="msg-card">'+html+'</div><span class="msg-time">'+t+'</span>';
+    row.innerHTML='<div class="msg-card tl-bubble">'+html+'</div><span class="msg-time tl-meta">'+t+'</span>';
     $chat.appendChild(row); scrollB();
   }
 
   function addUserMsg(html,timeStr,sid) {
     var t=timeStr||timeNow(); var id=_makeMsgId(sid);
-    var row=document.createElement("div"); row.className="msg-row user"; row.dataset.sid=sid||"";
+    var row=document.createElement("div"); row.className="msg-row user tl-row"; row.dataset.sid=sid||"";
     row.id=id;
-    row.innerHTML='<div class="msg-card">'+html+'</div><span class="msg-time">'+t+'</span>';
+    row.innerHTML='<div class="msg-card tl-bubble">'+html+'</div><span class="msg-time tl-meta">'+t+'</span>';
     $chat.appendChild(row); scrollB();
   }
 
@@ -825,7 +828,11 @@
       html += '<div class="thumb-grid-cell" onclick="'+handler+'">';
       html += '<img src="'+esc(displayUrl)+'" alt="" loading="lazy" decoding="async" />';
       if (isOverflow) {
-        var more = isBundle ? (total - 1) : (total - 4);
+        // Phase 6-U71 (2026-05-26): bundle = 본인 포함 총 개수 (사용자 의도).
+        //   _이전_ total-1 = 본인 제외 → 500장 업로드 시 "+499" 표시 (헷갈림).
+        //   _이제_ total 그대로 = "+500장" (전체 개수). 4장 이하 그리드는 마지막 셀의
+        //   +N 패턴 유지 (이미 보이는 3장 + 추가 N장).
+        var more = isBundle ? total : (total - 4);
         html += '<div class="thumb-grid-more">+' + more + '장</div>';
       }
       html += '</div>';
@@ -951,8 +958,11 @@
   };
 
   var _fileCardSeq = 0;
-  function _fileCard(name,size,url) {
-    var cid = "fc-" + (++_fileCardSeq) + "-" + Date.now().toString(36);
+  // Phase 6-U67/U72 (2026-05-26): 텔레그램 스타일 한 줄 카드.
+  //   thumbUrl = 이미지면 아이콘 자리에 썸네일.
+  //   clickHandler = JS expression (예: "window._openGalleryAt('gid',0)") — 이미지 파일이
+  //                  카드면 라이트박스 진입. 없으면 url 로 <a target=_blank> 폴백.
+  function _fileCard(name, size, url, thumbUrl, clickHandler) {
     var hasUrl = !!(url && url !== '#');
     var safeUrl = esc(url || "#");
     var safeName = esc(name || "");
@@ -967,31 +977,45 @@
     else if (sizeText) metaText = sizeText;
     else if (ext) metaText = ext;
 
-    // V3 STEP5: playable + url 있을 때만 재생 버튼 표시 (저장 전 스트리밍 재생)
-    var playable   = hasUrl && _isPlayableName(name);
-    var relForPlay = playable ? _extractRelFromMobileDownloadUrl(url) : null;
-    var canPlay    = !!relForPlay;
-    var relAttr    = canPlay ? ' data-rel="'+esc(relForPlay)+'"' : '';
+    var iconHtml;
+    if (thumbUrl) {
+      iconHtml = '<img src="'+esc(thumbUrl)+'" alt="" loading="lazy">';
+    } else {
+      iconHtml =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>' +
+          '<polyline points="14 2 14 8 20 8"/>' +
+        '</svg>';
+    }
 
-    var html =
-      '<div class="file-card-inner" id="'+cid+'" data-url="'+safeUrl+'"'+relAttr+'>' +
-        '<div class="file-card-label">📁 파일 도착</div>' +
-        '<div class="file-card-name" title="'+safeName+'">'+safeName+'</div>' +
-        (metaText ? '<div class="file-card-meta">'+esc(metaText)+'</div>' : '') +
-        '<div class="file-card-actions">';
-    // V3 STEP5: 재생 버튼은 저장 버튼보다 앞쪽에 배치 (주 액션)
-    if (canPlay) {
-      html +=
-        '<button type="button" class="download-btn play" ' +
-        'onclick="window._mobPlayInline(\''+cid+'\')">▶ 재생</button>';
+    var bodyHtml =
+      '<span class="file-card-icon" aria-hidden="true">'+iconHtml+'</span>' +
+      '<span class="file-card-body">' +
+        '<span class="file-card-name" title="'+safeName+'">'+safeName+'</span>' +
+        (metaText ? '<span class="file-card-meta">'+esc(metaText)+'</span>' : '') +
+      '</span>';
+
+    // Phase 6-U74 (2026-05-26): data-name = _finishUpload 가 backend 응답 url 부여 매칭용.
+    var dataAttr = ' data-name="' + safeName + '"';
+
+    // Phase 6-U79 (2026-05-26): 외부 AI 가 진단한 "DOM 교체 후 target=_blank" 콤보 중
+    //   실제 원인은 _client_name (폰 원본) vs PC 저장 이름 (_(N) 자동 추가) 매칭 실패_ 였음.
+    //   target=_blank 자체는 무관 — Phase 6-U80 에서 client_name 매칭 fix 후 정상 작동.
+    //   같은 탭 navigation 은 뒤로 가기 시 캐시 이슈로 채팅 사라짐 → 새 탭 (_blank) 복원.
+    //   _이제_ 처음부터 <a> 로 렌더 (DOM 교체 회피) + target=_blank 유지.
+
+    // clickHandler 우선 — 이미지 라이트박스 (자체 onclick 처리, navigation 아님)
+    if (clickHandler) {
+      return '<div class="file-card-inner" role="button" tabindex="0"' + dataAttr +
+        ' onclick="'+clickHandler+'">' + bodyHtml + '</div>';
     }
     if (hasUrl) {
-      html +=
-        '<a class="download-btn primary" href="'+safeUrl+'" download ' +
-           'onclick="window._mobMarkFileSaved(\''+cid+'\')">⬇ 저장하기</a>';
+      // href 있음 — 새 탭 (뒤로 가기 시 채팅 보존)
+      return '<a class="file-card-inner"' + dataAttr +
+        ' href="'+safeUrl+'" target="_blank" rel="noopener">' + bodyHtml + '</a>';
     }
-    html += '</div></div>';
-    return html;
+    // href 없음 — placeholder anchor (클릭해도 navigation 안 함, 시각만 유지)
+    return '<a class="file-card-inner"' + dataAttr + '>' + bodyHtml + '</a>';
   }
 
   // 저장 클릭 후 UI 전환: "📁 파일 도착 / ⬇ 저장하기" → "✔ 저장 완료 / 📂 기기에서 열기"
@@ -1221,22 +1245,10 @@
           inner = '<div class="tl-body">'+_thumbGrid(srcs, imgFiles.length)+
                   '<div class="thumb-meta">'+imgFiles.length+'장'+(sizeTxt?' · '+sizeTxt:'')+'</div></div>';
         }
-      } else if (files.length === 1 && firstIsVideo && firstF.url) {
-        // 2026-05-21: 영상 자동 디코딩 폐지 (GPU 부담 + 메모리 누수).
-        //   파일 카드만 표시. 클릭 시 OS 기본 플레이어 (브라우저가 video URL 열음).
-        //   인접 .jpg poster (thumb_url) 가 있으면 이미지 미리보기로만 표시.
-        var vUrl = firstF.url;
-        if (!/^https?:/.test(vUrl)) vUrl = BASE + vUrl;
-        var tUrl = firstF.thumb_url || '';
-        if (tUrl && !/^https?:/.test(tUrl)) tUrl = BASE + tUrl;
-        var posterHtml = tUrl
-          ? '<div class="msg-video-thumb"><img src="'+esc(tUrl)+'" alt="" loading="lazy"></div>'
-          : '';
-        inner = '<div class="tl-body">'
-          + posterHtml
-          + _fileCard("🎬 " + (firstF.name || '동영상'), firstF.size || 0, vUrl)
-          + '</div>';
       } else if (files.length === 1 && firstIsImage && firstF.url) {
+        // Phase 6-U66 (2026-05-26): 영상 분기 폐기 — 일반 파일 카드 흐름으로 통합.
+        //   사용자 명시: "갤럭시 고급 영상 포맷 → PC 코덱 없이는 미리보기 못 함.
+        //   양방향 영상은 일반 파일 카드 (이름 + 크기 + 다운로드) 동일 처리".
         // 단일 이미지 (mime 누락으로 type='file' 로 잘못 분류된 케이스)
         var _fbThumb = firstF.thumb_url || firstF.url;
         inner = '<div class="tl-body">'+_thumbSingle(_fbThumb, firstF.name, firstF.size, firstF.url)+'</div>';
@@ -1264,10 +1276,52 @@
           + '</div>'
           + '</div>';
       } else {
-        // 파일 카드 (이름 + 크기) — 영상/오디오 아닌 일반 파일 (zip, txt …)
-        var fn = esc(firstF.name || ('파일 '+total+'개'));
-        var firstSize = firstF.size || c.total_size || 0;
-        inner = '<div class="tl-body">'+_fileCard(fn, firstSize, firstF.url || '')+'</div>';
+        // Phase 6-U73 (2026-05-26): 혼합/파일만 — 사용자 규칙.
+        //   사진 4 이하 + 파일 N개 = 사진 각각 (작은 file 카드, 썸네일 아이콘) + 파일 stack.
+        //   사진 5+    + 파일 N개 = thumbGrid bundle (첫 사진 + +N장) + 파일 stack.
+        //   별도 카드 ("외 +N개") 만들지 않음 — 기존 thumbGrid bundle 패턴 재사용.
+        var imgsM = [];
+        var nonImgsM = [];
+        for (var ix = 0; ix < files.length; ix++) {
+          var ff = files[ix] || {};
+          var mm = (ff.mime || '').toLowerCase();
+          var nn = (ff.name || '').toLowerCase();
+          var isImg = mm.indexOf('image/') === 0
+            || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(nn);
+          if (isImg) imgsM.push(ff);
+          else nonImgsM.push(ff);
+        }
+
+        var htmlMix = '<div class="tl-body">';
+
+        if (imgsM.length >= 5) {
+          // 사진 5+ → thumbGrid bundle (첫 사진 + +N장)
+          var srcsBundle = imgsM.map(function(f){
+            return { src: f.url || '', thumb: f.thumb_url || '', name: f.name || '' };
+          });
+          htmlMix += _thumbGrid(srcsBundle, imgsM.length);
+        } else if (imgsM.length >= 1) {
+          // 사진 1~4 → 각 사진 = 작은 file 카드 (썸네일 아이콘) + 라이트박스 진입
+          var mixGid = _allocGid();
+          window._galleries[mixGid] = imgsM.map(function(f){
+            return { src: f.url || '', name: f.name || '', msgRef: _parseMsgRef(f.url || '') };
+          });
+          for (var iim = 0; iim < imgsM.length; iim++) {
+            var im = imgsM[iim];
+            var imThumb = im.thumb_url || im.url || '';
+            var clickH = "window._openGalleryAt('"+mixGid+"',"+iim+")";
+            htmlMix += _fileCard(im.name, im.size, im.url || '', imThumb, clickH);
+          }
+        }
+
+        // 일반 파일 stack — 항상 표시 (사진 묶음 여부와 무관)
+        for (var jf = 0; jf < nonImgsM.length; jf++) {
+          var nf = nonImgsM[jf];
+          htmlMix += _fileCard(nf.name, nf.size, nf.url || '');
+        }
+
+        htmlMix += '</div>';
+        inner = htmlMix;
       }
     } else if (m.type === "upload_complete") {
       // Phase 6-U9 (2026-05-25): 정수 용량 + 헤더 간결 + 속도 컴팩트.
@@ -1332,6 +1386,16 @@
       inner = '<div class="tl-body">['+esc(m.type||'?')+']</div>';
     }
 
+    // Phase 6-U69 (2026-05-26): _inject_file_urls 가 _아직 디스크 저장 안 된 파일_ 을 skip 하면
+    //   inner = '<div class="tl-body"></div>' (빈) 또는 undefined. 그걸로 _existingRow.replaceWith()
+    //   하면 _완성 자기 row_ 가 _빈 row_ 로 교체 → 사용자: "보였다 사라짐, 새로고침 시 다시 보임".
+    //   가드: inner 가 _의미 있는 컨텐츠_ 가 없으면 (빈 tl-body) replaceWith skip.
+    var _innerHasContent = inner && inner.replace(/\s/g, '').length > 35;
+    //                                 ↑ '<div class="tl-body"></div>' = 30자 + 공백
+    if (!_innerHasContent && _existingRow) {
+      // 기존 자기 row 보존 — 다음 broadcast (전체 files) 까지 기다림
+      return;
+    }
     row.innerHTML =
       '<div class="msg-card tl-bubble">'+inner+'</div>' +
       '<span class="msg-time tl-meta"><span class="tl-origin">'+originIc+'</span> '+tsLabel+'</span>';
@@ -1818,22 +1882,45 @@
       }
     }
 
-    var previewHtml="";
-    if(imgFiles.length===1){
-      var objUrl=URL.createObjectURL(imgFiles[0]);
-      previewHtml=_thumbSingle(objUrl,imgFiles[0].name,imgFiles[0].size);
-    } else if(imgFiles.length>1){
-      // 2026-05-23 fix: `.slice(0,4)` 가 _thumbGrid → _galleries[gid] 에 4장만 담기게 했음.
-      //   → 업로드 직후 묶음 클릭 시 라이트박스 앨범에 4장만 보이는 버그.
-      //   _thumbGrid 가 _자체적으로_ 미리보기는 1장(번들) 또는 4장(그리드) 로 자르므로
-      //   여기서는 _전체_ imgFiles 의 ObjectURL 을 전달해야 _galleries 에 전부 들어감.
-      // 2026-05-23: name 도 전달 — 라이트박스 다운로드 시 원본 파일명 보존 (blob URL 한계 회피).
-      var srcs=imgFiles.map(function(f){return{src:URL.createObjectURL(f), name:f.name||''};});
-      previewHtml=_thumbGrid(srcs,imgFiles.length, bubbleGid);
-      previewHtml+='<div class="thumb-meta">'+imgFiles.length+'장 · '+fmtSize(totalSize)+'</div>';
-    }
-    if(imgFiles.length===0){
-      previewHtml='<span id="'+mid+'-txt">📤 '+(count===1?esc(files[0].name):("파일 "+count+"개"))+" PC로 보내는 중...</span>";
+    // Phase 6-U71/U72 (2026-05-26): 자기 row previewHtml 분기.
+    //   _이미지만_ = 큰 썸네일 (thumbSingle / thumbGrid — 사진첩 시각).
+    //   _혼합/파일만_ = file 카드 stack (이미지=작은 썸네일). 4 이하=각각, 5+=대표 + 외 +N개.
+    var previewHtml = "";
+    var _onlyImages = (imgFiles.length === files.length) && imgFiles.length >= 1;
+    if (_onlyImages) {
+      if (imgFiles.length === 1) {
+        var objUrlSingle = URL.createObjectURL(imgFiles[0]);
+        previewHtml = _thumbSingle(objUrlSingle, imgFiles[0].name, imgFiles[0].size);
+      } else {
+        var srcsP = imgFiles.map(function(f){
+          return { src: URL.createObjectURL(f), name: f.name || '' };
+        });
+        previewHtml = _thumbGrid(srcsP, imgFiles.length, bubbleGid);
+        previewHtml += '<div class="thumb-meta">'+imgFiles.length+'장 · '+fmtSize(totalSize)+'</div>';
+      }
+    } else {
+      // Phase 6-U73 (2026-05-26): 자기 row 의 혼합 분기 — catchlink_new 와 동일 규칙.
+      //   사진 5+ → thumbGrid bundle (첫 사진 + +N장).
+      //   사진 1~4 → 각 사진 = 작은 file 카드 (ObjectURL 썸네일 아이콘).
+      //   일반 파일 = file 카드 stack (항상 표시).
+      if (imgFiles.length >= 5) {
+        var pSrcsBundle = imgFiles.map(function(f){
+          return { src: URL.createObjectURL(f), name: f.name || '' };
+        });
+        previewHtml += _thumbGrid(pSrcsBundle, imgFiles.length, bubbleGid);
+      } else if (imgFiles.length >= 1) {
+        // 1~4 사진은 각 file 카드 (썸네일 아이콘) — url 없음 (업로드 중)
+        for (var pim = 0; pim < imgFiles.length; pim++) {
+          var pimF = imgFiles[pim];
+          var pimThumb = URL.createObjectURL(pimF);
+          previewHtml += _fileCard(pimF.name, pimF.size, "", pimThumb);
+        }
+      }
+      // 일반 파일 stack — 항상 표시
+      for (var pnf = 0; pnf < nonImgFiles.length; pnf++) {
+        var pnfF = nonImgFiles[pnf];
+        previewHtml += _fileCard(pnfF.name, pnfF.size, "");
+      }
     }
 
     var row=document.createElement("div"); row.className="msg-row user"; row.id=mid;
@@ -1948,6 +2035,92 @@
             var dups = document.querySelectorAll('.msg-row[data-mid="' + clId + '"]');
             for (var di = 0; di < dups.length; di++) {
               if (dups[di] !== rowEl) dups[di].remove();
+            }
+            // Phase 6-U79 (2026-05-26): 자기 row 의 placeholder <a> 에 href 만 갱신.
+            //   _이전_ div → a replaceChild — Android Chrome 의 layout cache 가 div 로 고정
+            //   되어 _DOM 교체 후 새 a 도 클릭 무반응_ (외부 AI 진단 일치).
+            //   _이제_ 처음부터 <a> 로 렌더 → href 만 setAttribute → DOM 노드 안 바뀜.
+            //   target="_blank" 도 제거 → 같은 탭 navigation (Android popup blocker 회피).
+            try {
+              var respFiles = (firstRespJSON && firstRespJSON.files) || [];
+              if (respFiles.length > 0 && rowEl) {
+                // Phase 6-U80/U81 (2026-05-26): client_name (폰 원본) 우선, fallback name.
+                //   _U81 추가_: 자기 row 의 _이미지 카드_ 는 라이트박스 진입, _일반 파일_ 만
+                //   새 탭 navigation. 사용자 보고: "혼합 4 이하 사진 클릭 = 새 탭으로 뜸 →
+                //   라이트박스 떠야".
+                var nameToFile = {};
+                for (var rfi = 0; rfi < respFiles.length; rfi++) {
+                  var rf = respFiles[rfi];
+                  if (!rf || !rf.url) continue;
+                  if (rf.client_name) nameToFile[rf.client_name] = rf;
+                  if (rf.name) nameToFile[rf.name] = rf;
+                }
+
+                // 자기 row 의 이미지 파일 수집 → 라이트박스 gid 등록
+                var selfImgFiles = [];
+                var imgRe = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
+                for (var ri2 = 0; ri2 < respFiles.length; ri2++) {
+                  var rf2 = respFiles[ri2];
+                  if (!rf2 || !rf2.url) continue;
+                  var nm2 = rf2.name || rf2.client_name || '';
+                  if (imgRe.test(nm2)) {
+                    selfImgFiles.push({
+                      src: rf2.url,
+                      name: nm2,
+                      msgRef: _parseMsgRef(rf2.url),
+                    });
+                  }
+                }
+                var selfGid = '';
+                if (selfImgFiles.length > 0) {
+                  selfGid = _allocGid();
+                  window._galleries[selfGid] = selfImgFiles;
+                }
+
+                var cards = rowEl.querySelectorAll('.file-card-inner[data-name]');
+                cards.forEach(function(card){
+                  if (card.tagName !== 'A') return;  // 라이트박스 div 카드 skip
+                  if (card.getAttribute('href')) return;  // 이미 href 있음
+                  var nm = card.getAttribute('data-name');
+                  var matched = nameToFile[nm];
+                  if (!matched || !matched.url) return;
+
+                  var matchedName = matched.name || nm;
+                  var isImg = imgRe.test(matchedName);
+
+                  if (isImg && selfGid) {
+                    // 이미지 → 라이트박스 진입 (gid + idx)
+                    var imgIdx = 0;
+                    for (var si = 0; si < selfImgFiles.length; si++) {
+                      if (selfImgFiles[si].src === matched.url) { imgIdx = si; break; }
+                    }
+                    card.setAttribute('href', 'javascript:void(0)');
+                    (function(gid, idx) {
+                      card.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        try { window._openGalleryAt(gid, idx); } catch(_){}
+                      });
+                    })(selfGid, imgIdx);
+                  } else {
+                    // 일반 파일 → 새 탭 navigation
+                    card.setAttribute('href', matched.url);
+                    card.setAttribute('target', '_blank');
+                    card.setAttribute('rel', 'noopener');
+                  }
+
+                  // 이름 갱신 (PC 저장된 _(N) 포함된 이름으로)
+                  if (matched.name && matched.name !== nm) {
+                    var nameEl = card.querySelector('.file-card-name');
+                    if (nameEl) {
+                      nameEl.textContent = matched.name;
+                      nameEl.setAttribute('title', matched.name);
+                    }
+                    card.setAttribute('data-name', matched.name);
+                  }
+                });
+              }
+            } catch (eu) {
+              console.warn('[mobile] file card url assign failed:', eu);
             }
             // 2026-05-23: _galleries[bubbleGid] 의 blob URL entries 에 msgRef 스탬프 —
             //   이제 라이트박스 "전체/선택 저장" 이 새로고침 없이도 ZIP API 사용 가능.
@@ -2064,6 +2237,301 @@
     }
     _delModal.classList.add("active");
   }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Phase 6-U85 (2026-05-27): 개별 / 다중 메시지 삭제 (텔레그램식)
+  //   - 길게 누름 (이미지 영역 제외) → 컨텍스트 시트 (삭제 / 선택 / 취소)
+  //   - 선택 모드 진입 시 상단 액션바 + 클릭 = 토글 선택
+  //   - 단일·다중 모두 확인 모달 후 백엔드 호출
+  //   - 첨부 원본은 _절대_ 안 건드림. timeline 만 정리.
+  // 길게 누름은 _이미지 셀_ 위에서는 잡지 않음 (Chrome Android 네이티브 메뉴 우선).
+  // ─────────────────────────────────────────────────────────────────────────
+  var _msgSelMode = false;
+  var _msgSelIds = {}; // {mid: true}
+
+  function _msgSelCount(){
+    var n = 0; for (var k in _msgSelIds) if (_msgSelIds.hasOwnProperty(k)) n++; return n;
+  }
+  function _updateMsgSelBar(){
+    var bar = document.getElementById("msg-sel-bar");
+    var delBtn = document.getElementById("msg-sel-delete-btn");
+    var cnt = document.getElementById("msg-sel-count");
+    if (!bar) return;
+    if (_msgSelMode){
+      bar.classList.add("active");
+      document.body.classList.add("msg-sel-mode");
+      var n = _msgSelCount();
+      if (cnt) cnt.textContent = n + "개";
+      if (delBtn) delBtn.disabled = (n === 0);
+    } else {
+      bar.classList.remove("active");
+      document.body.classList.remove("msg-sel-mode");
+    }
+  }
+  function _enterMsgSelMode(initialMid){
+    _msgSelMode = true;
+    _msgSelIds = {};
+    if (initialMid) _msgSelIds[initialMid] = true;
+    document.querySelectorAll('.msg-row[data-mid]').forEach(function(row){
+      if (_msgSelIds[row.dataset.mid]) row.classList.add('msg-selected');
+      else row.classList.remove('msg-selected');
+    });
+    _updateMsgSelBar();
+  }
+  function _exitMsgSelMode(){
+    _msgSelMode = false;
+    _msgSelIds = {};
+    document.querySelectorAll('.msg-row.msg-selected').forEach(function(r){ r.classList.remove('msg-selected'); });
+    _updateMsgSelBar();
+  }
+  function _toggleMsgSel(mid){
+    if (!mid) return;
+    if (_msgSelIds[mid]){
+      delete _msgSelIds[mid];
+      var r1 = document.querySelector('.msg-row[data-mid="'+mid+'"]'); if (r1) r1.classList.remove('msg-selected');
+    } else {
+      _msgSelIds[mid] = true;
+      var r2 = document.querySelector('.msg-row[data-mid="'+mid+'"]'); if (r2) r2.classList.add('msg-selected');
+    }
+    _updateMsgSelBar();
+  }
+
+  function _msgConfirmModal(message){
+    return new Promise(function(resolve){
+      var overlay = document.getElementById("msg-del-confirm");
+      var body    = document.getElementById("msg-del-body");
+      var okBtn   = document.getElementById("msg-del-ok");
+      var caBtn   = document.getElementById("msg-del-cancel");
+      if (!overlay || !okBtn || !caBtn){ resolve(false); return; }
+      body.textContent = message || "삭제하시겠습니까?";
+      overlay.classList.add("active");
+      function _cleanup(v){
+        overlay.classList.remove("active");
+        okBtn.removeEventListener("click", _ok);
+        caBtn.removeEventListener("click", _ca);
+        overlay.removeEventListener("click", _bg);
+        resolve(v);
+      }
+      function _ok(){ _cleanup(true); }
+      function _ca(){ _cleanup(false); }
+      function _bg(e){ if (e.target === overlay) _cleanup(false); }
+      okBtn.addEventListener("click", _ok);
+      caBtn.addEventListener("click", _ca);
+      overlay.addEventListener("click", _bg);
+    });
+  }
+
+  async function _deleteMsgOne(mid){
+    if (!mid) return;
+    var ok = await _msgConfirmModal("메시지 1개를 삭제하시겠습니까?");
+    if (!ok) return;
+    try {
+      var r = await fetch(BASE + "/api/catchlink/msg/" + encodeURIComponent(mid), { method: "DELETE" });
+      var d = await r.json();
+      if (d && d.success){
+        var el = document.querySelector('.msg-row[data-mid="'+mid+'"]');
+        if (el) el.remove();
+      } else {
+        showToast((d && d.error) || "삭제 실패");
+      }
+    } catch (e){
+      showToast("삭제 요청 실패");
+    }
+  }
+  async function _deleteMsgsSelected(){
+    var ids = Object.keys(_msgSelIds);
+    if (!ids.length) return;
+    var ok = await _msgConfirmModal("메시지 " + ids.length + "개를 삭제하시겠습니까?");
+    if (!ok) return;
+    try {
+      var r = await fetch(BASE + "/api/catchlink/delete-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: ids })
+      });
+      var d = await r.json();
+      if (d && d.success){
+        (d.removed || []).forEach(function(mid){
+          var el = document.querySelector('.msg-row[data-mid="'+mid+'"]');
+          if (el) el.remove();
+        });
+        showToast((d.removed || []).length + "개 삭제됨");
+      } else {
+        showToast((d && d.error) || "삭제 실패");
+      }
+    } catch (e){
+      showToast("삭제 요청 실패");
+    } finally {
+      _exitMsgSelMode();
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Phase 6-U85 v5 (2026-05-27): 메시지 long-press = _즉시 선택 모드 진입_.
+  //   - 크롬 네이티브 메뉴는 차단 안 함 (URL 복사/텍스트 복사 등 그대로 작동).
+  //   - 우리는 같은 시점에 _선택 모드_ + 해당 메시지 _사전 선택_.
+  //   - 사용자가 크롬 메뉴 무시하고 우리 액션바 [복사][지우기][전체 지우기] 사용.
+  // 시트(msg-ctx-overlay)는 폐기됨 — 액션바가 모든 액션 흡수.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  // 전체 지우기 — clearTimeline 백엔드 호출. 확인 모달 후 진행.
+  async function _clearAll(){
+    var ok = await _msgConfirmModal("모든 대화내용을 비우시겠습니까?\n\n실제 파일은 보존됩니다.");
+    if (!ok) return;
+    try {
+      var r = await fetch(BASE + "/api/catchlink/clear", { method: "POST" });
+      var d = await r.json();
+      if (d && d.success){
+        // WS broadcast 가 자동으로 모든 tl-row 제거 (catchlink_clear 이벤트)
+        showToast("대화내용을 비웠습니다 (" + (d.removed || 0) + "건)");
+      } else {
+        showToast((d && d.error) || "비우기 실패");
+      }
+    } catch (e){
+      showToast("비우기 요청 실패");
+    }
+    _exitMsgSelMode();
+  }
+
+  // 선택된 메시지들의 텍스트/URL/파일명 추출 → 클립보드 복사 (개행 join).
+  function _extractMsgText(row){
+    if (!row) return "";
+    // text/URL 버블 (.msg-card 안의 텍스트)
+    var bubble = row.querySelector(".msg-card.tl-bubble, .msg-card");
+    if (bubble) {
+      // 이미지/파일카드 자식이 있으면 텍스트 본문 우선 추출, 없으면 파일명 시도
+      var hasMedia = bubble.querySelector(".thumb-grid, .thumb-single, .tl-thumb-cell");
+      var fileCard = bubble.querySelector(".file-card-name, .tl-file-card-row .file-card-name");
+      if (!hasMedia && !fileCard) {
+        var t = bubble.textContent.replace(/\s+\n/g, "\n").trim();
+        if (t) return t;
+      }
+      if (fileCard) {
+        var fname = fileCard.textContent.trim();
+        return "[파일] " + fname;
+      }
+      if (hasMedia) {
+        var n = row.querySelectorAll("img").length;
+        return n > 0 ? ("[사진 " + n + "장]") : "[미디어]";
+      }
+    }
+    // fallback
+    return row.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  async function _copyMsgsSelected(){
+    var ids = Object.keys(_msgSelIds);
+    if (!ids.length) { showToast("선택된 메시지 없음"); return; }
+    var texts = [];
+    ids.forEach(function(mid){
+      var row = document.querySelector('.msg-row[data-mid="'+mid+'"]');
+      var t = _extractMsgText(row);
+      if (t) texts.push(t);
+    });
+    var joined = texts.join("\n");
+    if (!joined) { showToast("복사할 내용 없음"); return; }
+    // navigator.clipboard 는 secure context (HTTPS) 또는 localhost 만 동작.
+    //   LAN HTTP 환경 fallback: hidden textarea + execCommand('copy').
+    var ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(joined);
+        ok = true;
+      }
+    } catch (_){}
+    if (!ok) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = joined;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand && document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_){ ok = false; }
+    }
+    if (ok) showToast(ids.length + "개 복사됨");
+    else showToast("복사 실패");
+    _exitMsgSelMode();
+  }
+
+  // Phase 6-U85 v6 (2026-05-27): 메시지 long-press 핸들러 _완전 제거_.
+  //   사용자 결정: 크롬 네이티브 (URL 복사·텍스트 복사·이미지 저장) 와 동시 발화 불가능
+  //   (DOM 변경이 Chrome long-press 를 취소시킴). 따라서 모든 메시지 long-press 는
+  //   크롬 네이티브에 전적으로 양보 → 선택 모드 진입점은 _헤더 ⋯ 메뉴_ 로 이동.
+  //
+  // 선택 모드 진입 = 헤더 ⋯ → "메시지 선택" 탭 (initialMid 없이 시작).
+  // 선택 모드에서 메시지 탭 = 토글.
+  (function _bindMsgSelectionTap(){
+    var chat = $chat || document.getElementById("chat");
+    if (!chat) return;
+    chat.addEventListener("click", function(e){
+      if (!_msgSelMode) return;
+      var row = e.target.closest(".msg-row[data-mid]");
+      if (!row) return;
+      e.preventDefault();
+      e.stopPropagation();
+      _toggleMsgSel(row.dataset.mid);
+    }, true);
+  })();
+
+  // Phase 6-U85 v7 (2026-05-27): chip 자체가 메뉴 트리거.
+  //   #mob-conn-indicator (button) 클릭 → 드롭다운 토글. 별도 ⋯ 버튼 폐기.
+  (function _bindChipMenu(){
+    var btn = document.getElementById("mob-conn-indicator");
+    var dd  = document.getElementById("header-menu-dropdown");
+    var selectItem = document.getElementById("header-menu-select");
+    var clearItem  = document.getElementById("header-menu-clear");
+    if (!btn || !dd) return;
+
+    var _outsideHandler = null;
+    function _open(){
+      dd.classList.add("active");
+      btn.setAttribute("aria-expanded", "true");
+      dd.setAttribute("aria-hidden", "false");
+      setTimeout(function(){
+        _outsideHandler = function(ev){
+          if (!dd.contains(ev.target) && ev.target !== btn && !btn.contains(ev.target)) _close();
+        };
+        document.addEventListener("click", _outsideHandler, true);
+      }, 0);
+    }
+    function _close(){
+      dd.classList.remove("active");
+      btn.setAttribute("aria-expanded", "false");
+      dd.setAttribute("aria-hidden", "true");
+      if (_outsideHandler){
+        document.removeEventListener("click", _outsideHandler, true);
+        _outsideHandler = null;
+      }
+    }
+    function _toggle(){ dd.classList.contains("active") ? _close() : _open(); }
+
+    btn.addEventListener("click", function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      _toggle();
+    });
+    if (selectItem) selectItem.addEventListener("click", function(e){
+      e.preventDefault(); e.stopPropagation();
+      _close();
+      _enterMsgSelMode();  // initialMid 없이 — 빈 액션바로 진입, 사용자가 탭으로 선택
+    });
+    if (clearItem) clearItem.addEventListener("click", function(e){
+      e.preventDefault(); e.stopPropagation();
+      _close();
+      _clearAll();
+    });
+  })();
+
+  // 액션바 버튼 바인딩 — v7: 지우기만. 복사는 크롬 네이티브, 전체는 chip 메뉴.
+  (function(){
+    var caBtn  = document.getElementById("msg-sel-cancel-btn");
+    var delBtn = document.getElementById("msg-sel-delete-btn");
+    if (caBtn)  caBtn.addEventListener("click",  function(){ _exitMsgSelMode(); });
+    if (delBtn) delBtn.addEventListener("click", function(){ _deleteMsgsSelected(); });
+  })();
 
   document.getElementById("del-cancel-btn").addEventListener("click",function(){_delModal.classList.remove("active");_delSid="";});
   document.getElementById("del-confirm-btn").addEventListener("click",function(){

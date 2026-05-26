@@ -688,18 +688,21 @@
   }
 
   /* ─── 트레이 미니 뷰 폭에 맞춘 이미지 축소 ─── */
-  /* 채팅 썸네일 grid 50% 축소 (기본 320 → 160, 단일 460 → 230) */
-  .tl-thumb-grid { max-width: 160px; }
+  /* Phase 6-U84 (2026-05-27): 추가 20% 축소 (사용자 명시). */
+  /*   썸네일 grid: 160 → 128 (4장 그리드 셀 가로 폭) */
+  /*   single/bundle: 230 → 184 (단일 사진 + 5+ 묶음 대표) */
+  /*   bubble has(.single): 260 → 208 (말풍선 폭) */
+  /*   single img max-height: 50vh → 40vh (세로 사진 비율 유지) */
+  .tl-thumb-grid { max-width: 128px; }
   .tl-thumb-grid.single,
-  .tl-thumb-grid.bundle { max-width: 230px; }
-  /* OG 카드 (링크 프리뷰) 이미지 20% 축소 (180 → 144) */
+  .tl-thumb-grid.bundle { max-width: 184px; }
+  /* OG 카드 (링크 프리뷰) 이미지 — 그대로 유지 */
   .link-preview .vc-thumb.big { height: 144px; }
-  /* 단일 미디어 카드 폭도 썸네일에 맞춤 (484 → 260, 썸네일 single 230 + padding).
-     2026-05-21: single 은 세로 사진 적응 위해 max-width 로. bundle 은 16/9 고정 유지. */
-  .tl-bubble:has(.tl-thumb-grid.single) { max-width: 260px; width: auto; }
-  .tl-bubble:has(.tl-thumb-grid.bundle) { width: 260px; }
+  /* 단일 미디어 카드 폭도 썸네일에 맞춤 (260 → 208). */
+  .tl-bubble:has(.tl-thumb-grid.single) { max-width: 208px; width: auto; }
+  .tl-bubble:has(.tl-thumb-grid.bundle) { width: 208px; }
   /* 트레이 좁은 폭 — 세로 사진 max-height 도 화면에 맞게 살짝 줄임 */
-  .tl-thumb-grid.single .tl-thumb-cell img { max-height: 50vh; }
+  .tl-thumb-grid.single .tl-thumb-cell img { max-height: 40vh; }
   /* 발신 카드 배경 — 라이트웜톤(#fff7e0) → System Blue wash */
   .chat-bubble.tl-bubble {
     background: #eff6ff;
@@ -2461,6 +2464,213 @@
     background-clip: padding-box, border-box;
     box-shadow: 0 8px 24px rgba(34, 211, 238, 0.16);
   }
+
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-U85 v3 (2026-05-27): lb-menu — 캐치박스 디자인 통합.
+       app.css 의 라이트(흰색) 기본을 _넘어서_ 모든 테마에서 캐치박스 톤으로 일관.
+       다크: surface #1E293B + ink #F1F5F9 + cyan hover wash
+       라이트: surface #fff + ink #0F172A + cyan-soft hover (amber-wash 폐기)
+     ──────────────────────────────────────────────────────────── */
+  #lb-menu.lb-menu {
+    background: var(--surface, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    color: var(--ink, #0F172A);
+    box-shadow: 0 16px 40px rgba(2, 6, 23, 0.28);
+  }
+  #lb-menu .lb-menu-item {
+    color: var(--ink, #0F172A);
+  }
+  #lb-menu .lb-menu-item:hover {
+    background: var(--accent-wash, rgba(37, 99, 235, 0.08));
+  }
+  #lb-menu .lb-menu-sep {
+    background: var(--border, rgba(15, 23, 42, 0.10));
+  }
+  #lb-menu .lb-menu-item.lb-menu-danger,
+  #lb-menu .lb-menu-item.lb-danger {
+    color: #DC2626;
+  }
+  #lb-menu .lb-menu-item.lb-menu-danger:hover,
+  #lb-menu .lb-menu-item.lb-danger:hover {
+    background: rgba(220, 38, 38, 0.10);
+  }
+  /* 다크 — 캐치박스 디자인 시스템 v2 다크 */
+  :root[data-theme="dark"] #lb-menu.lb-menu {
+    background: #1E293B;
+    border-color: #334155;
+    color: #F1F5F9;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+  :root[data-theme="dark"] #lb-menu .lb-menu-item {
+    color: #F1F5F9;
+  }
+  :root[data-theme="dark"] #lb-menu .lb-menu-item:hover {
+    background: rgba(56, 189, 248, 0.14);  /* cyan accent wash */
+  }
+  :root[data-theme="dark"] #lb-menu .lb-menu-sep {
+    background: #334155;
+  }
+  :root[data-theme="dark"] #lb-menu .lb-menu-item.lb-menu-danger,
+  :root[data-theme="dark"] #lb-menu .lb-menu-item.lb-danger {
+    color: #F87171;
+  }
+  :root[data-theme="dark"] #lb-menu .lb-menu-item.lb-menu-danger:hover,
+  :root[data-theme="dark"] #lb-menu .lb-menu-item.lb-danger:hover {
+    background: rgba(248, 113, 113, 0.14);
+  }
+
+  /* ────────────────────────────────────────────────────────────
+     Phase 6-U85 (2026-05-27): 메시지 개별/다중 삭제 UI
+       - 우클릭 컨텍스트 메뉴 = 기존 #chat-ctx-menu 스타일 재사용
+       - 선택 모드 = 행 좌측 체크 인디케이터 + 액션바 + 강조 배경
+       - 확인 모달 = 삭제 확인용 inline modal
+     ──────────────────────────────────────────────────────────── */
+  /* 선택 모드일 때 채팅 영역 좌측 padding 확보 (체크 인디케이터 자리) */
+  body.msg-sel-mode #chat-body { padding-left: 32px; transition: padding-left .14s ease; }
+  .chat-row[data-mid] { position: relative; }
+  body.msg-sel-mode .chat-row[data-mid] {
+    cursor: pointer;
+  }
+  body.msg-sel-mode .chat-row[data-mid]::before {
+    content: '';
+    position: absolute;
+    left: -26px;
+    top: 14px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid var(--border, #cbd5e1);
+    background: var(--surface, #fff);
+    transition: background .12s, border-color .12s;
+  }
+  body.msg-sel-mode .chat-row.msg-selected::before {
+    background: var(--accent, #2563EB);
+    border-color: var(--accent, #2563EB);
+    box-shadow: inset 0 0 0 3px var(--surface, #fff);
+  }
+  .chat-row.msg-selected .tl-bubble,
+  .chat-row.msg-selected .tl-file-card-row {
+    outline: 2px solid var(--accent, #2563EB);
+    outline-offset: 1px;
+  }
+  :root[data-theme="dark"] body.msg-sel-mode .chat-row[data-mid]::before {
+    border-color: var(--cb-line, #334155);
+    background: var(--cb-surface, #0f172a);
+  }
+  :root[data-theme="dark"] body.msg-sel-mode .chat-row.msg-selected::before {
+    background: var(--cb-accent, #38BDF8);
+    border-color: var(--cb-accent, #38BDF8);
+    box-shadow: inset 0 0 0 3px var(--cb-surface, #0f172a);
+  }
+
+  /* 상단 선택 액션바 */
+  #msg-sel-bar {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px 8px 8px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(15,23,42,0.18);
+    font-size: 13px;
+    color: var(--ink, #1e293b);
+    user-select: none;
+  }
+  #msg-sel-bar .msg-sel-cancel {
+    width: 28px; height: 28px;
+    border: 0; border-radius: 50%;
+    background: transparent;
+    color: var(--ink, #1e293b);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  #msg-sel-bar .msg-sel-cancel:hover { background: var(--surface-soft, #f1f5f9); }
+  #msg-sel-bar .msg-sel-count { min-width: 70px; }
+  #msg-sel-bar .msg-sel-delete {
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #msg-sel-bar .msg-sel-delete:hover { background: #b91c1c; }
+  #msg-sel-bar .msg-sel-delete:disabled {
+    background: #cbd5e1;
+    cursor: not-allowed;
+  }
+  :root[data-theme="dark"] #msg-sel-bar {
+    background: var(--cb-surface, #0f172a);
+    border-color: var(--cb-line, #334155);
+    color: var(--cb-ink, #e2e8f0);
+  }
+  :root[data-theme="dark"] #msg-sel-bar .msg-sel-cancel { color: var(--cb-ink, #e2e8f0); }
+  :root[data-theme="dark"] #msg-sel-bar .msg-sel-cancel:hover { background: var(--cb-surface-soft, #1e293b); }
+
+  /* 삭제 확인 모달 */
+  .msg-del-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 11000;
+    background: rgba(15,23,42,0.42);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(2px);
+  }
+  .msg-del-modal {
+    width: 320px;
+    max-width: calc(100vw - 32px);
+    background: var(--surface, #fff);
+    border-radius: 14px;
+    box-shadow: 0 16px 48px rgba(15,23,42,0.32);
+    padding: 20px;
+    color: var(--ink, #1e293b);
+    font-size: 14px;
+  }
+  .msg-del-body {
+    margin-bottom: 18px;
+    line-height: 1.5;
+  }
+  .msg-del-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .msg-del-actions button {
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .msg-del-cancel {
+    background: var(--surface-soft, #f1f5f9);
+    color: var(--ink, #1e293b);
+  }
+  .msg-del-cancel:hover { background: var(--border, #e2e8f0); }
+  .msg-del-ok {
+    background: #dc2626;
+    color: #fff;
+  }
+  .msg-del-ok:hover { background: #b91c1c; }
+  :root[data-theme="dark"] .msg-del-modal {
+    background: var(--cb-surface, #0f172a);
+    color: var(--cb-ink, #e2e8f0);
+  }
+  :root[data-theme="dark"] .msg-del-cancel {
+    background: var(--cb-surface-soft, #1e293b);
+    color: var(--cb-ink, #e2e8f0);
+  }
+  :root[data-theme="dark"] .msg-del-cancel:hover { background: var(--cb-line, #334155); }
 </style>
 </head>
 <body>
@@ -2942,6 +3152,30 @@
         <div class="settings-inline-msg" id="app-update-msg"></div>
       </section>
 
+      <!-- 💬 대화내용 — Phase 6-U85 (2026-05-27): 보관함 정리 도구.
+           일반 정리는 메시지 우클릭 → 삭제/선택으로 한다. 여기는 _대량 작업_ 전용. -->
+      <section class="settings-section">
+        <h2 class="settings-section-title">💬 대화내용</h2>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">대화내용 내보내기</div>
+            <div class="settings-row-desc">전체 채팅 기록을 .jsonl 파일로 저장합니다. _비우기 전 백업_ 용도로 권장.</div>
+          </div>
+          <button class="settings-inline-btn ghost" id="chat-export-btn" type="button">📥 내보내기</button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-label">대화내용 비우기</div>
+            <div class="settings-row-desc">채팅 표시만 비웁니다 — _실제 파일은 그대로 보존_ 됩니다.</div>
+          </div>
+          <button class="settings-inline-btn ghost" id="chat-clear-btn" type="button">🗑 비우기</button>
+        </div>
+
+        <div class="settings-inline-msg" id="chat-export-msg"></div>
+      </section>
+
       <!-- 🛠 지원 -->
       <section class="settings-section">
         <h2 class="settings-section-title">🛠 지원</h2>
@@ -3234,6 +3468,94 @@
           window.open("https://cafe.naver.com/catchbox", "_blank");
         });
       }
+
+      // Phase 6-U85 v3 (2026-05-27): path escape 헬퍼 (settings 모듈 안에서만 사용).
+      function _escapeHtml(s) {
+        if (s == null) return "";
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      // Phase 6-U85 v2 (2026-05-27): 대화내용 내보내기 (HTML + 네이티브 저장)
+      //   백엔드가 pywebview SAVE_DIALOG 띄움 → 사용자가 위치 선택 → HTML 생성/저장.
+      var chatExportBtn = document.getElementById("chat-export-btn");
+      if (chatExportBtn) {
+        chatExportBtn.addEventListener("click", async function () {
+          var orig = chatExportBtn.textContent;
+          chatExportBtn.disabled = true;
+          chatExportBtn.textContent = "저장 위치 선택…";
+          _setMsg("chat-export-msg", "", "");
+          try {
+            var r = await _api("/api/catchlink/export-html", { method: "POST" });
+            if (r && r.ok) {
+              // Phase 6-U85 v3 (2026-05-27): path 가독성 — 별도 줄 + 폴더 열기 버튼.
+              var msgEl = document.getElementById("chat-export-msg");
+              if (msgEl) {
+                msgEl.className = "settings-inline-msg ok";
+                msgEl.innerHTML =
+                  '<div style="font-weight:600;margin-bottom:4px">✓ 저장됨</div>' +
+                  '<code style="display:block;padding:6px 8px;background:rgba(15,23,42,0.04);' +
+                  'border-radius:6px;font-family:Consolas,monospace;font-size:11.5px;' +
+                  'color:inherit;word-break:break-all;user-select:all">' +
+                  _escapeHtml(r.path || "") + '</code>' +
+                  '<button type="button" class="settings-inline-btn ghost" ' +
+                  'style="margin-top:6px;padding:4px 10px;font-size:11.5px" ' +
+                  'data-reveal-path="' + _escapeHtml(r.path || "") + '">📁 폴더에서 보기</button>';
+                var revBtn = msgEl.querySelector("[data-reveal-path]");
+                if (revBtn) {
+                  revBtn.addEventListener("click", async function () {
+                    var p = revBtn.getAttribute("data-reveal-path");
+                    if (!p) return;
+                    try {
+                      await _api("/api/catchlink/reveal", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({ path: p }),
+                      });
+                    } catch (_) {}
+                  });
+                }
+              }
+            } else if (r && r.cancelled) {
+              _setMsg("chat-export-msg", "", "");
+            } else {
+              _setMsg("chat-export-msg", "내보내기 실패: " + ((r && r.error) || "알 수 없는 오류"), "err");
+            }
+          } catch (err) {
+            _setMsg("chat-export-msg", "내보내기 실패: " + (err && err.message || err), "err");
+          } finally {
+            chatExportBtn.disabled = false;
+            chatExportBtn.textContent = orig;
+          }
+        });
+      }
+      var chatClearBtn = document.getElementById("chat-clear-btn");
+      if (chatClearBtn) {
+        chatClearBtn.addEventListener("click", async function () {
+          // V4.Tube.clearTimeline 이 confirm + 백엔드 호출 + WS broadcast 처리.
+          //   여기서는 그대로 위임 — 다른 모듈에서 동일 동작 보장.
+          try {
+            var Tube = (window.V4 && window.V4.Tube) || null;
+            if (Tube && typeof Tube.clearTimeline === "function") {
+              await Tube.clearTimeline();
+              _setMsg("chat-export-msg", "✓ 비웠습니다", "ok");
+            } else {
+              // fallback: 직접 호출
+              if (!window.confirm("채팅 기록을 전부 지울까요?\n\n실제 파일은 보존됩니다.")) return;
+              var r = await _api("/api/catchlink/clear", { method: "POST" });
+              if (r && r.success) _setMsg("chat-export-msg", "✓ 비웠습니다 (" + r.removed + "건)", "ok");
+              else _setMsg("chat-export-msg", "비우기 실패", "err");
+            }
+          } catch (err) {
+            _setMsg("chat-export-msg", "비우기 실패: " + (err && err.message || err), "err");
+          }
+        });
+      }
+
       // Phase 6-U24 (2026-05-26): 저장 경로 — pick/reset 버튼 바인딩 (한 번만)
       _bindSavePathButtons();
     };
@@ -4452,8 +4774,12 @@
   <div class="lb-menu-item" data-action="reveal">📁 폴더에서 보기</div>
   <div class="lb-menu-item" data-action="copy">📋 복사 (Ctrl+C)</div>
   <div class="lb-menu-item" data-action="save">💾 다른 이름으로 저장</div>
-  <!-- 2026-05-21: 🗑 메시지 삭제 항목 제거 — 사용자 오해로 묶음 전체 손실 사고. -->
-
+  <!-- Phase 6-U85 v3 (2026-05-27): 🗑 삭제 + ☑ 선택 재투입.
+       2026-05-21 사고 (묶음 전체 손실) 재발 방지 위해 _handleAction(delete) 에 확인 모달 필수.
+       _msg_id 있을 때만 표시 — 캐치폰 라이트박스에선 자동 숨김. -->
+  <div class="lb-menu-sep" data-msg-only="1"></div>
+  <div class="lb-menu-item lb-menu-danger" data-action="delete" data-msg-only="1">🗑 삭제</div>
+  <div class="lb-menu-item" data-action="select" data-msg-only="1">☑ 선택</div>
 </div>
 
 <!-- 2026-05-21 (Phase B): 공유 링크 QR 모달 (V4.Share 가 토큰별 QR 띄움) -->
