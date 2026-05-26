@@ -612,8 +612,14 @@ class _V4WindowBridge:
                 pass
 
             if self._is_maximized or is_huge:
-                # 3) 복귀 → "기본 사이즈" 로 강제 (저장된 큰 크기가 아님)
-                self._reset_to_default_size(w)
+                # 3) 복귀 → Windows 표준 restore (최대화 직전 사용자 크기/위치 자동 복원)
+                #    Phase 6-U89-d (2026-05-27): 옛 _reset_to_default_size (1280x820 + 중앙)
+                #    는 옛 메인용 — 트레이뷰엔 부적합. OS 자체의 _최대화 직전 상태_ 저장
+                #    메커니즘 활용. (사용자 명시 옵션 B.)
+                try:
+                    w.restore()
+                except Exception:
+                    logger.exception("[tray] w.restore failed")
                 self._is_maximized = False
             else:
                 # 4) 그 외 → 최대화
