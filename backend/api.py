@@ -252,6 +252,12 @@ from backend.api_mobile import _vault_guess_mime  # noqa: F401
 
 @router.websocket("/ws/progress")
 async def websocket_progress(websocket: WebSocket):
+    # Phase 6-U50 (2026-05-26): LAN Token Gate — WS 도 검증.
+    from backend.lan_token import verify_websocket
+    app_state = websocket.app.state.app_state
+    if not verify_websocket(websocket, app_state):
+        await websocket.close(code=1008)
+        return
     await manager.connect(websocket)
     try:
         while True:

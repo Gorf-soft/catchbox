@@ -6,6 +6,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#070B14" />
+  <!-- Phase 6-U61 (2026-05-26): iOS Safari 호환성 — _라이트 톤 자동 변환_ 방지.
+       사용자 시스템이 라이트 모드여도 다크 톤 강제 (디자인 일관성).
+       form/input/svg native control 도 다크 색상 채택. -->
+  <meta name="color-scheme" content="dark" />
   <title>캐치박스</title>
 
   <!-- Phase 6-D1 (2026-05-24): 다크 모달 톤 통일 (share_files 와 동일).
@@ -14,6 +18,8 @@
 
   <style>
     :root {
+      /* Phase 6-U61: 다크 톤 강제 — iOS Safari _자동 라이트 변환_ 방지 */
+      color-scheme: dark;
       /* Phase 6-D1: 다크 톤 (slate-900 베이스, share_files 와 정합) */
       --cm-canvas:      #070B14;
       --cm-surface:     #0F172A;
@@ -49,11 +55,16 @@
     html, body {
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
                    "Malgun Gothic", "맑은 고딕", sans-serif;
-      background: var(--cm-canvas);
-      color: var(--cm-ink);
+      /* Phase 6-U61: CSS variable 미정의 시 fallback (iOS Safari 옛 버전 안전망) */
+      background: #070B14;
+      background: var(--cm-canvas, #070B14);
+      color: #F8FAFC;
+      color: var(--cm-ink, #F8FAFC);
       -webkit-text-size-adjust: 100%;
     }
     body {
+      /* Phase 6-U61: dvh fallback (Safari 15.4 미만) */
+      min-height: 100vh;
       min-height: 100dvh;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
@@ -65,6 +76,7 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+      min-height: 100vh;
       min-height: 100dvh;
     }
 
@@ -207,6 +219,78 @@
     }
     .card-hero-foot svg { width: 12px; height: 12px; }
 
+    /* Phase 6-U53 (2026-05-26): 채팅용 변형 — 보내기 카드와 _같은 크기·레이아웃_,
+       그라데이션 톤만 sky→indigo 로 변경 (보내기=속도 톤 / 채팅=대화 톤 시각 구분). */
+    .card-hero--chat {
+      background:
+        radial-gradient(ellipse at 70% 0%, rgba(99,102,241,0.22) 0%, transparent 60%),
+        linear-gradient(180deg, #0F172A 0%, #0B1322 100%);
+      text-decoration: none;       /* <a> 기본 underline 제거 */
+      margin-top: 12px;            /* 보내기 카드와 간격 */
+      animation-delay: 180ms;      /* 보내기 카드 다음 등장 */
+    }
+    .card-hero--chat .card-hero-title b {
+      background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .card-hero-cta--chat {
+      background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+      box-shadow: 0 8px 20px rgba(129, 140, 248, 0.32),
+                  inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    .card-hero--chat:active {
+      transform: scale(0.992);
+      border-color: rgba(129, 140, 248, 0.45);
+    }
+
+    /* Phase 6-U53 (2026-05-26): chooser 모달 안의 folder-row — 취소 버튼 위 간격만 조정. */
+    .chooser-folder-row {
+      margin-top: 4px;
+      margin-bottom: 4px;
+    }
+    /* Phase 6-U55 (2026-05-26): chooser-folder-row 의 fr-icon 을 chi-icon 박스 톤으로 통일.
+       _이전_ 이모지 📁 (OS 폰트 의존, 박스 없음).
+       _이제_ cyan SVG + 44×44 둥근 박스 → 위 두 chooser-item 과 시각 일관성. */
+    /* Phase 6-U61 (2026-05-26): chi-icon 과 동일 — iOS Safari grid+svg 호환성. */
+    .chooser-folder-row .fr-icon {
+      flex: 0 0 44px;
+      width: 44px; height: 44px;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(56, 189, 248, 0.08);
+      background: var(--cm-amber-wash, rgba(56, 189, 248, 0.08));
+      color: #67E8F9;
+      color: var(--cm-amber-ink, #67E8F9);
+      font-size: 0;  /* 옛 이모지 폴백 가드 — 텍스트 노이즈 0 */
+      overflow: hidden;
+    }
+    .chooser-folder-row .fr-icon svg {
+      width: 22px; height: 22px;
+      flex-shrink: 0;
+      display: block;
+    }
+    /* Phase 6-U56 (2026-05-26): label/path 톤 = chi-title/chi-sub 와 동일.
+       _이전_ "저장 폴더" 작게 위, 경로 크게 아래 → 시각 위계 어색.
+       _이제_ "저장 폴더" 굵게 위, 경로 작게 아래 (chooser-item 패턴과 통일).
+       Phase 6-U58 (2026-05-26): inline <style> 이 phone-send.css 보다 _먼저_ 로드되어
+       덮임 — specificity 올림 (.folder-row.chooser-folder-row 결합). */
+    .folder-row.chooser-folder-row .fr-label {
+      font-size: 15px;       /* chi-title 와 동일 */
+      font-weight: 700;
+      color: var(--cm-ink);
+      order: 1;
+    }
+    .folder-row.chooser-folder-row .fr-path {
+      font-size: 12.5px;     /* chi-sub 와 동일 */
+      font-weight: 500;
+      color: var(--cm-sub);
+      order: 2;
+    }
+
     /* ───── List cards: 전송내역 / 캐치박스 / 캐치링크 ───── */
     .feature-row {
       display: flex;
@@ -324,7 +408,8 @@
         animation-delay: 0ms !important;
         transition: none !important;
       }
-      .hero-header, .card-hero, .card-feat, .footer {
+      /* Phase 6-U61: .card-hero--chat 도 가드 추가 (animation-delay 로 opacity:0 stuck 방지). */
+      .hero-header, .card-hero, .card-hero--chat, .card-feat, .footer {
         opacity: 1; transform: none;
       }
     }
@@ -332,10 +417,11 @@
     /* ─────────────────────────────────────────────────────────
        Send bottom sheet (보내기 방식 선택)
        ───────────────────────────────────────────────────────── */
+    /* Phase 6-U61: inset 대신 top/right/bottom/left 명시 (옛 Safari 호환). */
     .chooser-overlay {
       display: none;
       position: fixed;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0;
       z-index: 2147483000;
       background: rgba(15, 23, 42, 0.45);
       align-items: flex-end;
@@ -388,17 +474,27 @@
       transform: scale(0.99);
       border-color: rgba(245,158,11,.28);
     }
+    /* Phase 6-U61 (2026-05-26): iOS Safari grid+svg 호환성 — display:grid 안 SVG 가
+       intrinsic size 무시되고 부모 전체 채우는 버그. inline-flex 로 교체. */
     .chooser-item .chi-icon {
       flex: 0 0 44px;
       width: 44px; height: 44px;
       border-radius: 14px;
-      display: grid;
-      place-items: center;
-      background: var(--cm-amber-wash);
-      color: var(--cm-amber-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(56, 189, 248, 0.08);
+      background: var(--cm-amber-wash, rgba(56, 189, 248, 0.08));
+      color: #67E8F9;
+      color: var(--cm-amber-ink, #67E8F9);
       flex-shrink: 0;
+      overflow: hidden;  /* SVG 거대화 안전망 */
     }
-    .chooser-item .chi-icon svg { width: 22px; height: 22px; }
+    .chooser-item .chi-icon svg {
+      width: 22px; height: 22px;
+      flex-shrink: 0;
+      display: block;
+    }
     .chooser-item .chi-body {
       flex: 1;
       display: flex;
@@ -792,6 +888,8 @@
   <!-- Phase 6-D1b (2026-05-24): cache bust — phone-send.css 다크 톤 일괄 적용 -->
   <link rel="stylesheet" href="/static/phone-send.css" />
   <!-- Phase 6-D3 (2026-05-24): 모달 디자인 = share_files 와 완전 일치 -->
+  <!-- Phase 6-U50 (2026-05-26): LAN Token Gate — _가장 먼저_ + defer 없이 즉시 실행. -->
+  <script src="/static/lan-token-bind.js"></script>
   <script defer src="/static/lib/uploader.js"></script>
   <script defer src="/static/phone-send.js"></script>
 </head>
@@ -829,7 +927,12 @@
       </div>
     </header>
 
-    <!-- Phase 6-D1 (2026-05-24): 마스코트 이미지 폐기 → 다크 카드 + 보내기 CTA. -->
+    <!-- Phase 6-U53 (2026-05-26): 두 큰 CTA _같은 레벨_ 로 재구성.
+         _이전_ 보내기 = 큰 CTA, 채팅 = 작은 row, 저장 폴더 = 메인 row.
+         _이제_ 보내기 + 채팅 = 둘 다 큰 CTA (시각 비중 동일), 저장 폴더 = 보내기 모달 하단.
+         사용자 메인에서 결정 = 보내기 vs 채팅 _딱 둘 중 하나_. -->
+
+    <!-- ── ① 바로 보내기 (cyan→green) ─────────────────────────── -->
     <button class="card-hero" id="card-send" type="button"
             aria-label="내 폰 파일을 내 PC로 바로 보내기">
       <div class="card-hero-title">
@@ -855,41 +958,30 @@
       </div>
     </button>
 
-    <!-- ───── 저장 폴더 row (phone.html 이식, 2026-05-20) ───── -->
-    <div class="folder-row" role="button" tabindex="0" id="folder-row">
-      <span class="fr-icon">📁</span>
-      <div class="fr-body">
-        <span class="fr-label">저장 폴더</span>
-        <span class="fr-path" id="folder-path">Downloads\CatchBox</span>
+    <!-- ── ② 채팅 (sky→indigo) ─────────────────────────────────── -->
+    <a class="card-hero card-hero--chat" id="card-chat" href="/mobile/chat"
+       aria-label="폰과 PC 채팅으로 주고받기">
+      <div class="card-hero-title">
+        대화하듯<br>
+        <b>주고받기</b>
       </div>
-      <button type="button" class="fr-change" id="folder-change-btn">변경</button>
-    </div>
-
-    <!-- Phase 6-D1 (2026-05-24): 메뉴 3개 → 2개. 전송내역 폐기, 채팅 ↑, 캐치박스 → "다운로드한 파일". -->
-    <section class="feature-row">
-
-      <!-- 1) 채팅 (맨 위) -->
-      <a class="card-feat" data-feat="chat" href="/mobile/chat"
-         aria-label="채팅 — 폰 ↔ 내 PC">
-        <div class="feat-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-          </svg>
-        </div>
-        <div class="feat-body">
-          <span class="feat-title">채팅</span>
-          <span class="feat-sub">폰 ↔ 내 PC</span>
-        </div>
-        <svg class="feat-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6" />
+      <div class="card-hero-sub">
+        나와의 채팅처럼 파일·메모·링크를 주고받아요
+      </div>
+      <div class="card-hero-cta card-hero-cta--chat">
+        <svg class="card-hero-cta-icon" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
         </svg>
-      </a>
-
-      <!-- Phase 6-U32 (2026-05-26): _받은 파일_ 카드 폐기 — 클릭 시 옛 모바일 box UI
-           (/box → mobile-box.html) 표시되던 진입점. 사용자 결정: "외부공유링크
-           lightbox 로 대체 충분 → 더 이상 필요 없음". -->
-
-    </section>
+        채팅 시작
+      </div>
+      <div class="card-hero-foot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12h.01M7 12h.01M11 12h.01M15 5l4 4-4 4-4-4 4-4z"/>
+        </svg>
+        양방향 메시지·파일·링크
+      </div>
+    </a>
 
     <!-- ───── Footer ───── -->
     <footer class="footer">
@@ -916,24 +1008,44 @@
           </svg>
         </span>
         <span class="chi-body">
-          <span class="chi-title">빠르게 사진 보내기</span>
-          <span class="chi-sub">사진을 길게 누르시면 최대 100장까지 선택</span>
+          <span class="chi-title">사진 보내기</span>
+          <span class="chi-sub">갤러리 사진·영상</span>
         </span>
       </button>
 
       <button class="chooser-item" type="button" data-auto="bulk">
         <span class="chi-icon" aria-hidden="true">
+          <!-- Phase 6-U57 (2026-05-26): 파일 아이콘 = 깔끔한 문서 (Lucide file-text 톤).
+               옛 폴더+종이 합성 SVG 는 22px 작은 박스에서 모양 인지 어려움.
+               단일 문서 + 두 줄 패턴이 _file_ 의 가장 보편적 인식. -->
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M5 7.5h5l1.5 2H19v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5A2 2 0 0 1 5 7.5z"/>
-            <path d="M16 3.5h3a2 2 0 0 1 2 2v9"/>
-            <path d="M16 3.5v4h4"/>
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="9" y1="13" x2="15" y2="13"/>
+            <line x1="9" y1="17" x2="15" y2="17"/>
           </svg>
         </span>
         <span class="chi-body">
-          <span class="chi-title">여러 개 한꺼번에 보내기</span>
-          <span class="chi-sub">내 파일에서 날짜별·폴더별로 최대 500개 선택</span>
+          <span class="chi-title">파일 보내기</span>
+          <span class="chi-sub">문서·압축 등 모든 형식</span>
         </span>
       </button>
+
+      <!-- Phase 6-U53 (2026-05-26): 저장 폴더 row 를 _메인 하단_ 에서 _이 모달 하단_ 으로 이동.
+           사용자 의도: 메인은 _두 큰 CTA_ 만, 폴더 선택은 _실제 보낼 때만_ 의식.
+           Phase 6-U55 (2026-05-26): 이모지 📁 → cyan SVG 박스 (chi-icon 톤 통일). -->
+      <div class="folder-row chooser-folder-row" role="button" tabindex="0" id="folder-row">
+        <span class="fr-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+          </svg>
+        </span>
+        <div class="fr-body">
+          <span class="fr-label">저장 폴더</span>
+          <span class="fr-path" id="folder-path">Downloads\CatchBox</span>
+        </div>
+        <button type="button" class="fr-change" id="folder-change-btn">변경</button>
+      </div>
 
       <button class="chooser-cancel" type="button"
               onclick="document.getElementById('hero-chooser-overlay').classList.remove('active')">

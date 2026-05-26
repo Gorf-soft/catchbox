@@ -452,7 +452,10 @@ async def mobile_qrcode_info(request: Request):
     # Stage M01-S (2026-04-20): LAN IP 동적 갱신 (Wi-Fi 변경/VPN 대응).
     from backend.mobile_transfer import refresh_lan_ip
     lan_ip = refresh_lan_ip(state)
-    url    = f"http://{lan_ip}:{state.port}/mobile"
+    # Phase 6-U50 (2026-05-26): LAN Token Gate — ?u={lan_token} 부착.
+    from backend.lan_token import get_lan_token_store
+    lan_tok = get_lan_token_store(state).token
+    url    = f"http://{lan_ip}:{state.port}/mobile?u={lan_tok}"
     return {
         "success":      True,
         "url":          url,
@@ -471,10 +474,15 @@ async def mobile_qr_image(request: Request):
 
     state  = _get_app_state(request)
     # Stage M01-S (2026-04-20): LAN IP 동적 갱신 (Wi-Fi 변경/VPN 대응).
-    # v5.1 (2026-04-26): /mobile → /mobile/chat — 폰에서 QR 스캔시 바로 채팅 페이지로.
+    # Phase 6-U51 (2026-05-26): QR URL = /mobile (히어로) 로 환원. _이전_ /mobile/chat
+    #   직행 패턴은 mobile-hero (보내기/채팅 선택 화면) 폐기 시 의도였으나, 현재 hero 가
+    #   다시 진입점 — 사용자가 보내기/채팅 골라야 함. qrcode-info 의 url 과도 일치.
+    # Phase 6-U50 (2026-05-26): LAN Token Gate — ?u={lan_token} 부착.
     from backend.mobile_transfer import refresh_lan_ip
+    from backend.lan_token import get_lan_token_store
     lan_ip = refresh_lan_ip(state)
-    url    = f"http://{lan_ip}:{state.port}/mobile/chat"
+    lan_tok = get_lan_token_store(state).token
+    url    = f"http://{lan_ip}:{state.port}/mobile?u={lan_tok}"
     try:
         import qrcode as _qrcode  # type: ignore
         import io as _io

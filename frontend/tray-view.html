@@ -1333,11 +1333,12 @@
      Phase 5-R14 (2026-05-23): UPnP/IPv6 실패 시 두 가지 해결법 카드.
        (옛 메인 V4.Settings.changeExtMode manual 모드 UI 이식)
      ──────────────────────────────────────────────────────────── */
+  /* Phase 6-U49 (2026-05-26): 카드 위아래 간격 띄움 (8 → 14). */
   .ms-help {
     margin-top: 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 14px;
   }
   .ms-help-card {
     background: var(--surface);
@@ -1379,13 +1380,15 @@
     color: var(--sub);
     letter-spacing: -0.1px;
   }
+  /* Phase 6-U47 (2026-05-26): 회색 박스 음영 제거 — 다크 테마에서 텍스트 안 보임.
+     accent 컬러 + 굵게 로 강조 효과 유지. */
   .ms-help-body code {
-    background: #e2e8f0;
-    padding: 1px 5px;
-    border-radius: 4px;
+    background: transparent;
+    padding: 0;
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 10.5px;
-    color: var(--ink);
+    font-size: 11.5px;
+    color: var(--accent);
+    font-weight: 700;
   }
   .ms-help-body b { color: var(--ink); }
   /* Phase 5-R14d: 카드 _밖_ 공통 [연결 확인] 버튼 */
@@ -1414,9 +1417,10 @@
     line-height: 1.5;
     letter-spacing: -0.1px;
   }
+  /* Phase 6-U49 (2026-05-26): "캐치박스 공식 카페 cafe.naver.com/..." 한 줄 정렬.
+     display:inline + margin-top 제거. */
   .ms-help-cafe a {
-    display: inline-block;
-    margin-top: 2px;
+    display: inline;
     color: var(--accent);
     font-weight: 600;
     text-decoration: none;
@@ -1438,15 +1442,18 @@
     width: 56px;
     font-size: 11px; font-weight: 600; color: var(--ink);
   }
+  /* Phase 6-U47 (2026-05-26): 거의 흰색 배경 → 투명 + 보더만 살림.
+     다크 테마에서 var(--ink) 가 자동으로 밝은 색 (가독성 OK). */
   .pf-val {
     flex: 1;
     padding: 5px 9px;
-    background: #f1f5f9;
+    background: transparent;
     border: 1px solid var(--line);
     border-radius: 6px;
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
     font-size: 11.5px;
     color: var(--ink);
+    font-weight: 600;
     user-select: text;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
@@ -1494,6 +1501,12 @@
     color: var(--sub);
     letter-spacing: -0.1px;
     min-height: 1.4em;
+  }
+  /* Phase 6-U49 (2026-05-26): 빈 상태일 땐 공간 차지 안 함 — "수동 모드 적용" 아래
+     불필요한 여백 제거. msg 가 채워지면 자동 expand. */
+  .ms-help-manual-msg:empty {
+    margin: 0;
+    min-height: 0;
   }
   .ms-help-manual-msg.is-ok { color: #047857; font-weight: 600; }
   .ms-help-manual-msg.is-err { color: #B91C1C; }
@@ -2697,9 +2710,9 @@
 
     <!-- 공유 (Phase B 2026-05-21) — 옛 메인의 V4.Share UI 이식. -->
     <section class="pane" data-pane="share">
-      <div class="module-title">
-        <h1>공유 관리</h1>
-      </div>
+      <!-- Phase 6-U48 (2026-05-26): module-title (큰 H1 + 큰 마진) → pane-title 로 통일.
+           연결/설정 pane 과 같은 시작점 보장 (사용자: "컨텐츠 박스 시작위치 통일"). -->
+      <div class="pane-title">공유 관리</div>
 
       <!-- Phase 5-R12 (2026-05-23): 외부 공유 마스터 스위치 -->
       <!-- Phase 5-R14 (2026-05-23): UPnP/IPv6 실패 시 두 가지 해결법 카드 추가
@@ -2747,10 +2760,10 @@
              버튼은 두 카드 _밖_ 공통 위치 — 자동/수동 어느 쪽을 한 사용자든 같은 버튼 누름.
              백엔드 retry_all 이 UPnP + ipify 공인 IP 감지 둘 다 시도. -->
         <div class="ms-help" id="ms-help" style="display:none">
-          <!-- 방법 ① UPnP/IPv6 (추천) -->
+          <!-- 방법 1 UPnP/IPv6 (추천) -->
           <div class="ms-help-card">
             <div class="ms-help-head">
-              <span class="ms-help-num">①</span>
+              <span class="ms-help-num">1</span>
               <span class="ms-help-title">공유기 UPnP/IPv6 켜기 <span class="ms-help-badge">추천</span></span>
             </div>
             <div class="ms-help-body">
@@ -2760,10 +2773,10 @@
             </div>
           </div>
 
-          <!-- 방법 ② 수동 포트포워딩 -->
+          <!-- 방법 2 수동 포트포워딩 -->
           <div class="ms-help-card">
             <div class="ms-help-head">
-              <span class="ms-help-num">②</span>
+              <span class="ms-help-num">2</span>
               <span class="ms-help-title">공유기 포트포워딩 설정</span>
             </div>
             <div class="ms-help-body">
@@ -2794,10 +2807,9 @@
           <!-- 공통 액션: 연결 확인 (UPnP/IPv6 만 재검증) -->
           <button type="button" class="ms-help-retry" id="ms-help-retry">연결 확인</button>
 
-          <!-- 공식 카페 안내 -->
+          <!-- 공식 카페 안내 — Phase 6-U49 (2026-05-26): 한 줄 압축 -->
           <div class="ms-help-cafe">
-            도움이 필요하면 공식 카페에서 다른 사용자와 함께 해결하세요.
-            <a href="#" id="ms-help-cafe-link" data-url="https://cafe.naver.com/catchbox">cafe.naver.com/catchbox</a>
+            캐치박스 공식 카페 <a href="#" id="ms-help-cafe-link" data-url="https://cafe.naver.com/catchbox">cafe.naver.com/catchbox</a>
           </div>
         </div>
       </div>
@@ -3705,7 +3717,16 @@
         // OFF + 외부 미준비 → 안내 + 두 가지 해결법 카드
         $sub.textContent = "OFF · 외부 접속 환경 확인 필요";
         if (!$notice.classList.contains("is-polling")) {
-          $notice.textContent = s.message;
+          // Phase 6-U49 (2026-05-26): 메시지 가독성 — 첫 마침표 뒤 줄바꿈 +
+          //   "두 가지 방법 중 하나" 강조. backend 평문을 frontend 가 변환.
+          var _msg = String(s.message || "");
+          // 텍스트 안전 escape (XSS 방어) — backend 통제하지만 보수적으로
+          var _safe = _msg
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          var _html = _safe
+            .replace(/\. /, ".<br>")
+            .replace(/두 가지 방법 중 하나/, "<b>두 가지 방법 중 하나</b>");
+          $notice.innerHTML = _html;
         }
         $notice.style.display = "";
         if ($warn) $warn.style.display = "none";

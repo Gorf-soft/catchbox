@@ -177,11 +177,15 @@
     .folder-row .fr-change:active { background: rgba(34, 197, 94, 0.18); }
 
     /* ───── 폴더 선택 모달 ───── */
+    /* Phase 6-U54 (2026-05-26): chooser-overlay (2147483000) 보다 위로 올림.
+       _이전_ folder-row 가 메인 단독이라 z-index 낮아도 OK 였음.
+       _이제_ folder-row 가 chooser 모달 안 → 폴더 모달이 chooser 위로 떠야 선택 가능. */
+    /* Phase 6-U61 (2026-05-26): inset 대신 top/right/bottom/left 명시 (옛 Safari 호환). */
     .folder-modal-overlay {
       display: none;
       position: fixed;
-      inset: 0;
-      z-index: 2147482900;
+      top: 0; right: 0; bottom: 0; left: 0;
+      z-index: 2147483100;
       background: rgba(15, 23, 42, 0.45);
       align-items: flex-end;
       justify-content: center;
@@ -598,11 +602,10 @@
       font-size: 13px;
     }
 
-    /* Phase 6-U27 (2026-05-26): 단순 1단계 선택 모달 — "기본" + 하위 폴더 */
-    .folder-modal .fm-item.fm-default {
-      background: rgba(56, 189, 248, 0.08);
-      border-color: var(--cm-amber-deep);
-    }
+    /* Phase 6-U27 (2026-05-26): 단순 1단계 선택 모달 — "기본" + 하위 폴더
+       Phase 6-U60 (2026-05-26): .fm-default 의 시각 강조 rule 폐기 — _selected_ rule 까지
+       덮어버려서 "기본 선택해도 하이라이트 X" 버그 발생. 일반 항목과 동일 스타일,
+       "기본" 식별은 ⭐ 별 아이콘만으로 충분. selected 는 .fm-item.selected 가 처리. */
     .folder-modal .fm-item-title {
       font-size: 14px; font-weight: 700;
       color: var(--cm-ink);

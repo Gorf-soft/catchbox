@@ -5,6 +5,9 @@
 (function () {
   "use strict";
 
+  // Phase 6-U50: LAN Token Gate bind 는 _별도 파일_ (lan-token-bind.js) 로 추출.
+  //   mobile.html 의 <script> 첫 번째 로 로드 → uploader.js 보다 _먼저_ 적용.
+
   var $chat = document.getElementById("chat");
   var $plusBtn = document.getElementById("plus-btn");
   var $textarea = document.getElementById("chat-textarea");

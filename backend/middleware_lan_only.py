@@ -80,6 +80,12 @@ BRAND_HOME_URL = "https://catchbox.co.kr"
 # 사용자 의도: "왜 잘 열리던 폴더가 안 열리지? 캐치박스가 해킹했나?" 같은 오해 방지.
 EXPIRED_PAGE_URL = "https://catchbox.co.kr/expired"
 
+# Phase 6-U50.2 (2026-05-26): LAN Token Gate cookie session.
+#   첫 진입 시 ?u= 검증 통과 → cookie 발급 → 이후 cookie 만으로 통과.
+#   사용자 동선: 폰 QR 1회 스캔 → 30일 cookie → 즐겨찾기 영구 사용.
+LAN_SESSION_COOKIE = "cb_lan_session"
+LAN_SESSION_TTL_SEC = 30 * 24 * 60 * 60  # 30일
+
 # share path 패턴 — 이거 매칭되면 차단 시 expired 페이지로
 _SHARE_PATH_PATTERNS = [
     re.compile(r"^/share/[A-Za-z0-9_\-]+(?:/.*)?$"),
@@ -148,8 +154,71 @@ async def lan_only_middleware(request: Request, call_next):
     """
     host = request.client.host if request.client else ""
     if _is_lan_client(host):
-        # LAN / localhost → 기존 동작 그대로
-        return await call_next(request)
+        # Phase 6-U50 (2026-05-26) LAN Token Gate (옵션 1B) — cookie session 패턴.
+        #   _이전 (U50.1)_ 매 요청 검증 → navigation 마다 차단 (사용자 동선 깨짐).
+        #   _이제 (U50.2)_ 첫 진입 시 ?u= 검증 → cookie 발급 → 이후 cookie 만으로 통과.
+        #   효과:
+        #     - <a href="..."> 일반 link 클릭, form submit 등 _브라우저 본능적_ 동작
+        #       에 자동 cookie 동봉되어 token 처리 통과
+        #     - 폰 = 첫 QR 1회 → 30일 cookie → 즐겨찾기 영구 사용
+        #     - 카페 옆 PC = cookie 도 ?u= 도 없으니 그대로 차단
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_loopback:
+                # 트레이뷰 자체 (pywebview Chromium → 127.0.0.1) — 인증 불필요
+                return await call_next(request)
+        except ValueError:
+            return RedirectResponse(BRAND_HOME_URL, status_code=302)
+
+        path = request.url.path
+
+        # 외부 share 화이트리스트는 LAN 에서도 token 없이 통과 — 게스트가 같은 LAN 에서
+        # share URL 클릭해도 정상 작동해야 함 (token+key 가 자체 인증)
+        if _external_allowed(path):
+            return await call_next(request)
+
+        # token store
+        try:
+            app_state = request.app.state.app_state
+            from backend.lan_token import get_lan_token_store
+            lan_store = get_lan_token_store(app_state)
+        except Exception:
+            logger.warning("lan_only: lan_token_store init failed → allowing (legacy fallback)")
+            return await call_next(request)
+
+        # 1차: cookie 검증 — 가장 흔한 경로 (재방문 / navigation / fetch / WS)
+        cookie_tok = (request.cookies.get(LAN_SESSION_COOKIE) or "").strip()
+        if cookie_tok and lan_store.verify(cookie_tok):
+            return await call_next(request)
+
+        # 2차: ?u= query / X-CatchBox-Lan-Token header — 첫 진입 (QR 스캔 직후)
+        candidate = (request.query_params.get("u") or "").strip()
+        if not candidate:
+            candidate = (request.headers.get("X-CatchBox-Lan-Token") or "").strip()
+
+        if candidate and lan_store.verify(candidate):
+            response = await call_next(request)
+            # 첫 진입 통과 → cookie 발급 → 이후 ?u= 없어도 모두 통과.
+            try:
+                response.set_cookie(
+                    key=LAN_SESSION_COOKIE,
+                    value=candidate,
+                    max_age=LAN_SESSION_TTL_SEC,
+                    path="/",
+                    httponly=True,
+                    samesite="lax",
+                    # secure=False — HTTP LAN 통신, HTTPS 강제 불가
+                )
+            except Exception:
+                logger.debug("lan_only: set_cookie failed", exc_info=True)
+            return response
+
+        # 차단 — cookie 도 ?u= 도 없거나 매칭 실패
+        logger.info(
+            "lan_only: LAN access blocked (no token) %s %s %s",
+            request.method, path, host,
+        )
+        return RedirectResponse(BRAND_HOME_URL, status_code=302)
 
     # Phase 5-R18: 외부 IP — 마스터 스위치 enabled=False 면 화이트리스트 무시하고 일체 차단
     try:

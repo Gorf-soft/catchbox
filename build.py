@@ -67,7 +67,10 @@ def build():
     #   PyInstaller 는 add-data 파일 없을 때 _경고만_ 내고 진행하다가 _런타임_ 에 깨짐.
     _add_data_files = [
         ROOT_DIR / "frontend",
+        # Phase 6-U46 (2026-05-26): 통일 아이콘 셋 (트레이뷰 본체 SVG 에서 직접 렌더).
+        ROOT_DIR / "assets" / "v2" / "system" / "tray.ico",
         ROOT_DIR / "assets" / "v2" / "system" / "app.ico",
+        ROOT_DIR / "assets" / "v2" / "system" / "favicon.ico",
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.png",
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.svg",
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-primary-black.svg",
@@ -102,7 +105,11 @@ def build():
         # 프론트엔드 — 전체 번들 (HTML/JS/CSS 모두 필요)
         f"--add-data={ROOT_DIR / 'frontend'};frontend",
         # 자산 — _진짜 사용되는 파일만_ 화이트리스트 (옛 assets 폐기)
+        # Phase 6-U46 (2026-05-26): 트레이뷰 본체 SVG (#38BDF8 단색) 에서 직접 렌더한
+        #   통일 아이콘 셋. tray = pystray 트레이, app = pywebview/exe, favicon = OG/Pages.
+        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'system' / 'tray.ico'};assets/v2/system",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'system' / 'app.ico'};assets/v2/system",
+        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'system' / 'favicon.ico'};assets/v2/system",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.png'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",

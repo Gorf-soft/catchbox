@@ -373,6 +373,12 @@ async def get_mobile_status():
 @router.websocket("/ws/mobile")
 async def websocket_mobile(websocket: WebSocket):
     """모바일 채팅 전용 WebSocket."""
+    # Phase 6-U50 (2026-05-26): LAN Token Gate — WS 도 검증.
+    from backend.lan_token import verify_websocket
+    app_state = websocket.app.state.app_state
+    if not verify_websocket(websocket, app_state):
+        await websocket.close(code=1008)
+        return
     await mobile_chat_mgr.connect(websocket)
     try:
         while True:

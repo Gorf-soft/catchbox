@@ -3009,9 +3009,10 @@ def start():
                 get_autostart_enabled=lambda: bool(
                     app_state.config.get("autostart_enabled", False)
                 ),
-                # Phase 6-U43 (2026-05-26): tray.ico 가 _존재하지 않는 파일_ 이었음 →
-                #   _generated fallback icon_ (파란 원 + C) 로 떨어짐. app.ico 로 통일.
-                icon_path=BUNDLE_DIR / "assets" / "v2" / "system" / "app.ico",
+                # Phase 6-U46 (2026-05-26): 트레이뷰 본체 로고 (#cbx-logo SVG, #38BDF8 단색)
+                #   에서 직접 렌더한 tray.ico 사용. app.ico/favicon.ico/tray.ico 모두 _같은
+                #   디자인_ (multi-size 16~256, 그라데이션 X). 통일된 브랜드 인식.
+                icon_path=BUNDLE_DIR / "assets" / "v2" / "system" / "tray.ico",
                 api_port=port,
             )
             _tray_manager.start()

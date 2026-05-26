@@ -636,9 +636,13 @@
               if (!transferEndedAt) transferEndedAt = Date.now();
               var transferElapsed = (transferEndedAt - startTime) / 1000;
               var avgSpeed = transferElapsed > 0 ? totalBytes / transferElapsed : 0;
+              // Phase 6-U52 (2026-05-26): 0.2초 이하 빠른 전송 시 maxSpeed 가
+              //   _한 번도 샘플링 안 됨_ (updateUI 가드: `elapsed > 0.2`) → 0 표시 버그.
+              //   작은 파일은 _전체가 한 순간_ 이므로 avg = max 로 보정.
+              var fixedMaxSpeed = (maxSpeed && maxSpeed > 0) ? maxSpeed : avgSpeed;
               var stats = {
                 elapsed: transferElapsed,
-                maxSpeed: maxSpeed,
+                maxSpeed: fixedMaxSpeed,
                 avgSpeed: avgSpeed,
                 speedHistory: speedHistory,
                 skippedCount: skippedCount || 0,
@@ -666,9 +670,13 @@
               if (!transferEndedAt) transferEndedAt = Date.now();
               var transferElapsed = (transferEndedAt - startTime) / 1000;
               var avgSpeed = transferElapsed > 0 ? totalBytes / transferElapsed : 0;
+              // Phase 6-U52 (2026-05-26): 0.2초 이하 빠른 전송 시 maxSpeed 가
+              //   _한 번도 샘플링 안 됨_ (updateUI 가드: `elapsed > 0.2`) → 0 표시 버그.
+              //   작은 파일은 _전체가 한 순간_ 이므로 avg = max 로 보정.
+              var fixedMaxSpeed = (maxSpeed && maxSpeed > 0) ? maxSpeed : avgSpeed;
               var stats = {
                 elapsed: transferElapsed,
-                maxSpeed: maxSpeed,
+                maxSpeed: fixedMaxSpeed,
                 avgSpeed: avgSpeed,
                 speedHistory: speedHistory,
                 skippedCount: skippedCount || 0,
