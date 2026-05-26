@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <!-- Phase 6-U63 (2026-05-26): chooser 영역은 다크 톤 (mobile-hero 와 통일).
+       페이지 전체 배경은 별개 (현재 라이트) — chooser bottom sheet 만 다크. -->
+  <meta name="color-scheme" content="light dark" />
   <title>캐치박스</title>
   <style>
     /* ================================================
@@ -600,10 +603,11 @@
     }
 
     /* ── 파일 선택 chooser 오버레이 ── */
+    /* Phase 6-U63: inset → top/right/bottom/left 명시 (옛 Safari 호환). */
     .chooser-overlay {
       display: none;
       position: fixed;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0;
       z-index: 100;
       background: rgba(0,0,0,0.35);
       align-items: flex-end;
@@ -612,14 +616,16 @@
     .chooser-overlay.active {
       display: flex;
     }
+    /* Phase 6-U63 (2026-05-26): chooser bottom sheet 다크 톤 (mobile-hero 와 통일). */
     .chooser-menu {
       width: 100%;
       max-width: 480px;
-      background: #fff;
+      background: #0F172A;
       border-radius: 20px 20px 0 0;
       padding: 12px 16px;
       padding-bottom: max(16px, env(safe-area-inset-bottom));
       animation: slide-up 0.2s ease-out;
+      color: #F8FAFC;
     }
     @keyframes slide-up {
       from { transform: translateY(100%); }
@@ -629,14 +635,14 @@
     .chooser-grip {
       width: 36px; height: 4px;
       border-radius: 999px;
-      background: #cbd5e1;
+      background: rgba(148, 163, 184, 0.5);
       margin: 2px auto 10px;
     }
     .chooser-title {
       text-align: center;
       font-size: 14px;
       font-weight: 700;
-      color: #1a1a1a;
+      color: #F8FAFC;
       padding: 0 0 12px;
     }
     .chooser-item {
@@ -645,38 +651,116 @@
       align-items: center;
       gap: 14px;
       padding: 18px 14px;
-      background: #f7f8fa;
-      border: 1px solid #eef0f4;
+      background: #111827;
+      border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 16px;
       font-family: inherit;
-      color: #1a1a1a;
+      color: #F8FAFC;
       cursor: pointer;
       margin-bottom: 10px;
       text-align: left;
       transition: background 0.12s, transform 0.12s, border-color 0.12s;
     }
     .chooser-item:active {
-      background: #eef0f4;
+      background: #1E293B;
       transform: scale(0.99);
-      border-color: rgba(56, 189, 248, 0.28);
+      border-color: rgba(56, 189, 248, 0.45);
     }
     .chooser-item.disabled {
       opacity: 0.5;
       pointer-events: none;
       filter: grayscale(0.3);
     }
-    /* SVG 아이콘 (hero 패턴) */
+    /* SVG 아이콘 (hero 패턴) — Phase 6-U63: grid → inline-flex (iOS Safari SVG 거대화 회피).
+       다크 톤에서 #67E8F9 (cyan-ink) 가 #2563EB 보다 가독성 좋음. */
     .chi-icon {
       flex: 0 0 44px;
       width: 44px; height: 44px;
       border-radius: 14px;
-      display: grid;
-      place-items: center;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       background: rgba(56, 189, 248, 0.14);
-      color: #2563EB;
+      color: #67E8F9;
       flex-shrink: 0;
+      overflow: hidden;
     }
-    .chi-icon svg { width: 22px; height: 22px; }
+    .chi-icon svg {
+      width: 22px; height: 22px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    /* Phase 6-U63 (2026-05-26): 채팅 저장 폴더 row — mobile-hero 패턴을 라이트 톤으로.
+       ⚠ save_path_chat (나와의 채팅 폴더) 표시 + [변경]. save_path_default 와 _완전 별도_. */
+    .chooser-folder-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 14px;
+      margin-top: 4px;
+      margin-bottom: 4px;
+      background: #111827;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 14px;
+      text-align: left;
+      font-family: inherit;
+    }
+    .chooser-folder-row .fr-icon {
+      flex: 0 0 44px;
+      width: 44px; height: 44px;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(56, 189, 248, 0.14);
+      color: #67E8F9;
+      font-size: 0;
+      overflow: hidden;
+    }
+    .chooser-folder-row .fr-icon svg {
+      width: 22px; height: 22px;
+      flex-shrink: 0;
+      display: block;
+    }
+    .chooser-folder-row .fr-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .chooser-folder-row .fr-label {
+      font-size: 15px;
+      font-weight: 700;
+      color: #F8FAFC;
+      letter-spacing: -0.2px;
+    }
+    .chooser-folder-row .fr-path {
+      font-size: 12px;
+      font-weight: 500;
+      color: #94A3B8;
+      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .chooser-folder-row .fr-change {
+      flex-shrink: 0;
+      padding: 8px 14px;
+      background: rgba(56, 189, 248, 0.08);
+      color: #67E8F9;
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .chooser-folder-row .fr-change:active {
+      background: rgba(56, 189, 248, 0.18);
+    }
     .chi-body {
       flex: 1;
       display: flex;
@@ -687,14 +771,14 @@
     .chi-title {
       font-size: 16px;
       font-weight: 800;
-      color: #1a1a1a;
+      color: #F8FAFC;
       letter-spacing: -0.2px;
       line-height: 1.25;
     }
     .chi-sub {
       font-size: 12px;
       font-weight: 500;
-      color: #8A95A5;
+      color: #94A3B8;
       line-height: 1.4;
     }
     .chooser-cancel {
@@ -707,6 +791,110 @@
       color: #8A95A5;
       cursor: pointer;
       margin-top: 4px;
+    }
+
+    /* Phase 6-U64 (2026-05-26): chat 폴더 선택 모달 — mobile-hero 와 동일 UX. */
+    .folder-modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0; right: 0; bottom: 0; left: 0;
+      z-index: 200;
+      background: rgba(15, 23, 42, 0.45);
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .folder-modal-overlay.active {
+      display: flex;
+      animation: fade-in 0.14s ease-out;
+    }
+    @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+    .folder-modal {
+      width: 100%;
+      max-width: 480px;
+      background: #0F172A;
+      color: #F8FAFC;
+      border-radius: 20px 20px 0 0;
+      padding: 12px 16px;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+      animation: slide-up 0.2s ease-out;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+    .fm-grip {
+      width: 36px; height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.5);
+      margin: 2px auto 10px;
+    }
+    .fm-title {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: #F8FAFC;
+      padding: 0 0 12px;
+    }
+    .fm-item {
+      width: 100%;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 12px;
+      background: #111827;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      color: #F8FAFC;
+      cursor: pointer;
+      margin-bottom: 8px;
+      text-align: left;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .fm-item:active { background: #1E293B; }
+    .fm-item.selected {
+      background: rgba(56, 189, 248, 0.08);
+      border-color: #22D3EE;
+    }
+    .fm-item-icon { font-size: 18px; padding-top: 2px; flex: 0 0 auto; }
+    .fm-item-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      align-items: flex-start;
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      line-height: 1.35;
+    }
+    .fm-item-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #F8FAFC;
+      letter-spacing: -0.2px;
+    }
+    .fm-item-sub {
+      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      font-size: 11px;
+      color: #94A3B8;
+      margin-top: 2px;
+    }
+    .fm-children-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .fm-close {
+      width: 100%;
+      padding: 14px;
+      background: none;
+      border: none;
+      font-size: 16px;
+      font-weight: 600;
+      color: #94A3B8;
+      cursor: pointer;
+      margin-top: 4px;
+      font-family: inherit;
     }
 
     /* ── 이미지 썸네일 ── */
@@ -1939,23 +2127,43 @@
             </svg>
           </span>
           <span class="chi-body">
-            <span class="chi-title">빠르게 사진 보내기</span>
-            <span class="chi-sub">사진을 길게 누르시면 최대 100장까지 선택</span>
+            <span class="chi-title">사진 보내기</span>
+            <span class="chi-sub">갤러리 사진·영상</span>
           </span>
         </button>
         <button class="chooser-item" id="chooser-file" type="button">
           <span class="chi-icon" aria-hidden="true">
+            <!-- Phase 6-U63 (2026-05-26): 파일 아이콘 = 깔끔한 문서 (mobile-hero 와 통일). -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 7.5h5l1.5 2H19v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5A2 2 0 0 1 5 7.5z"/>
-              <path d="M16 3.5h3a2 2 0 0 1 2 2v9"/>
-              <path d="M16 3.5v4h4"/>
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="9" y1="13" x2="15" y2="13"/>
+              <line x1="9" y1="17" x2="15" y2="17"/>
             </svg>
           </span>
           <span class="chi-body">
-            <span class="chi-title">여러 개 한꺼번에 보내기</span>
-            <span class="chi-sub">내 파일에서 날짜별·폴더별로 최대 500개 선택</span>
+            <span class="chi-title">파일 보내기</span>
+            <span class="chi-sub">문서·압축 등 모든 형식</span>
           </span>
         </button>
+
+        <!-- Phase 6-U63 (2026-05-26): 채팅 저장 폴더 row.
+             ⚠ _save_path_chat_ ("나와의 채팅" 폴더) — mobile-hero 의 save_path_default 와 _완전 별도_.
+             기본값 = ~/Downloads/CatchBox/나와의 채팅.
+             변경은 [변경] 버튼 → PC 트레이뷰 폴더 다이얼로그 (kind="chat"). -->
+        <div class="folder-row chooser-folder-row" role="button" tabindex="0" id="chat-folder-row">
+          <span class="fr-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+            </svg>
+          </span>
+          <div class="fr-body">
+            <span class="fr-label">저장 폴더</span>
+            <span class="fr-path" id="chat-folder-path">Downloads\CatchBox\나와의 채팅</span>
+          </div>
+          <button type="button" class="fr-change" id="chat-folder-change-btn">변경</button>
+        </div>
+
         <button class="chooser-cancel" onclick="document.getElementById('chooser-overlay').classList.remove('active')">취소</button>
       </div>
     </div>
@@ -2009,6 +2217,34 @@
         <button class="del-btn-cancel" id="del-cancel-btn">취소</button>
         <button class="del-btn-confirm" id="del-confirm-btn">삭제</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Phase 6-U64 (2026-05-26): 채팅 저장 폴더 선택 모달 — mobile-hero 패턴 동일.
+       기본 = ~/Downloads/CatchBox/나와의 채팅, 하위 = default base 의 1단계 폴더.
+       선택 시 /api/system/save-paths/set with kind="chat" + 절대경로. -->
+  <div class="folder-modal-overlay" id="chat-folder-modal-overlay" aria-hidden="true"
+       onclick="if(event.target===this)this.classList.remove('active');">
+    <div class="folder-modal" role="dialog" aria-label="저장 폴더 선택">
+      <div class="fm-grip" aria-hidden="true"></div>
+      <div class="fm-title">저장 폴더 선택</div>
+
+      <!-- 기본 = chat fallback (~/Downloads/CatchBox/나와의 채팅) -->
+      <button type="button" class="fm-item" id="chat-fm-base-item">
+        <span class="fm-item-icon">⭐</span>
+        <span class="fm-item-body">
+          <span class="fm-item-title">기본</span>
+          <span class="fm-item-sub" id="chat-fm-base-display">—</span>
+        </span>
+      </button>
+
+      <!-- 하위 1단계 폴더 목록 -->
+      <div class="fm-children-list" id="chat-fm-children-list"></div>
+
+      <button type="button" class="fm-close"
+              onclick="document.getElementById('chat-folder-modal-overlay').classList.remove('active')">
+        취소
+      </button>
     </div>
   </div>
 

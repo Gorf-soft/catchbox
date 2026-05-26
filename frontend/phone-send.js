@@ -369,8 +369,10 @@
           var files = Array.from(fileList);  // FileList live 회피 (스냅샷)
           var n = files.length;
 
-          // 즉시 "준비 중" 표시 (paint 보장)
-          _setProgress("📦 " + n + "개 파일 준비 중...", 0, false);
+          // Phase 6-U62 (2026-05-26): 사용자 의도 — _change 발화 = picker 정상 닫힘 =
+          //   파일 선택 성공_. 모달 처음 뜨는 시점에 _"✓ 선택됨 · 전송 준비 중"_ 명시.
+          //   사용자가 모달 안 뜨면 _버튼 씹힘_ 으로 인지하고 다시 누름.
+          _setProgress("✓ 선택됨 · " + n + "개 파일 전송 준비 중", 0, false);
           upClose.classList.add("danger");
           upClose.textContent = "중지";
 
@@ -801,15 +803,12 @@
             if (type === "quick") heroQuick.click();
             else if (type === "bulk") heroBulk.click();
 
-            // 보내기 방식 클릭 즉시 indeterminate 화면 + 단계별 마이크로카피
-            //   → 파일 선택 화면 닫혔을 때 _이미_ 캐치박스 화면이 보이게 됨
-            //   → OS 메타데이터 로딩 8~10초 동안 "뭔가 진행 중" 시각화
-            //   (picker 모달이 위에 떠 있으므로 setTimeout 으로 다음 task 처리 무관)
+            // Phase 6-U62 (2026-05-26): _이전_ chooser 클릭 즉시 indeterminate 모달.
+            //   문제 = picker 안 떠도 모달이 _이미_ 떠 있어서 _씹힘 vs 정상_ 구분 불가.
+            //   _이제_ chooser 만 닫음. 모달은 change 발화 시점에만 뜸 → 사용자가
+            //   _모달 뜨면 안심 / 안 뜨면 다시 누름_ 으로 직관 판단 가능.
             setTimeout(function () {
               closeSendChooser();
-              startIndeterminateSteps();
-              upClose.classList.add("danger");
-              upClose.textContent = "중지";
             }, 0);
           });
         });
