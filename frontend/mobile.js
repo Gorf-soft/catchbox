@@ -13,6 +13,21 @@
   var $textarea = document.getElementById("chat-textarea");
   var $sendBtn = document.getElementById("send-btn");
 
+  /* Phase 6-U109 (2026-05-27): 채팅 페이지 진입 시 입력창 시각 강조 + 가짜 cursor blink.
+     focus() 호출 X → 모바일 OS 키보드 자동 호출 안 됨 (사용자 의도).
+     사용자가 직접 textarea 터치 시 hint 클래스 자동 제거 + native focus → 키보드 호출. */
+  (function _bindCursorHint() {
+    if (!$textarea) return;
+    var wrap = $textarea.closest(".ci-input-wrap");
+    if (!wrap) return;
+    wrap.classList.add("is-cursor-hint");
+    ["touchstart", "mousedown", "focus", "click"].forEach(function (ev) {
+      $textarea.addEventListener(ev, function () {
+        wrap.classList.remove("is-cursor-hint");
+      }, { once: true });
+    });
+  })();
+
   var BOT_NAME = "몽이";
   var WS_PATH = "/api/ws/mobile";
   var BASE = location.origin;
@@ -3040,7 +3055,8 @@
   // ── 이벤트 바인딩 ──
   $plusBtn.addEventListener("click",function(){openChooser();});
   $textarea.addEventListener("input",function(){_autoResize();_toggleSendBtn();});
-  $textarea.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendTextMessage();}});
+  /* Phase 6-U109 (2026-05-27): Enter = 줄바꿈 (textarea 기본). _이전_ "Enter = 전송" 은
+     모바일에서 Shift 키 없어 줄바꿈 불가능 버그. 전송은 send 버튼 click 전담 (카톡/텔레그램 패턴). */
 
   // Phase 1C-revised (2026-04-18): textarea 에 이미지 붙여넣기 → 자동 업로드.
   //   Chrome Android 는 HTTP 환경에서도 paste 이벤트의 clipboardData.items 접근이

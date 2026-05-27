@@ -135,7 +135,7 @@
     --warn:         var(--cb-warn);
     --danger:       var(--cb-danger);
     --ease:         cubic-bezier(0.22, 0.61, 0.36, 1);
-    --side-w:       60px;
+    --side-w:       48px;       /* Phase 6-U108 (2026-05-27): 60 → 48 (-20%, 컴팩트) */
     /* app.css 의 amber 잔재 — System Blue 액센트로 매핑 */
     --amber:        var(--cb-accent);
     --amber-soft:   var(--cb-accent-deep);
@@ -163,15 +163,14 @@
      Phase 5-R21d (2026-05-23): frameless=True 복귀 — 헤더 자체가 _창 이동_ 영역.
      우측 — / ✕ 버튼은 _no-drag_ (클릭 가능). */
   header {
-    height: 56px;
+    height: 48px;       /* Phase 6-U108 (2026-05-27): 56 → 48 (15% 감소) */
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 0 0 0;
     background: var(--surface);
-    /* Phase 6-U91 v5 (2026-05-27): box-shadow 로 경계선 보강 (border-bottom 보다
-       다크/라이트 양쪽에 자연스러움). + z-index 로 sticky date-divider 위에 항상. */
-    box-shadow: 0 1px 0 var(--cb-line, rgba(15, 23, 42, 0.08));
+    /* Phase 6-U108 (2026-05-27): box-shadow 경계선 제거 — 사용자 요청 (헤더-사이드바
+       사이 줄 없애기). 헤더와 사이드바가 _같은 surface_ 라 경계선 없어도 시각 무리 없음. */
     position: relative;
     z-index: 30;
     -webkit-app-region: drag;
@@ -309,6 +308,30 @@
   }
   .nav-item { position: relative; }
 
+  /* Phase 6-U108 (2026-05-27): 사이드바 하단 2단 구조 (PC Manager 패턴) — 위 그룹과
+     하단 그룹 사이를 flex spacer 로 밀어내림. */
+  .side-spacer {
+    flex: 1;
+    min-height: 8px;
+  }
+
+  /* Phase 6-U108: 연결 nav-item 의 와이파이 아이콘 색 = _연결 상태_ 신호.
+     data-conn 값 = JS setConn() 가 conn-chip dataset.state 와 동시 sync.
+     - online   → 녹색 (연결됨)
+     - offline  → 회색 (오프라인)
+     - checking → 기본 (active 색 또는 sub 색 유지)
+     active 표시 (accent-wash 배경 + 좌측 cyan bar) 는 그대로. svg stroke 만 override. */
+  .nav-item[data-pane="connect"][data-conn="online"] svg {
+    stroke: var(--success);
+  }
+  .nav-item[data-pane="connect"][data-conn="online"].active svg {
+    stroke: var(--success);     /* active 일 때도 _연결 신호_ 우선 (cyan 보다 녹색이 의미 강함) */
+  }
+  .nav-item[data-pane="connect"][data-conn="offline"] svg {
+    stroke: var(--sub);          /* 회색 — 비활성 */
+    opacity: 0.6;
+  }
+
   /* ───── Main Pane ───── */
   main {
     overflow: hidden;          /* main 자체 스크롤 X — 각 pane 이 자체 스크롤 */
@@ -391,6 +414,13 @@
     color: var(--ink);          /* sub gray → ink (강조) */
     letter-spacing: -0.4px;
     text-transform: none;       /* 한글이라 uppercase 의미 없음 */
+  }
+  /* Phase 6-U108 (2026-05-27): pane-title 옆 conn-chip 묶음 — 한 줄 정렬. */
+  .pane-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
   .qr-card {
     background: var(--surface);
@@ -569,8 +599,8 @@
     overflow-y: auto;
     min-height: 0;
     /* Phase 6-U88 v3 (2026-05-27): 모바일 #chat 과 padding 통일 — 트레이 좁은 폭 컨텍스트.
-       app.css 의 base 18px 20px → 16px 14px (사용자 명시). */
-    padding: 16px 14px !important;
+       Phase 6-U109d (2026-05-27): 16/14 → 10/10 (사용자 명시 — 입력바와 시각 매칭). */
+    padding: 10px 10px !important;
   }
   /* Phase 6-U91 v4 (2026-05-27): empty-state DOM 자체 제거 패턴 (JS 가 처리).
      _이전 v2/v3_ 는 _display:none 자식이 :first-child 자리 차지_ 라 모바일/PC 불일치.
@@ -1269,16 +1299,21 @@
     line-height: 1.4;
     margin-top: 1px;
   }
+  /* Phase 6-U108 (2026-05-27): settings-inline-btn ghost 톤으로 통일.
+     위험 신호는 주변 ms-warn 빨강 배경이 담당, 버튼 자체는 cyan ghost. */
   .ms-warn-btn {
     flex-shrink: 0;
-    padding: 6px 10px;
-    background: #DC2626; color: #fff;
-    border: none; border-radius: 7px;
-    font: inherit; font-size: 11.5px; font-weight: 700;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    font: inherit; font-size: 12px; font-weight: 600;
     cursor: pointer;
-    transition: background 0.12s;
+    transition: background 120ms var(--ease);
+    white-space: nowrap;
   }
-  .ms-warn-btn:hover { background: #B91C1C; }
+  .ms-warn-btn:hover { background: var(--accent-wash); }
   .ms-warn-btn:disabled { opacity: 0.55; cursor: wait; }
 
   /* Phase 5-R17b (2026-05-23): 박스 메타 cloud_urls 카드 (마스터 스위치 아래) */
@@ -1543,19 +1578,22 @@
   }
   .ms-help-body b { color: var(--ink); }
   /* Phase 5-R14d: 카드 _밖_ 공통 [연결 확인] 버튼 */
+  /* Phase 6-U108 (2026-05-27): settings-inline-btn ghost 톤 통일 (cyan outline). */
   .ms-help-retry {
     display: block;
     width: 100%;
     margin-top: 2px;
     padding: 9px 10px;
-    background: var(--accent); color: #fff;
-    border: none; border-radius: 8px;
-    font: inherit; font-size: 12.5px; font-weight: 700;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    font: inherit; font-size: 13px; font-weight: 700;
     letter-spacing: -0.2px;
     cursor: pointer;
-    transition: background 0.12s;
+    transition: background 120ms var(--ease);
   }
-  .ms-help-retry:hover { background: var(--accent-hover); }
+  .ms-help-retry:hover { background: var(--accent-wash); }
   .ms-help-retry:disabled { opacity: 0.5; cursor: wait; }
 
   /* Phase 5-R14d: 공식 카페 안내 */
@@ -1631,19 +1669,21 @@
   }
 
   /* Phase 5-R14f: 카드 ② 안의 [수동 모드 적용] 버튼 (명시적 사용자 액션) */
+  /* Phase 6-U108 (2026-05-27): settings-inline-btn ghost 톤 통일 (surface + radius 8). */
   .ms-help-manual {
     display: block;
     width: 100%;
     margin-top: 10px;
     padding: 7px 10px;
-    background: transparent;
+    background: var(--surface);
     border: 1px solid var(--accent);
-    border-radius: 7px;
+    border-radius: 8px;
     color: var(--accent);
     font: inherit; font-size: 12px; font-weight: 600;
     cursor: pointer;
-    transition: background 0.12s, color 0.12s;
+    transition: background 120ms var(--ease);
   }
+  .ms-help-manual:hover { background: var(--accent-wash); }
   .ms-help-manual:hover { background: var(--accent-wash); }
   .ms-help-manual:disabled { opacity: 0.5; cursor: wait; }
   .ms-help-manual-msg {
@@ -1834,10 +1874,14 @@
     transition: background 0.12s, border-color 0.12s, color 0.12s;
   }
   .share-chip:hover { background: var(--accent-wash); color: var(--accent-hover); border-color: var(--accent); }
+  /* Phase 6-U108 (2026-05-27): ghost 톤 통일 — settings-inline-btn.ghost 와 매칭. */
   .share-chip.is-active {
-    background: var(--accent);
+    background: var(--surface);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--accent);
+  }
+  .share-chip.is-active:hover {
+    background: var(--accent-wash);
   }
   .share-chip-count {
     margin-left: 4px;
@@ -1886,12 +1930,13 @@
     transition: background 0.12s, border-color 0.12s;
   }
   .share-mgmt-btn:hover { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-hover); }
+  /* Phase 6-U108 (2026-05-27): ghost 톤 통일 — settings-inline-btn.ghost 와 매칭. */
   .share-mgmt-btn.primary {
-    background: var(--accent);
+    background: var(--surface);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--accent);
   }
-  .share-mgmt-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .share-mgmt-btn.primary:hover { background: var(--accent-wash); border-color: var(--accent); }
   .share-mgmt-btn.ghost {
     border-color: transparent;
     background: transparent;
@@ -2849,10 +2894,7 @@
     <span class="text">CatchBox</span>
   </span>
   <span class="header-right">
-    <span class="conn-chip" id="conn-chip" data-state="checking">
-      <span class="dot"></span>
-      <span class="label">확인 중…</span>
-    </span>
+    <!-- Phase 6-U108 (2026-05-27): conn-chip 은 connect pane 안으로 이동 (헤더 깔끔하게). -->
     <!-- Phase 5-R21d (2026-05-23): PC Manager 식 커스텀 컨트롤 (frameless 라 OS 컨트롤 없음) -->
     <button type="button" class="win-ctrl win-min" id="win-min" title="최소화" aria-label="최소화">
       <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
@@ -2866,7 +2908,8 @@
 <div class="body">
 
   <nav class="side">
-    <div class="nav-item active" data-pane="connect" title="연결">
+    <!-- 위 그룹: 연결 / 채팅 / 공유 (Phase 6-U108) -->
+    <div class="nav-item active" data-pane="connect" data-conn="checking" title="연결">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
         <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
@@ -2889,6 +2932,21 @@
       </svg>
       공유
     </div>
+
+    <!-- 사용자 요청 (Phase 6-U108): 하단 2단 구조 (PC Manager 패턴) -->
+    <div class="side-spacer" aria-hidden="true"></div>
+
+    <!-- 하단 그룹: 카페 (외부 링크) / 설정 -->
+    <div class="nav-item nav-item--ext" id="nav-cafe" title="네이버 카페 (사용자 모임)">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17 8h1a4 4 0 0 1 0 8h-1"/>
+        <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/>
+        <line x1="6" y1="2" x2="6" y2="4"/>
+        <line x1="10" y1="2" x2="10" y2="4"/>
+        <line x1="14" y1="2" x2="14" y2="4"/>
+      </svg>
+      카페
+    </div>
     <div class="nav-item" data-pane="settings" title="설정">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
@@ -2902,7 +2960,14 @@
 
     <!-- 연결 -->
     <section class="pane active" data-pane="connect">
-      <div class="pane-title">폰 연결</div>
+      <div class="pane-title-row">
+        <div class="pane-title">폰 연결</div>
+        <!-- Phase 6-U108: 헤더에서 이동 — 연결 메뉴 안에 표시 -->
+        <span class="conn-chip" id="conn-chip" data-state="checking">
+          <span class="dot"></span>
+          <span class="label">확인 중…</span>
+        </span>
+      </div>
       <!-- D9-af (2026-05-25): qr-actions 를 카드 밖으로, info-grid 제거, 이모지 제거. -->
       <div class="qr-card">
         <div id="qr-slot">
@@ -3071,7 +3136,7 @@
     <section class="pane" data-pane="share">
       <!-- Phase 6-U48 (2026-05-26): module-title (큰 H1 + 큰 마진) → pane-title 로 통일.
            연결/설정 pane 과 같은 시작점 보장 (사용자: "컨텐츠 박스 시작위치 통일"). -->
-      <div class="pane-title">공유 관리</div>
+      <div class="pane-title">파일 · 폴더 공유</div>
 
       <!-- Phase 5-R12 (2026-05-23): 외부 공유 마스터 스위치 -->
       <!-- Phase 5-R14 (2026-05-23): UPnP/IPv6 실패 시 두 가지 해결법 카드 추가
@@ -3183,7 +3248,7 @@
           <button class="share-chip is-active" data-filter="all" type="button">전체 <span class="share-chip-count" id="share-count-all">0</span></button>
         </div>
         <div class="share-mgmt-actions" id="share-create-wrap">
-          <button class="share-mgmt-btn primary" id="share-create-btn" title="새 공유 만들기">＋ 만들기</button>
+          <button class="share-mgmt-btn primary" id="share-create-btn" title="새 공유링크 추가">＋ 공유링크 추가</button>
           <div class="share-create-menu" id="share-create-menu" style="display:none">
             <button type="button" class="share-create-menu-item" data-kind="file">파일 선택</button>
             <button type="button" class="share-create-menu-item" data-kind="folder">폴더 선택</button>
@@ -3363,6 +3428,9 @@
   navs.forEach(function (el) {
     el.addEventListener("click", function () {
       var target = el.getAttribute("data-pane");
+      /* Phase 6-U108 (2026-05-27): data-pane 없는 nav-item (예: 카페 외부링크) 은
+         pane 전환 X, active 상태 변경 X. _별도 클릭 핸들러_ (window.open 등) 만 발동. */
+      if (!target) return;
       navs.forEach(function (n) { n.classList.toggle("active", n === el); });
       panes.forEach(function (p) {
         p.classList.toggle("active", p.getAttribute("data-pane") === target);
@@ -3374,6 +3442,14 @@
       // Phase 6-D4 (2026-05-24): 설정 pane 진입 시 config 로드
       if (target === "settings" && window.TraySettings && typeof window.TraySettings.load === "function") {
         try { window.TraySettings.load(); } catch (e) { console.warn("[tray] TraySettings.load failed:", e); }
+      }
+      // Phase 6-U109 (2026-05-27): 채팅 pane 진입 시 메시지 입력창에 자동 focus (커서 깜빡임).
+      //   pane 전환 직후 display:none → display:flex 변경 직후에 focus 하려면 다음 tick 대기.
+      if (target === "chat") {
+        setTimeout(function () {
+          var input = document.getElementById("tubeChatInput");
+          if (input) input.focus();
+        }, 0);
       }
     });
   });
@@ -3871,11 +3947,24 @@
   //   이제 'cb:phone-status' 이벤트 (백엔드 mobile_status WS) 만 듣고 chip 갱신.
   function setConn(state, label) {
     var chip = document.getElementById("conn-chip");
-    if (!chip) return;
-    chip.dataset.state = state;
-    var lbl = chip.querySelector(".label");
-    if (lbl) lbl.textContent = label;
+    if (chip) {
+      chip.dataset.state = state;
+      var lbl = chip.querySelector(".label");
+      if (lbl) lbl.textContent = label;
+    }
+    /* Phase 6-U108 (2026-05-27): 사이드바 _연결_ nav-item 의 와이파이 아이콘 색도 sync. */
+    var navConn = document.querySelector('.nav-item[data-pane="connect"]');
+    if (navConn) navConn.dataset.conn = state;
   }
+
+  /* Phase 6-U108: 카페 nav-item — 네이버 카페 외부 링크 */
+  (function _bindCafeNav() {
+    var el = document.getElementById("nav-cafe");
+    if (!el) return;
+    el.addEventListener("click", function() {
+      window.open("https://cafe.naver.com/catchbox", "_blank");
+    });
+  })();
   function applyChipFromState() {
     var s = (window.V4 && window.V4.phoneStatus) || null;
     if (!s) { setConn("offline", "오프라인"); return; }
@@ -4188,8 +4277,8 @@
       var ready = !!(s && s.external_ready);
       if (enabled) {
         if (ready) {
-          // 정상 ON
-          $sub.textContent = "ON";
+          // 정상 ON — Phase 6-U108 (2026-05-27): "ON" 한 단어 → 사용자 행동 가이드 카피
+          $sub.textContent = "보낼 파일 또는 폴더를 끌어다 놓기";
           $notice.style.display = "none";
           if ($help) $help.style.display = "none";
           if ($warn) {
