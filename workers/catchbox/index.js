@@ -221,6 +221,28 @@ export default {
       return new Response('Not found', { status: 404 });
     }
 
+    // 0-b. Pages 자산 proxy (2026-05-28 v1).
+    //   backend 가 catchbox.co.kr/expired 등 redirect 사용 중 → Worker route 가
+    //   catchbox.co.kr/* 가로채므로 명시적 화이트리스트로 Pages 자산 응답.
+    //   목적: PC OFF / 만료 / 비밀번호 잘못 / 약관 / 개인정보 페이지 유지.
+    //   확장: Pages 에 새 자산 추가 시 이 화이트리스트에 추가.
+    const PAGES_PROXY_PATHS = new Set([
+      '/expired', '/offline', '/privacy', '/terms',
+      '/privacy.html', '/terms.html',
+    ]);
+    if (PAGES_PROXY_PATHS.has(pathname)) {
+      const upstream = `https://catchbox.pages.dev${pathname}`;
+      try {
+        const r = await fetch(upstream, {
+          cf: { cacheTtl: 300, cacheEverything: true },
+        });
+        // 응답 헤더 유지 (Content-Type 등) — Pages 가 정확한 헤더 보냄
+        return new Response(r.body, { status: r.status, headers: r.headers });
+      } catch (e) {
+        return new Response('Page proxy failed', { status: 502 });
+      }
+    }
+
     // 1. 메인 페이지
     if (pathname === '/' || pathname === '') {
       return new Response(LANDING_HTML, {
