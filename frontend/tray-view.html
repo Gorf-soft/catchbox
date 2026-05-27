@@ -169,7 +169,11 @@
     justify-content: space-between;
     padding: 0 0 0 0;
     background: var(--surface);
-    /* border-bottom 없음 — 콘텐츠 그레이 색 차이로 자연 분리 */
+    /* Phase 6-U91 v5 (2026-05-27): box-shadow 로 경계선 보강 (border-bottom 보다
+       다크/라이트 양쪽에 자연스러움). + z-index 로 sticky date-divider 위에 항상. */
+    box-shadow: 0 1px 0 var(--cb-line, rgba(15, 23, 42, 0.08));
+    position: relative;
+    z-index: 30;
     -webkit-app-region: drag;
   }
   .header-right {
@@ -568,6 +572,33 @@
        app.css 의 base 18px 20px → 16px 14px (사용자 명시). */
     padding: 16px 14px !important;
   }
+  /* Phase 6-U91 v4 (2026-05-27): empty-state DOM 자체 제거 패턴 (JS 가 처리).
+     _이전 v2/v3_ 는 _display:none 자식이 :first-child 자리 차지_ 라 모바일/PC 불일치.
+     _이제_ JS _scrollToBottom 안에서 send-empty-state remove_ → CSS 룰 단순. */
+  /* 빈 상태 — send-empty-state 가 유일 자식 → 화면 가운데 */
+  .pane[data-pane="chat"] .chat-body > .send-empty-state {
+    margin-top: auto;
+    margin-bottom: auto;
+  }
+  /* Phase 6-U91 v5 (2026-05-27): sibling selector 패턴 — ChatGPT/Gemini 검수 적용.
+     _이전 :first-child_ 는 .chat-notif-anchor (첫 자식 빈 div, 알림 anchor 용) 에
+     가로채져 매치 안 됨 → PC 만 하단 정렬 실패. "timeline item 중 첫 번째" 기준으로 교체.
+
+     1) 모든 timeline item 기본 margin-top: auto
+     2) 앞에 다른 timeline item 있으면 margin-top: 0 */
+  .pane[data-pane="chat"] .chat-body > :is(.chat-row, .date-divider) {
+    margin-top: auto;
+  }
+  .pane[data-pane="chat"] .chat-body > :is(.chat-row, .date-divider)
+      ~ :is(.chat-row, .date-divider) {
+    margin-top: 0;
+  }
+  /* CSS-only empty-state hide.
+     Phase 6-U94b (2026-05-27): 매치 조건 _.chat-row.tl-row_ 로 좁힘 (진짜 timeline 메시지만).
+     PC 는 _.chat-row_ 가 _engine-update-row, channel-batch_ 등 다른 용도로도 사용 → 너무 넓음. */
+  .pane[data-pane="chat"] .chat-body:has(.chat-row.tl-row) > .send-empty-state {
+    display: none;
+  }
   .pane[data-pane="chat"] .chat-input {
     flex-shrink: 0;
   }
@@ -639,55 +670,71 @@
   /* Phase 6-U45 (2026-05-26): "나와의 채팅" 인트로 카드 — 시스템 메시지 톤.
      chat-body 최상단에 정적 배치 → 메시지가 쌓이면 자연스럽게 위로 흘러감. */
   .send-empty-state { padding: 20px 12px 8px; }
+  /* Phase 6-U90b (2026-05-27): 모바일 히어로 (mobile-hero.html .card-hero--chat) 스타일 카피.
+     다크 베이스 + indigo radial + linear gradient + 큰 box-shadow + 라운드 20px. */
   .chat-intro-card {
-    max-width: 320px;
+    max-width: 340px;
     margin: 0 auto;
-    padding: 18px 18px 16px;
-    background: linear-gradient(180deg, rgba(56,189,248,0.06) 0%, rgba(56,189,248,0.02) 100%);
-    border: 1px solid rgba(56,189,248,0.18);
-    border-radius: 14px;
+    padding: 22px 22px 20px;
+    background:
+      radial-gradient(ellipse at 70% 0%, rgba(99,102,241,0.22) 0%, transparent 60%),
+      linear-gradient(180deg, #0F172A 0%, #0B1322 100%);
+    border: 1px solid rgba(99,102,241,0.28);
+    border-radius: 20px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.28);
     text-align: center;
   }
   .chat-intro-head {
     display: flex; align-items: center; justify-content: center; gap: 8px;
-    margin-bottom: 12px;
-    font-size: 14px; font-weight: 700;
-    color: #38BDF8;
+    margin-bottom: 14px;
+    font-size: 16px; font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #F1F5F9;
   }
-  .chat-intro-icon { font-size: 16px; }
+  .chat-intro-icon { font-size: 18px; }
+  /* 제목 (나와의 채팅) — indigo gradient text (히어로 채팅 카드 톤) */
+  .chat-intro-title {
+    background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    font-weight: 900;
+  }
   .chat-intro-body {
-    margin: 0 0 14px;
-    font-size: 12.5px; line-height: 1.65;
+    margin: 0 0 16px;
+    font-size: 13px; line-height: 1.6;
     color: #cbd5e1;
-    text-align: left;
+    text-align: center;
+    font-weight: 500;
   }
-  .chat-intro-body p { margin: 0 0 6px; }
+  .chat-intro-body p { margin: 0 0 8px; }
   .chat-intro-body p:last-child { margin-bottom: 0; }
-  .chat-intro-body b { color: #e2e8f0; font-weight: 600; }
-  /* 보충 설명 줄 — 본문보다 살짝 작고 흐리게, 노란 액센트로 주의 신호 */
+  .chat-intro-body b { color: #e2e8f0; font-weight: 700; }
+  /* 보충 설명 줄 — 본문보다 살짝 작고 흐리게 */
   .chat-intro-body .chat-intro-note {
-    margin-top: 10px;
-    padding: 8px 10px;
+    margin-top: 12px;
+    padding: 9px 12px;
     background: rgba(251,191,36,0.08);
     border-left: 2px solid rgba(251,191,36,0.55);
-    border-radius: 4px;
+    border-radius: 6px;
     font-size: 11.5px;
     color: #94a3b8;
     line-height: 1.55;
+    text-align: left;
   }
   .chat-intro-body .chat-intro-note b { color: #fbbf24; font-weight: 700; }
+  /* QR — 흰 여백 최소화 (10 → 4) + 라운드 강화 */
   .chat-intro-qr {
-    display: inline-flex; flex-direction: column; align-items: center; gap: 6px;
-    padding: 10px;
+    display: inline-flex;
+    padding: 4px;
     background: #fff;
     border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
   }
   .chat-intro-qr img {
-    width: 140px; height: 140px;
+    width: 150px; height: 150px;
     display: block;
-  }
-  .chat-intro-qr-cap {
-    font-size: 11px; color: #475569; font-weight: 600;
+    border-radius: 6px;
   }
 
   /* ─── 트레이 미니 뷰 폭에 맞춘 이미지 축소 ─── */
@@ -739,9 +786,9 @@
        - 날짜 헤더 (sticky pill, scroll-aware)
        - 말풍선 안 시간 (inline float / overlay absolute)
      ════════════════════════════════════════════════════════════ */
+  /* Phase 6-U95 (2026-05-27): floating 폐기 — 정적 pill (카톡/텔레그램 패턴).
+     sticky + opacity 0 가 _빈 공간_ 부작용 만들어서 정적 보이게 변경. */
   .pane[data-pane="chat"] .date-divider {
-    position: sticky;
-    top: 8px;
     align-self: center;
     display: inline-flex;
     align-items: center;
@@ -756,14 +803,10 @@
     font-weight: 600;
     color: #94A3B8;
     letter-spacing: -0.2px;
-    z-index: 8;
     pointer-events: none;
     box-shadow: 0 2px 6px rgba(0,0,0,0.18);
-    opacity: 0;
-    transition: opacity .25s ease;
     width: fit-content;
   }
-  body.chat-scrolling .pane[data-pane="chat"] .date-divider { opacity: 1; }
   .pane[data-pane="chat"] .date-divider::before,
   .pane[data-pane="chat"] .date-divider::after {
     content: '';
@@ -2895,6 +2938,9 @@
                    _이전_ 빈 상태 = 텅 빔 → 첫 사용자가 "여기 뭐 하는 데지?" 막막.
                    _시스템 메시지_ 톤으로 사용법 안내 + 폰 QR.
                    chat-body 최상단에 정적 배치 → 메시지 쌓이면 자연스럽게 위로 흘러감 (카톡 공지 패턴). -->
+              <!-- Phase 6-U90b (2026-05-27): 카피 + 디자인 모바일 히어로 스타일 카피.
+                   ⚠️ 채팅 QR src = /api/mobile/qr-image?dest=chat (→ /mobile/chat 진입).
+                   연결 QR (qr-slot) = /api/mobile/qr-image (→ /mobile 히어로). _혼동 금지_. -->
               <div class="send-empty-state">
                 <div class="chat-intro-card">
                   <div class="chat-intro-head">
@@ -2902,13 +2948,11 @@
                     <span class="chat-intro-title">나와의 채팅</span>
                   </div>
                   <div class="chat-intro-body">
-                    <p>보낼 <b>파일·폴더</b>를 채팅창에 끌어다 놓으면 폰으로 바로 전송돼요.</p>
-                    <p>폰에서 채팅하려면 아래 QR 을 스캔하세요.</p>
-                    <p class="chat-intro-note">※ 폰이 <b>PC 와 같은 Wi-Fi</b> 에 연결되어 있어야 해요 (LTE·외부망 X).</p>
+                    <p>보낼 <b>파일·폴더</b>를 채팅창에 끌어다 놓으면<br>폰으로 바로 전송돼요.</p>
+                    <p class="chat-intro-note">※ 폰이 <b>PC 와 같은 Wi-Fi</b> 에 연결되어 있어야 해요</p>
                   </div>
                   <div class="chat-intro-qr">
                     <img id="chat-intro-qr-img" alt="채팅 QR" loading="lazy">
-                    <div class="chat-intro-qr-cap">📱 폰으로 스캔</div>
                   </div>
                 </div>
               </div>
@@ -3239,6 +3283,9 @@
             <span class="settings-switch-slider"></span>
           </label>
         </div>
+
+        <!-- Phase 6-U93 (2026-05-27): QR 보안 토큰 옵션 _전면 폐기_ (사용자 결정).
+             출시 후 안정화 시 재검토. backend lan_token.py + frontend lan-token-bind.js 보존. -->
       </section>
 
       <!-- ℹ️ 캐치박스 정보 -->
@@ -3475,6 +3522,7 @@
       var autostartEl = document.getElementById("set-autostart");
       var notifEl = document.getElementById("set-notifications");
       var autoOpenEl = document.getElementById("set-auto-open-folder");
+      // Phase 6-U93 (2026-05-27): LAN 토큰 UI 폐기 — 변수 + setChecked + status badge 제거.
       _safeSetChecked(autostartEl, _cache.autostart_enabled !== false);
       _safeSetChecked(notifEl,     _cache.notifications_enabled !== false);
       // Phase 6-U5: 새 옵션 default = true (퀵쉐어식 친절 — 사용자가 OFF 가능)
@@ -3933,10 +3981,14 @@
           '<img src="' + src +
           '" alt="폰 QR" style="width:100%;height:100%;display:block;border-radius:14px;object-fit:contain;" />';
       }
-      // Phase 6-U45 (2026-05-26): 채팅 인트로 카드 QR 도 동일 endpoint 공유.
-      //   QR 타겟 = http://{lan_ip}:{port}/mobile/chat (api_mobile.py:477).
+      // ⚠️ Phase 6-U90b (2026-05-27): _연결 QR 과 채팅 QR 은 다른 endpoint_.
+      //   연결 QR (qr-slot, 위 src)        = /api/mobile/qr-image            → /mobile (히어로)
+      //   채팅 QR (chat-intro-qr-img, 아래) = /api/mobile/qr-image?dest=chat  → /mobile/chat (직행)
+      //   _절대 src 하나로 공유하지 말 것_. 사용자 요청 (실수 방지).
       var introImg = document.getElementById("chat-intro-qr-img");
-      if (introImg) introImg.src = src;
+      if (introImg) {
+        introImg.src = "/api/mobile/qr-image?dest=chat&t=" + Date.now();
+      }
     }
     function fetchLanUrl() {
       fetch("/api/mobile/qrcode-info", { credentials: "same-origin" })

@@ -41,6 +41,14 @@ DEFAULT_CONFIG = {
     #   PC = base 결정 (save_path_default), 모바일 = album 결정. 실제 저장 = base/album.
     #   빈값 또는 base 직접 자식 아니면 album 무시 → base 직접 저장.
     "save_path_default_album":  "",
+
+    # Phase 6-U93 (2026-05-27): LAN 보안 토큰 _전면 폐기_ (사용자 결정).
+    #   사유: PC ON/OFF 환경 차이로 진단/디버깅 비용 폭증. 출시 후 안정화 시 재검토.
+    #   - backend/lan_token.py 모듈은 _파일 보존_ (재활성 위해).
+    #   - middleware_lan_only.py + lan_token.verify_websocket = 무조건 LAN 통과.
+    #   - api_mobile.py QR URL = `?u=` 부착 안 함.
+    #   - frontend/lan-token-bind.js = _script 로드 X_ (모바일 흔적 0).
+    #   - tray-view 설정 옵션 = 제거.
 }
 
 

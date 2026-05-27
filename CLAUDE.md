@@ -7,6 +7,21 @@
 
 ---
 
+## ⚠️ 절대 혼동 금지 규칙
+
+### QR 코드 2종 — 엔드포인트 다름 (Phase 6-U90b)
+
+| 위치 | 백엔드 endpoint | QR 타겟 URL | 사용자 동선 |
+|---|---|---|---|
+| **연결 pane** (`#qr-slot`) | `/api/mobile/qr-image` | `/mobile` | 히어로 → 보내기/채팅 선택 |
+| **채팅 pane** (`#chat-intro-qr-img`) | `/api/mobile/qr-image?dest=chat` | `/mobile/chat` | 바로 채팅 진입 |
+
+- _src 절대 공유 금지_. 각 pane 의 QR 은 _다른 endpoint 호출_.
+- backend `api_mobile.py` 의 `qrcode-info` / `qr-image` 둘 다 `?dest=chat` query 받음.
+- 옛 사고 (Phase 6-U45): 두 QR 이 _같은 src_ 사용 → 채팅 QR 도 `/mobile` 로 가는 버그. 사용자 명시 후 분리.
+
+---
+
 ## 0. 🎯 MVP 정체성 — _빨리 출시하고 사용자 피드백 받자_
 
 ### 한 줄 정의

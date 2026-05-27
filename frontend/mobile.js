@@ -93,7 +93,17 @@
       if(h>12)h-=12;if(h===0)h=12; return ap+" "+h+":"+String(m).padStart(2,"0");
     } catch(_){return"";}
   }
-  function scrollB() { requestAnimationFrame(function(){$chat.scrollTop=$chat.scrollHeight;}); }
+  // Phase 6-U91 (2026-05-27): scrollB 가 _프로그래밍적_ 으로 scrollTop 변경하면
+  //   scroll event 가 발화돼 _body.chat-scrolling_ 토글 → 메시지 추가마다 헤더 깜빡임.
+  //   _suppress flag_ 로 _다음 scroll event 1회_ 무시 (사용자 손가락 scroll 만 처리).
+  // Phase 6-U94 (2026-05-27): _removeEmptyState 호출 _제거_ — CSS `:has()` 가 hide 처리.
+  //   원인: 진입 직후 scrollB() 호출 → empty-state DOM 영구 제거 → 메시지 없어도 복원 X.
+  //   외부 AI 답변 일치: JS remove 는 redundant, CSS hide 만으로 충분.
+  var _suppressScrollUntil = 0;
+  function scrollB() {
+    _suppressScrollUntil = Date.now() + 80;  // 80ms 동안 들어오는 scroll event 무시
+    requestAnimationFrame(function(){$chat.scrollTop=$chat.scrollHeight;});
+  }
 
   function _renderLinked(text) {
     var e = esc(text);
@@ -1130,10 +1140,14 @@
 
   // Phase 6-U86 v2 (2026-05-27): 스크롤 중에만 날짜 헤더 표시.
   //   chat scroll event → body.chat-scrolling 토글, 800ms 정지 시 fade out.
+  // Phase 6-U91 (2026-05-27): scrollB() 가 프로그래밍적 scroll 시 _suppressScrollUntil_ 로
+  //   해당 event 무시 (사용자 손가락 scroll 만 처리). 메시지 추가마다 헤더 깜빡임 fix.
   (function _bindChatScrollFlag(){
     if (!$chat) return;
     var _scrollTimer = null;
     $chat.addEventListener("scroll", function(){
+      // 프로그래밍 scroll 으로 인한 event 는 무시
+      if (Date.now() < _suppressScrollUntil) return;
       document.body.classList.add("chat-scrolling");
       if (_scrollTimer) clearTimeout(_scrollTimer);
       _scrollTimer = setTimeout(function(){
@@ -1145,11 +1159,13 @@
   // ── 날짜 구분선 (Phase 6-U86 2026-05-27) ──
   //   형식: "5월 27일" (요일/연도 제거 — 단순화).
   //   sticky pill 형태로 ─── M월 D일 ─── 표시 (CSS ::before / ::after 가 dash).
-  function addDateDiv(d) {
+  // Phase 6-U92 (2026-05-27): dataset.day 부여 — 중복 가드용 식별자.
+  function addDateDiv(d, dayKey) {
     d = d || new Date();
     var el = document.createElement("div");
     el.className = "date-divider";
     el.textContent = (d.getMonth()+1) + "월 " + d.getDate() + "일";
+    if (dayKey) el.dataset.day = dayKey;
     $chat.appendChild(el);
   }
 
@@ -1174,14 +1190,21 @@
 
   // 메시지 추가 직전 호출 — ts 의 _날짜_ 가 이전 메시지와 다르면 날짜 헤더 자동 삽입.
   //   초기 로드 (loadChatHistory) 와 실시간 추가 (catchlink_new) 양쪽 대응.
+  // Phase 6-U92 (2026-05-27): _lastMsgDay 캐시 + DOM 안 같은 dayKey 있는지 가드 (이중 안전).
+  //   원인: catchlink_clear 시 .date-divider 잔존 → 다음 메시지 시 중복 추가 → 2개 보임 (사용자 확진).
   var _lastMsgDay = "";
   function _maybeInsertDateHeader(tsSec) {
     var d = new Date((tsSec || 0) * 1000);
     if (!tsSec || isNaN(d.getTime())) return;
     var dayKey = d.getFullYear() + "-" + (d.getMonth()+1) + "-" + d.getDate();
     if (dayKey === _lastMsgDay) return;
+    // 추가 안전망: DOM 안 이미 같은 dayKey 의 date-divider 있으면 skip + 캐시만 갱신
+    if ($chat.querySelector('.date-divider[data-day="'+dayKey+'"]')) {
+      _lastMsgDay = dayKey;
+      return;
+    }
     _lastMsgDay = dayKey;
-    addDateDiv(d);
+    addDateDiv(d, dayKey);
   }
 
   // ── CTA dismiss ──
@@ -1469,6 +1492,7 @@
     if (_existingRow) {
       _existingRow.replaceWith(row);
     } else {
+      // Phase 6-U94 (2026-05-27): _removeEmptyState 호출 폐기 — CSS `:has()` 가 hide 처리.
       // 신규 추가 — 날짜 헤더 자동 삽입 (이전 메시지와 _다른 날_ 이면 헤더)
       _maybeInsertDateHeader(m.ts);
       $chat.appendChild(row);
@@ -1591,6 +1615,10 @@
     var urlM=text.match(URL_RE); var hasUrl=urlM&&urlM.length>0; var firstUrl=hasUrl?urlM[0]:"";
     // Phase 1C v3 revised (2026-04-18): 사전 clientId → data-mid 로 즉시 심어 race 해소.
     var clientId = "mcli_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+    // Phase 6-U96 (2026-05-27): _local row 추가 직전_ date-divider 자동 삽입.
+    //   _이전_ self-row 가 data-mid 로 stamp → broadcast 시 _existingRow 매칭 → replaceWith only
+    //   → _maybeInsertDateHeader 안 호출 → _보낸 쪽_ 에 date-divider 안 생김 (사용자 보고).
+    _maybeInsertDateHeader(Date.now() / 1000);
     var localRow;
     if(hasUrl && text===firstUrl) {
       _addLinkBubble(firstUrl, true);
@@ -2011,6 +2039,7 @@
     row.innerHTML='<div class="msg-card tl-bubble" id="'+mid+'-bbl">'+previewHtml+
       '<div class="upload-progress" id="'+progId+'"><div class="upload-progress-fill" id="'+progId+'-fill"></div></div>'+
       '<div class="upload-pct" id="'+progId+'-pct">0%</div></div>';
+    // Phase 6-U94 (2026-05-27): _removeEmptyState 호출 폐기 — CSS `:has()` 가 hide 처리.
     // 신규 추가 시 날짜 헤더 자동 삽입 (실시간 업로드 path)
     _maybeInsertDateHeader(Date.now() / 1000);
     $chat.appendChild(row); scrollB();
@@ -2895,8 +2924,12 @@
       if (el) el.remove();
     }
     // Stage 5-C (2026-04-19): 타임라인 전체 클리어 — PC 에서 🗑 눌렀을 때 폰도 함께 비움.
+    // Phase 6-U92 (2026-05-27): .date-divider 도 함께 remove + _lastMsgDay reset.
+    //   _이전_ msg-row 만 remove → date-divider 잔존 → 다음 메시지 시 중복 추가 → 2개 보임.
     else if (data.type === "catchlink_clear") {
       document.querySelectorAll('.msg-row.tl-row').forEach(function(el){ el.remove(); });
+      document.querySelectorAll('#chat .date-divider').forEach(function(el){ el.remove(); });
+      _lastMsgDay = "";
     }
     else if (data.type === "clipboard_from_pc") {
       // 레거시 이벤트 — 무시 (catchlink_new 가 렌더 담당)
@@ -3042,7 +3075,10 @@
   // ── 초기화 ──
   _log("v2 init");
   (async function(){
-    addDateDiv();
+    // Phase 6-U97 (2026-05-27): _addDateDiv() 호출 폐기_ — 옛 패턴 (페이지 진입 시 무조건
+    //   today date-divider 추가) 이 _고정 헤더 1개 잔존_ 버그 원인.
+    //   _이제_ 첫 메시지 시점 자동 추가 (Phase 6-U92, U96) 패턴으로 충분.
+    //   대화 지운 후 진입 = 0 헤더, 첫 메시지 시 1 헤더 자동 추가.
     await loadChatHistory();
     if(!_historyLoaded) showOnboarding();
     // V3 MOBILE-V3-UNIFY: 전역 자동 캐치 설정 초기 동기화

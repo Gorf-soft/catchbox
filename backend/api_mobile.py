@@ -452,14 +452,17 @@ async def mobile_qrcode_info(request: Request):
     # Stage M01-S (2026-04-20): LAN IP 동적 갱신 (Wi-Fi 변경/VPN 대응).
     from backend.mobile_transfer import refresh_lan_ip
     lan_ip = refresh_lan_ip(state)
-    # Phase 6-U50 (2026-05-26): LAN Token Gate — ?u={lan_token} 부착.
-    from backend.lan_token import get_lan_token_store
-    lan_tok = get_lan_token_store(state).token
-    url    = f"http://{lan_ip}:{state.port}/mobile?u={lan_tok}"
+    # ⚠️ Phase 6-U90b (2026-05-27): _연결 QR vs 채팅 QR 엔드포인트 차이_ (사용자 명시).
+    #   /mobile      = 연결 pane QR (히어로 — 보내기/채팅 선택 진입)
+    #   /mobile/chat = 채팅 pane QR (바로 채팅 진입)
+    # Phase 6-U93 (2026-05-27): LAN Token 폐기 — URL 깨끗 (?u= 부착 X).
+    dest = (request.query_params.get("dest") or "").strip().lower()
+    path = "/mobile/chat" if dest == "chat" else "/mobile"
+    url = f"http://{lan_ip}:{state.port}{path}"
     return {
         "success":      True,
         "url":          url,
-        "qr_image_url": "/api/mobile/qr-image",
+        "qr_image_url": "/api/mobile/qr-image" + (f"?dest={dest}" if dest else ""),
     }
 
 
@@ -477,12 +480,15 @@ async def mobile_qr_image(request: Request):
     # Phase 6-U51 (2026-05-26): QR URL = /mobile (히어로) 로 환원. _이전_ /mobile/chat
     #   직행 패턴은 mobile-hero (보내기/채팅 선택 화면) 폐기 시 의도였으나, 현재 hero 가
     #   다시 진입점 — 사용자가 보내기/채팅 골라야 함. qrcode-info 의 url 과도 일치.
-    # Phase 6-U50 (2026-05-26): LAN Token Gate — ?u={lan_token} 부착.
+    # ⚠️ Phase 6-U90b (2026-05-27): _연결 QR vs 채팅 QR 엔드포인트 차이_ (사용자 명시).
+    #   /mobile      = 연결 pane QR (히어로 — 보내기/채팅 선택 진입)
+    #   /mobile/chat = 채팅 pane QR (바로 채팅 진입)
+    # Phase 6-U93 (2026-05-27): LAN Token 폐기 — URL 깨끗 (?u= 부착 X).
     from backend.mobile_transfer import refresh_lan_ip
-    from backend.lan_token import get_lan_token_store
     lan_ip = refresh_lan_ip(state)
-    lan_tok = get_lan_token_store(state).token
-    url    = f"http://{lan_ip}:{state.port}/mobile?u={lan_tok}"
+    dest = (request.query_params.get("dest") or "").strip().lower()
+    path = "/mobile/chat" if dest == "chat" else "/mobile"
+    url = f"http://{lan_ip}:{state.port}{path}"
     try:
         import qrcode as _qrcode  # type: ignore
         import io as _io

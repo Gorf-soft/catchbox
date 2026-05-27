@@ -91,10 +91,18 @@
     function _toast(msg, variant) {
       try { if (typeof showToast === 'function') showToast(msg, variant); } catch(_) {}
     }
+    // Phase 6-U91 (2026-05-27): scrollB suppress.
+    // Phase 6-U94 (2026-05-27): _removeSendEmptyState 호출 _제거_ — CSS `:has()` 가 hide 처리.
+    //   원인: 진입 직후 _scrollToBottom() 호출 → empty-state DOM 영구 제거 → 복원 X.
+    let _suppressPcScrollUntil = 0;
     function _scrollToBottom() {
       const b = document.getElementById('chat-body');
-      if (b) b.scrollTop = b.scrollHeight;
+      if (!b) return;
+      _suppressPcScrollUntil = Date.now() + 80;
+      b.scrollTop = b.scrollHeight;
     }
+    T._suppressScrollNow = function(){ _suppressPcScrollUntil = Date.now() + 80; };
+    T._isScrollSuppressed = function(){ return Date.now() < _suppressPcScrollUntil; };
 
     // ---- API ----------------------------------------------------------
     async function _api(path, opts) {
@@ -871,6 +879,9 @@
           return '<a class="msg-link" href="' + u + '" target="_blank" rel="noopener">' + u + '</a>' + trail;
         });
         linkedSafe = linkedSafe.replace(/\r?\n/g, '<br>');
+        // Phase 6-U96 (2026-05-27): local row 추가 직전 date-divider 자동 삽입
+        //   (_existingRow 매칭으로 replaceWith only 되어 _maybePcInsertDateHeader 미호출 fix).
+        _maybePcInsertDateHeader(Date.now() / 1000);
         body.insertAdjacentHTML('beforeend',
           `<div class="chat-row right tl-row" data-mid="${clientId}">
             <div class="chat-col">
@@ -915,6 +926,8 @@
       // v5.2 (2026-04-26): chat-row 먼저 insert → catchlink/post 는 fire-and-forget.
       //   await 으로 fetch 막으면 broadcast 가 chat-row 추가보다 먼저 도착해서 중복 발생.
       //   text 분기와 동일 패턴 (insert → fetch).
+      // Phase 6-U96 (2026-05-27): local row 추가 직전 date-divider 자동 삽입.
+      _maybePcInsertDateHeader(Date.now() / 1000);
       body.insertAdjacentHTML('beforeend',
         `<div class="chat-row right" data-mid="${cardId}">
           <div class="chat-col">
@@ -1160,7 +1173,12 @@
         const body = document.getElementById('chat-body');
         // 2026-05-21: .tl-onboard (온보드 빈상태 pseudo-row) 는 제외 — clear 후
         //   .send-empty-state 가 자동 노출되어야 함 (안내 텍스트 유지).
-        if (body) body.querySelectorAll('.chat-row:not(.tl-onboard)').forEach(el => el.remove());
+        // Phase 6-U92 (2026-05-27): .date-divider 도 함께 remove + _lastPcMsgDay reset.
+        if (body) {
+          body.querySelectorAll('.chat-row:not(.tl-onboard)').forEach(el => el.remove());
+          body.querySelectorAll('.date-divider').forEach(el => el.remove());
+        }
+        try { _lastPcMsgDay = ''; } catch(_){}
         if (typeof _renderOnboarding === 'function') _renderOnboarding();
         return;
       }
@@ -1863,12 +1881,14 @@
 
     // ── Phase 6-U86 v3 (2026-05-27) PC 트레이뷰 timeline 헬퍼 ──
     let _lastPcMsgDay = '';
-    function _addPcDateDiv(d) {
+    // Phase 6-U92 (2026-05-27): dataset.day 부여 — 중복 가드용 식별자.
+    function _addPcDateDiv(d, dayKey) {
       const body = document.getElementById('chat-body');
       if (!body) return;
       const el = document.createElement('div');
       el.className = 'date-divider';
       el.textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+      if (dayKey) el.dataset.day = dayKey;
       body.appendChild(el);
     }
     function _maybePcInsertDateHeader(tsSec) {
@@ -1876,8 +1896,14 @@
       if (!tsSec || isNaN(d.getTime())) return;
       const dayKey = d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate();
       if (dayKey === _lastPcMsgDay) return;
+      // Phase 6-U92: DOM 안 이미 같은 dayKey 의 date-divider 있으면 skip (이중 안전망)
+      const body = document.getElementById('chat-body');
+      if (body && body.querySelector('.date-divider[data-day="' + dayKey + '"]')) {
+        _lastPcMsgDay = dayKey;
+        return;
+      }
       _lastPcMsgDay = dayKey;
-      _addPcDateDiv(d);
+      _addPcDateDiv(d, dayKey);
     }
     function _detectPortraitGridPc(rootEl) {
       if (!rootEl || !rootEl.querySelectorAll) return;
@@ -1895,12 +1921,14 @@
       });
     }
     // chat-body scroll → body.chat-scrolling 토글 (날짜 헤더 fade in/out)
+    // Phase 6-U91 (2026-05-27): 프로그래밍적 scroll (메시지 추가 _scrollToBottom_) 은 무시.
     (function _bindPcChatScroll(){
       const cb = document.getElementById('chat-body');
       if (!cb || cb._scrollFlagBound) return;
       cb._scrollFlagBound = true;
       let _t = null;
       cb.addEventListener('scroll', () => {
+        if (T._isScrollSuppressed && T._isScrollSuppressed()) return;
         document.body.classList.add('chat-scrolling');
         if (_t) clearTimeout(_t);
         _t = setTimeout(() => document.body.classList.remove('chat-scrolling'), 800);

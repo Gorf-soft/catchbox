@@ -46,6 +46,10 @@
       background: #ffffff;
       border-bottom: 1px solid #f1eee5;
       flex-shrink: 0;
+      /* Phase 6-U91 v5 (2026-05-27): z-index 로 sticky date-divider 위에 항상 (경계선 보장) */
+      position: relative;
+      z-index: 30;
+      box-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
     }
     /* Phase 6-U20 (2026-05-26): PC 트레이뷰 .brand 패턴 통일.
        Phase 6-U22 (2026-05-26): 클릭 시 모바일 메인으로 이동 (cursor + tap feedback). */
@@ -193,7 +197,12 @@
       50% { opacity: 0.3; }
     }
 
-    /* ── 피드 영역 (구 채팅) ── */
+    /* ── 피드 영역 (구 채팅) ──
+       Phase 6-U91 v2 (2026-05-27): _justify-content: flex-end_ 는 overflow-y: auto 와
+       충돌 — 메시지가 많아지면 _첫 메시지가 container 위로 잘려서 스크롤 못 함_.
+       해결: stretch 유지 + 첫 자식 _margin-top: auto_ 트릭.
+       - 메시지 적음 → margin-top auto 가 _남은 공간 흡수_ → 하단 정렬
+       - 메시지 많음 → margin-top auto 가 0 으로 squash → 정상 스크롤 */
     #chat {
       flex: 1;
       overflow-y: auto;
@@ -204,12 +213,77 @@
       gap: 12px;
       -webkit-overflow-scrolling: touch;
     }
+    /* Phase 6-U91 v4 (2026-05-27): empty-state DOM 자체 제거 패턴 (JS 가 처리).
+       _이전 v2/v3_ 는 _display:none 자식이 :first-child 자리 차지_ 해서
+       _.msg-row 가 두 번째_ 라 margin-top auto 못 받음 → 중간 들뜸.
+       _이제_ JS 가 첫 메시지 시 _empty-state DOM remove_ → CSS 룰 단순.
+       모든 경우에 _보이는 첫 자식_ = 진짜 첫 자식 = 정확히 적용. */
+    /* 빈 상태 — chat-empty-state 가 _유일한_ 자식 → 화면 가운데 */
+    #chat > .chat-empty-state {
+      align-self: center;
+      max-width: 320px;
+      padding: 28px 24px;
+      background:
+        radial-gradient(ellipse at 70% 0%, rgba(99,102,241,0.18) 0%, transparent 60%),
+        linear-gradient(180deg, rgba(15,23,42,0.6) 0%, rgba(11,19,34,0.6) 100%);
+      border: 1px solid rgba(99,102,241,0.22);
+      border-radius: 20px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+      text-align: center;
+      margin-top: auto;
+      margin-bottom: auto;
+    }
+    /* Phase 6-U91 v5 (2026-05-27): sibling selector 패턴 — ChatGPT/Gemini 검수 적용.
+       _이전 :first-child_ 는 _DOM 첫 자식_ 기준 (PC chat-notif-anchor 같은 _장식 자식_ 에
+       가로채짐). _이제 "timeline item 중 첫 번째"_ 만 잡음 = 진짜 의도.
 
-    /* ── 날짜 구분선 (Phase 6-U86 v2 2026-05-27) ──
-       형식: ─── 5월 27일 ─── · sticky pill · 스크롤 중에만 표시 (자동 fade out) */
+       1) 모든 timeline item 기본 margin-top: auto (첫 번째가 남은 공간 흡수)
+       2) 앞에 다른 timeline item 있으면 margin-top: 0 (sibling reset) */
+    #chat > :is(.msg-row, .date-divider) {
+      margin-top: auto;
+    }
+    #chat > :is(.msg-row, .date-divider)
+        ~ :is(.msg-row, .date-divider) {
+      margin-top: 0;
+    }
+    /* CSS-only empty-state hide.
+       Phase 6-U94b (2026-05-27): 매치 조건을 _.msg-row.tl-row_ 로 좁힘 (진짜 timeline 메시지만).
+       _이전 `:is(.msg-row, .date-divider)`_ 는 너무 넓어서 일시 추가되는 .msg-row 또는
+       .date-divider 가 깜박 트리거. _.tl-row_ 보장 시 영구 메시지만 hide. */
+    #chat:has(.msg-row.tl-row) > .chat-empty-state {
+      display: none;
+    }
+    .chat-empty-icon {
+      font-size: 32px;
+      margin-bottom: 10px;
+      opacity: 0.9;
+    }
+    .chat-empty-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+    .chat-empty-body {
+      font-size: 13px;
+      font-weight: 500;
+      color: #94a3b8;
+      line-height: 1.55;
+    }
+    /* 메시지 1개라도 있으면 빈 상태 카드 숨김 (메시지 영역 확보) */
+    #chat:has(.msg-row) .chat-empty-state {
+      display: none;
+    }
+
+    /* ── 날짜 구분선 (Phase 6-U95 2026-05-27) ──
+       형식: ─── 5월 27일 ─── · 정적 pill (카톡/텔레그램 패턴).
+       Phase 6-U95: floating 폐기 — sticky + opacity 0 가 _빈 공간_ 부작용 만들어서.
+       이제 _메시지 사이 구분선_ 으로 항상 보임 (공간 차지 의도된 동작). */
     .date-divider {
-      position: sticky;
-      top: 8px;
       align-self: center;
       display: inline-flex;
       align-items: center;
@@ -224,15 +298,9 @@
       font-weight: 600;
       color: #94A3B8;
       letter-spacing: -0.2px;
-      z-index: 8;
       pointer-events: none;
       box-shadow: 0 2px 6px rgba(0,0,0,0.18);
-      /* Phase 6-U86 v2: 스크롤 중에만 보이도록 — body.chat-scrolling 일 때만 노출.
-         정지 상태에선 fade out 으로 시선 방해 제거. */
-      opacity: 0;
-      transition: opacity .25s ease;
     }
-    body.chat-scrolling .date-divider { opacity: 1; }
     .date-divider::before,
     .date-divider::after {
       content: '';
@@ -2436,7 +2504,7 @@
     .og-card-title, .og-title { color: #F1F5F9 !important; }
     .og-card-desc, .og-desc, .og-card-host { color: #94A3B8 !important; }
     .og-card-img { background: #0F172A !important; }
-    /* 날짜 구분선 — Phase 6-U86 (2026-05-27): sticky pill 다크 톤 */
+    /* 날짜 구분선 — Phase 6-U95 (2026-05-27): 정적 pill 다크 톤 */
     .date-divider {
       color: #94A3B8 !important;
       background: rgba(7, 11, 20, 0.78) !important;
@@ -2677,8 +2745,15 @@
       </div>
     </div>
 
-    <!-- 채팅 영역 (단일) -->
-    <div id="chat"></div>
+    <!-- 채팅 영역 (단일) — Phase 6-U91 v2 (2026-05-27): 빈 상태 안내 카드.
+         메시지 1개 이상 = CSS :has(.msg-row) 로 자동 숨김. -->
+    <div id="chat">
+      <div class="chat-empty-state" id="chat-empty-state">
+        <div class="chat-empty-icon">💬</div>
+        <div class="chat-empty-title">나와의 채팅</div>
+        <div class="chat-empty-body">메시지·파일·링크를 자유롭게 주고받아요</div>
+      </div>
+    </div>
 
     <!-- Phase 6-U20 (2026-05-26): PC 트레이뷰 ci-input-wrap 패턴 통일.
          + 버튼을 input 라운드 테두리 안에 묶음. placeholder "메시지 입력". -->
@@ -2861,7 +2936,7 @@
   <!-- Phase 6-U33 (2026-05-26): inline_player.js 참조 제거 — 파일 자체 없어 404 발생하던 잔재. -->
   <!-- Phase 6-D2 (2026-05-24): UnifiedUploader — 50MB+ 자동 chunked + 채팅 기본폴더 chat -->
   <!-- Phase 6-U50 (2026-05-26): LAN Token Gate — _가장 먼저_ 로드해서 fetch/WS wrapping. -->
-  <script src="/static/lan-token-bind.js"></script>
+  <!-- Phase 6-U93 (2026-05-27): lan-token-bind.js 폐기 (LAN 토큰 전면 폐기) -->
   <script src="/static/lib/uploader.js"></script>
   <!-- Phase 6-U85 v4 (2026-05-27): cache-bust — long-press 핸들러 캐시 회피 -->
   <script src="/static/mobile.js?v=20260527-lp4"></script>

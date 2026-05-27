@@ -162,7 +162,9 @@ def verify_websocket(websocket, app_state) -> bool:
     # 외부 IP — WS 는 외부 share 화이트리스트 없음, 차단
     if not (ip.is_private or ip.is_link_local):
         return False
-    # LAN — cookie / ?u= query / X-CatchBox-Lan-Token header 순서 검증
+    # Phase 6-U93 (2026-05-27): LAN 토큰 검증 _전면 폐기_ — 무조건 통과.
+    return True
+    # === 옛 토큰 검증 (재활성 시 복원) ===
     store = get_lan_token_store(app_state)
 
     # 1차: cookie (가장 흔한 케이스 — HTTP 진입 시 발급된 session 자동 동봉)

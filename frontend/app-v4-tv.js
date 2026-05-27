@@ -563,20 +563,20 @@
       menu.querySelectorAll('[data-msg-only="1"]').forEach((el) => {
         el.style.display = isMsg ? '' : 'none';
       });
-      // 텍스트/URL 메시지는 path 없으므로 reveal/copy/save 비활성 (회색 + click no-op)
+      // 텍스트/URL 메시지는 path 없으므로 reveal/save 숨김.
+      // Phase 6-U89-e (2026-05-27): copy 는 _msg_id 있으면 항상 노출_ —
+      //   path 있으면 파일 복사 (Ctrl+V 탐색기), 없으면 텍스트/URL 클립보드 복사.
       const hasPath = !!(it.local_path || it.source_id);
-      ['reveal','copy','save'].forEach((act) => {
+      ['reveal','save'].forEach((act) => {
         const el = menu.querySelector('[data-action="'+act+'"]');
         if (!el) return;
-        if (hasPath) {
-          el.style.display = '';
-          el.style.opacity = '';
-          el.style.pointerEvents = '';
-        } else {
-          // path 없는 텍스트 메시지에서는 path-aware 항목 자체 _숨김_ (회색 비활성 대신 깔끔하게)
-          el.style.display = 'none';
-        }
+        el.style.display = hasPath ? '' : 'none';
       });
+      const copyEl = menu.querySelector('[data-action="copy"]');
+      if (copyEl) {
+        // msg 메시지 = 항상 복사 가능 (텍스트 fallback). non-msg 면 path 필요.
+        copyEl.style.display = (isMsg || hasPath) ? '' : 'none';
+      }
       // 모든 항목이 숨겨지면 메뉴 자체 안 열기 (방어)
       const visible = menu.querySelectorAll('.lb-menu-item:not([style*="display: none"])').length;
       if (!visible) { _menuCtx = null; return; }
@@ -651,10 +651,48 @@
           const j = await postJson('/api/catchlink/reveal', payload());
           if (!j.success) V4.toast('폴더 열기 실패: ' + (j.error || ''), 'error');
         } else if (action === 'copy') {
-          if (!havePathLike) { V4.toast('파일 식별 정보 없음', 'info'); return; }
-          const j = await postJson('/api/catchlink/copy-file', payload());
-          if (j.success) V4.toast('📋 파일 복사됨 — 탐색기에 Ctrl+V', 'info');
-          else V4.toast('복사 실패: ' + (j.error || ''), 'error');
+          // Phase 6-U89-e (2026-05-27): path 있으면 파일 복사, 없으면 텍스트/URL 클립보드 복사.
+          if (havePathLike) {
+            const j = await postJson('/api/catchlink/copy-file', payload());
+            if (j.success) V4.toast('📋 파일 복사됨 — 탐색기에 Ctrl+V', 'info');
+            else V4.toast('복사 실패: ' + (j.error || ''), 'error');
+          } else {
+            // 텍스트/URL 메시지 — DOM 에서 추출 (URL 우선, fallback = tl-body textContent)
+            if (!msgId) { V4.toast('복사할 내용 없음', 'info'); return; }
+            const row = document.querySelector(`.chat-row[data-mid="${msgId}"]`);
+            if (!row) { V4.toast('메시지 못 찾음', 'info'); return; }
+            const linkEl = row.querySelector('.msg-link');
+            let txt = '';
+            if (linkEl) {
+              txt = linkEl.getAttribute('href') || linkEl.textContent || '';
+            } else {
+              const bodyEl = row.querySelector('.tl-body');
+              if (bodyEl) {
+                // .msg-time-inline 제외하고 본문만
+                const clone = bodyEl.cloneNode(true);
+                clone.querySelectorAll('.msg-time-inline, .msg-time-overlay').forEach(n => n.remove());
+                txt = (clone.textContent || '').trim();
+              }
+            }
+            if (!txt) { V4.toast('복사할 텍스트 없음', 'info'); return; }
+            try {
+              await navigator.clipboard.writeText(txt);
+              V4.toast('📋 복사됨', 'info');
+            } catch (e) {
+              // fallback (HTTP / 권한 거부 환경) — textarea + execCommand
+              try {
+                const ta = document.createElement('textarea');
+                ta.value = txt; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+                document.body.appendChild(ta); ta.select();
+                const ok = document.execCommand && document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (ok) V4.toast('📋 복사됨', 'info');
+                else V4.toast('복사 실패: ' + e.message, 'error');
+              } catch (e2) {
+                V4.toast('복사 실패: ' + e2.message, 'error');
+              }
+            }
+          }
         } else if (action === 'save') {
           if (!havePathLike) { V4.toast('파일 식별 정보 없음', 'info'); return; }
           V4.toast('저장 위치 선택창 열림…', 'info');
