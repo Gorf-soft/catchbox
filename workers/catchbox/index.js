@@ -365,14 +365,10 @@ export default {
       // 5-2. 일반 브라우저 → KV 조회 → PC IP redirect
       const kvRaw = await env.TOKEN_IP_MAP.get(token);
       if (!kvRaw) {
-        return new Response(
-          `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>PC 꺼짐</title>
-          <style>body{font-family:-apple-system,sans-serif;background:#070B14;color:#F8FAFC;
-          display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:20px}
-          h2{color:#38BDF8;margin-bottom:12px}p{color:#94A3B8}</style></head>
-          <body><div><h2>PC 가 꺼져있어요</h2><p>호스트 PC 의 캐치박스가 실행 중이지 않습니다.<br>잠시 후 다시 시도해주세요.</p></div></body></html>`,
-          { status: 404, headers: { 'content-type': 'text/html; charset=UTF-8' } }
-        );
+        // 2026-05-28 v1: 인라인 HTML 대신 Pages /offline 으로 redirect.
+        //   Pages 자산이 System Blue v2 디자인 + 일러스트 + OG 메타 모두 갖춤.
+        //   PAGES_PROXY_PATHS 화이트리스트가 /offline 처리 (cacheTtl 300s).
+        return Response.redirect('https://catchbox.co.kr/offline', 302);
       }
 
       let origin;
