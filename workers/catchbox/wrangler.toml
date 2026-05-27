@@ -1,0 +1,42 @@
+#:schema node_modules/wrangler/config-schema.json
+# Cloudflare Worker — catchbox (v1, 2026-05-28 새 시작)
+#
+# 목적:
+#   catchbox.co.kr/* 라우트 단일 처리 — 서브도메인 방식 폐기.
+#   봇 트래픽 99% 차단 (CT log trigger 제거).
+#
+# 라우트:
+#   catchbox.co.kr/                 → 간단 랜딩 (Windows 다운로드 안내)
+#   catchbox.co.kr/api/register     → PC 가 token+IP 등록 (KV PUT)
+#   catchbox.co.kr/s/{token}?k=...  → KV 조회 후 PC IP 로 302 redirect
+#                                    + OG bot 감지 → KV[OG_META] 조회 → OG HTML 응답
+#   catchbox.co.kr/og-share.png     → (Phase 2 — 정적 자산, 지금은 placeholder)
+#   그 외 (.env, actuator 등 봇 path) → 404 즉시 종료
+#
+# 배포:
+#   cd C:\SearchMong\v1\workers\catchbox
+#   npx wrangler deploy
+#
+# KV namespace:
+#   TOKEN_IP_MAP_V1  — token → {"origin":"IP:port","ts":...}
+#                       PC 가 부팅 시 register (옛 7eeaf8c9... 와 무관, 새 ID)
+#   OG_META          — token → {"folder","count","size","type","ts"}
+#                       공유링크 생성 시 PC 가 PUT (옛 62198eff... 그대로 사용)
+
+name = "catchbox"
+main = "index.js"
+compatibility_date = "2026-04-29"
+
+# 라우트 — catchbox.co.kr 메인 도메인만. *.catchbox.co.kr 와일드카드 _제거_ (봇 자석 폐기).
+routes = [
+  { pattern = "catchbox.co.kr/*", zone_name = "catchbox.co.kr" },
+]
+
+# KV 바인딩
+[[kv_namespaces]]
+binding = "TOKEN_IP_MAP"
+id = "05b1a8ba170244dabb9f0bf03f584e61"
+
+[[kv_namespaces]]
+binding = "OG_META"
+id = "62198eff867e47e6967f2270a23771a4"

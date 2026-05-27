@@ -14,14 +14,20 @@ V5 endpoints (/api/v5/share/*)
 V4 엔드포인트는 별도 파일(api_share.py) 에 그대로 유지.
 프런트가 V5 로 전환되면 V4 엔드포인트는 Phase 4 에서 제거.
 
-NOTE: V5 link 변경(추가/수정/삭제) 은 Cloudflare KV 를 _건드리지 않습니다_.
-KV 에는 user_token 1개만 영구 등록되어 있고, link 는 PC 단독으로 처리.
+NOTE (2026-05-28 v1 update):
+  공유링크 발급/삭제 시 Worker KV OG_META 에 OG 메타 동기화 추가.
+  카톡 봇 미리보기 fetch 시 Worker 가 정적 OG HTML 응답 → PC fetch 0.
+  KV 키 = "{user_token}:{link.key}" 로 공유링크별 독립 OG meta.
+
+  share URL 형식 (2026-05-28): https://catchbox.co.kr/s/{user_token}?k={link.key}
+  옛 형식 ({user_token}.catchbox.co.kr/{link.key}) 폐기 — CT log 봇 트래픽 차단.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Request
@@ -30,6 +36,112 @@ from fastapi.responses import JSONResponse
 logger = logging.getLogger("catchbox.api_share_v5")
 
 router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# OG meta 헬퍼 (2026-05-28 v1)
+# 공유링크별 폴더 메타 (이름·개수·용량·종류) 를 Worker KV 에 동기화.
+# 카톡 미리보기 신뢰감 향상 (사진관 / 영상편집자 B2B 타겟).
+# ---------------------------------------------------------------------------
+
+_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif", ".bmp", ".tiff"}
+_VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv", ".flv"}
+
+
+def _scan_scope_for_og(scope_path: Path) -> dict:
+    """폴더/파일 스캔해 OG meta 데이터 추출.
+
+    반환: {folder, count, size_mb, type} — Worker 가 카톡 미리보기에 사용.
+    실패 시 빈 dict → Worker 가 기본 OG 응답 (캐치박스 공유).
+    """
+    try:
+        if not scope_path.exists():
+            return {}
+
+        # 단일 파일 케이스
+        if scope_path.is_file():
+            try:
+                size = scope_path.stat().st_size
+            except OSError:
+                size = 0
+            ext = scope_path.suffix.lower()
+            type_ = "사진" if ext in _PHOTO_EXTS else "영상" if ext in _VIDEO_EXTS else "파일"
+            return {
+                "folder": scope_path.name,
+                "count": 1,
+                "size_mb": round(size / (1024 * 1024), 2),
+                "type": type_,
+            }
+
+        # 폴더 케이스 — recursive scan
+        count = 0
+        total_size = 0
+        photo_count = 0
+        video_count = 0
+        for f in scope_path.rglob("*"):
+            try:
+                if not f.is_file():
+                    continue
+                count += 1
+                total_size += f.stat().st_size
+                ext = f.suffix.lower()
+                if ext in _PHOTO_EXTS:
+                    photo_count += 1
+                elif ext in _VIDEO_EXTS:
+                    video_count += 1
+            except OSError:
+                continue
+
+        # 콘텐츠 종류 판별
+        if count > 0:
+            if photo_count / count > 0.8:
+                type_ = "사진"
+            elif video_count / count > 0.8:
+                type_ = "영상"
+            elif (photo_count + video_count) / count > 0.5:
+                type_ = "사진·영상"
+            else:
+                type_ = "파일"
+        else:
+            type_ = "파일"
+
+        return {
+            "folder": scope_path.name or "공유 폴더",
+            "count": count,
+            "size_mb": round(total_size / (1024 * 1024), 2),
+            "type": type_,
+        }
+    except Exception:
+        logger.debug("[og_meta] scope scan failed for %s", scope_path, exc_info=True)
+        return {}
+
+
+def _og_meta_fire_and_forget(state, token: str, key: str, meta: Optional[dict], *, action: str = "put"):
+    """OG meta KV sync (fire-and-forget). action='put' or 'delete'.
+
+    KV 호출 실패해도 공유링크 발급/삭제 로직은 영향 없음.
+    """
+    if not token or not key:
+        return
+    try:
+        import asyncio as _aio
+        from backend.cloudflare_kv import CloudflareKV
+        kv = CloudflareKV(app_state=state)
+
+        async def _run():
+            try:
+                if action == "put":
+                    if not meta:
+                        return  # 빈 meta 는 PUT 안 함 (기본 OG fallback)
+                    await kv.put_og_meta(token, key, meta)
+                elif action == "delete":
+                    await kv.delete_og_meta(token, key)
+            except Exception:
+                logger.debug("[og_meta] %s failed: %s/%s", action, token, key, exc_info=True)
+
+        _aio.create_task(_run())
+    except Exception:
+        logger.debug("[og_meta] %s setup failed", action, exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -110,15 +222,14 @@ async def v5_share_info(request: Request):
         return {"ok": False, "error": "v5_store_unavailable"}
 
     user_token = store.user_token
-    # MVP (2026-05-02): subdomain 형식 — {token}.catchbox.co.kr/{key}
-    #   Worker (catchbox-router, *.catchbox.co.kr/*) 가 KV 조회 → PC IP 로 redirect.
-    #   user_token 은 mixed-case (base62) 이지만 DNS 는 lowercase 정규화하므로
-    #   브랜드 URL 도 lowercase 로 발급해야 일관됨.
+    # 2026-05-28 (v1): path 방식 — catchbox.co.kr/s/{token}?k={key}
+    #   옛 subdomain 방식 폐기 (CT log 봇 트래픽 차단).
+    #   Worker (catchbox, catchbox.co.kr/*) 가 KV 조회 → PC IP 로 redirect.
     token_lower = (user_token or "").lower()
     return {
         "ok": True,
         "user_token": user_token,
-        "share_url_base": f"https://{token_lower}.catchbox.co.kr",
+        "share_url_base": f"https://catchbox.co.kr/s/{token_lower}",
         "settings": store.get_settings(),
         "external_ready": bool(getattr(state, "direct_external_ready", False)),
         "external_url": getattr(state, "direct_external_base_url", "") or "",
@@ -254,13 +365,25 @@ async def v5_share_links_create(request: Request):
         require_otp=bool(body.get("require_otp", False)),
     )
 
+    # 2026-05-28 (v1): 신규/재발급 모두 OG meta Worker KV 에 동기화.
+    #   카톡 봇 미리보기 fetch 시 Worker 가 정적 OG HTML 응답 → PC fetch 0.
+    #   폴더명·파일수·용량·종류가 카톡 카드에 노출되어 B2B 신뢰감 ↑.
+    try:
+        _user_token = (store.user_token or "").lower()
+        if _user_token:
+            og_meta = _scan_scope_for_og(target)
+            _og_meta_fire_and_forget(state, _user_token, link.key, og_meta, action="put")
+    except Exception:
+        logger.debug("[og_meta] create hook failed", exc_info=True)
+
     # 2026-05-23: sprite 시스템 폐기 → share create 시 sprite prewarm 제거.
     # /list?warm=1 의 thumb prewarm (api_share.py) 이 그대로 작동 — 400px WebP 캐시 + 1600px preview.
 
     # v5.2 (2026-04-26): 카드 폐기 → catchlink_new text 메시지로 통합.
     # v5.3 (2026-04-26): fetch_og_for_text 헬퍼로 OG 메타 자동 부착.
     if is_new:
-        share_url = f"https://{(store.user_token or '').lower()}.catchbox.co.kr/{link.key}"
+        # 2026-05-28 (v1): 공유링크 URL 새 형식 — catchbox.co.kr/s/{token}?k={key}
+        share_url = f"https://catchbox.co.kr/s/{(store.user_token or '').lower()}?k={link.key}"
         # 2026-05-15: 모바일 캐치박스 채팅에 push 되는 가이드 문구 통합.
         #   사용자가 모바일에서 링크 받고 _뭘 해야 하는지_ 한눈에 알 수 있게.
         message_text = (
@@ -1020,7 +1143,8 @@ async def v5_share_links_republish(request: Request):
 
     # v5.2 (2026-04-26): 카드 폐기 → catchlink_new text 메시지 (jsonl 영구 저장 포함)
     # v5.3 (2026-04-26): fetch_og_for_text 헬퍼로 OG 메타 자동 부착.
-    share_url = f"https://{(store.user_token or '').lower()}.catchbox.co.kr/{link.key}"
+    # 2026-05-28 (v1): path 방식 share URL.
+    share_url = f"https://catchbox.co.kr/s/{(store.user_token or '').lower()}?k={link.key}"
     # 2026-05-15: republish 도 동일한 가이드 문구로 통일.
     message_text = (
         f"📲 공유 링크가 도착했어요\n\n"
@@ -1065,6 +1189,8 @@ async def v5_share_links_remove(request: Request):
 
     Body: {"key": "Xy7Q9aB2"}
     """
+    from backend.api import _get_app_state
+    state = _get_app_state(request)
     store = _get_share_store_v5_or_error(request)
     if isinstance(store, dict):
         return store
@@ -1074,6 +1200,17 @@ async def v5_share_links_remove(request: Request):
         return {"ok": False, "error": "key required"}
 
     removed = store.remove_link(key)
+
+    # 2026-05-28 (v1): 공유링크 삭제 시 Worker KV OG meta 도 정리.
+    #   다음 카톡 미리보기 fetch 시 KV 에 없으면 Worker 가 기본 OG 응답.
+    if removed:
+        try:
+            _user_token = (store.user_token or "").lower()
+            if _user_token:
+                _og_meta_fire_and_forget(state, _user_token, key, None, action="delete")
+        except Exception:
+            logger.debug("[og_meta] remove hook failed", exc_info=True)
+
     return {"ok": removed}
 
 
@@ -1326,8 +1463,9 @@ def _get_share_store_v5_or_error(request: Request):
 def _link_to_response(link, user_token: str) -> dict:
     """Link → 클라이언트 응답 dict. URL 도 함께 포함."""
     d = link.to_dict()
-    # MVP: subdomain 형식 — {token}.catchbox.co.kr/{key}
-    d["url"] = f"https://{(user_token or '').lower()}.catchbox.co.kr/{link.key}"
+    # 2026-05-28 (v1): path 방식 — catchbox.co.kr/s/{token}?k={key}
+    # 옛 subdomain 방식 ({token}.catchbox.co.kr/{key}) 폐기 (CT log 봇 차단).
+    d["url"] = f"https://catchbox.co.kr/s/{(user_token or '').lower()}?k={link.key}"
     d["is_valid"] = link.is_valid()
     expiry = link.expiry_reason()
     if expiry:

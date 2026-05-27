@@ -1313,24 +1313,9 @@ async def share_zip_get_api(token: str, request: Request, folder: str = ""):
 
 # ── Share CRUD (관리자용 — 이번 Phase에서는 API만 제공, UI는 다음) ──
 
-# Stage 6-SYNC (2026-04-20): Cloudflare KV 동기화 fire-and-forget 헬퍼.
-#   로컬 공유 로직은 KV 실패와 무관하게 성공. 예외는 swallow + 로그.
-def _kv_fire_and_forget(state, coro_factory):
-    """coro_factory = async 함수의 인자 없는 호출가능 객체. 실패해도 무시."""
-    try:
-        import asyncio as _aio
-        from backend.cloudflare_kv import get_kv_sync
-        mgr = get_kv_sync(state)
-
-        async def _run():
-            try:
-                await coro_factory(mgr)
-            except Exception:
-                logger.debug("[kv_sync] event handler failed", exc_info=True)
-
-        _aio.create_task(_run())
-    except Exception:
-        logger.debug("[kv_sync] fire_and_forget setup failed", exc_info=True)
+# V4 share Cloudflare KV hook (`_kv_fire_and_forget`) 폐기 (2026-05-28 v1).
+#   V4 share endpoints 자체가 삭제되어 호출자 없음.
+#   V5 (api_share_v5.py) 는 자체 _og_meta_fire_and_forget 사용.
 
 
 def _external_share_status(state) -> Dict[str, Any]:
@@ -1380,133 +1365,10 @@ def _external_share_status(state) -> Dict[str, Any]:
     return {"ready": True, "reason": "ok", "message": ""}
 
 
-@router.post("/share/create")
-async def share_create_api(request: Request):
-    """관리자: 공유 토큰 생성.
-
-    v4.11.4 (2026-04-23): 토큰 생성 전 external 경로 검증.
-      외부 공유 불가 환경이면 토큰 자체를 만들지 않고 거부 응답.
-      "링크 생성됐는데 폰에서 안 열려" 거짓 성공 버그 방지.
-    """
-    from backend.api import _get_app_state, _get_catchbox
-    state = _get_app_state(request)
-
-    # v4.11.4: 외부 공유 가능 여부 선 검증
-    ext_status = _external_share_status(state)
-    if not ext_status["ready"]:
-        # v4.11.4 (2026-04-23): 모달의 수동 포트포워딩 안내를 위해 local_ip/port 포함.
-        #   Gemini 권고 — 사용자가 ipconfig 안 치고도 바로 공유기에 규칙 입력 가능.
-        return {
-            "ok": False,
-            "error": "external_not_ready",
-            "reason": ext_status["reason"],
-            "message": ext_status["message"],
-            "local_ip":   getattr(state, "lan_ip", "") or "",
-            "local_port": int(getattr(state, "port", 0) or 0),
-        }
-
-    mgr = _get_catchbox(state)
-    body = await request.json()
-    source_id = body.get("source_id", "")
-    rel = body.get("rel", "")
-    label = body.get("label", "")
-    src = mgr.sources.get(source_id)
-    if not src:
-        return {"ok": False, "error": "source not found"}
-
-    # v4.11.11 (2026-04-25): 폴더 단위 공유로 일원화.
-    #   파일별 공유는 KV 토큰 1:1 발급으로 무료 한도 (1k writes/day) 빠르게 소진.
-    #   사용자가 "이 파일만 공유" 를 원하면 폴더에 옮긴 후 폴더 공유 사용.
-    #   단일 파일 즉시 전달은 폰 LAN 전송 (QR) 또는 📋 복사로 대체.
-    try:
-        from backend.catchbox import safe_resolve as _safe
-        from pathlib import Path as _Path
-        target = _safe(_Path(src.path), rel)
-    except (ValueError, OSError) as e:
-        logger.debug(f"[share/create] safe_resolve failed: {e}")
-        return {"ok": False, "error": "invalid path"}
-    if not target.is_dir():
-        return {
-            "ok": False,
-            "error": "file_share_disabled",
-            "message": (
-                "이 버전부터 단일 파일 공유는 지원되지 않습니다. "
-                "공유할 파일을 폴더로 모아서 폴더 단위로 공유해주세요. "
-                "(한 장만 보내려면 📋 복사 또는 폰 LAN 전송을 이용하세요.)"
-            ),
-        }
-
-    share = mgr.shares.create(source_id=source_id, rel=rel, label=label)
-
-    # Stage 6-SYNC: Cloudflare KV 에도 즉시 등록 (fire-and-forget)
-    _kv_fire_and_forget(state, lambda m: m.on_share_created(share.token))
-
-    return {"ok": True, "share": share.to_dict()}
-
-
-@router.get("/share/list")
-async def share_list_admin_api(request: Request):
-    """관리자: 전체 공유 목록."""
-    from backend.api import _get_app_state, _get_catchbox
-    state = _get_app_state(request)
-    mgr = _get_catchbox(state)
-    return {"ok": True, "shares": [s.to_dict() for s in mgr.shares.list()]}
-
-
-@router.post("/share/toggle")
-async def share_toggle_api(request: Request):
-    """관리자: 공유 활성/비활성 토글."""
-    from backend.api import _get_app_state, _get_catchbox
-    state = _get_app_state(request)
-    mgr = _get_catchbox(state)
-    body = await request.json()
-    token = body.get("token", "")
-    enable = body.get("enable", True)
-    if enable:
-        ok = mgr.shares.enable(token)
-    else:
-        ok = mgr.shares.disable(token)
-
-    # Stage 6-SYNC: KV 도 활성/비활성 반영
-    if ok:
-        if enable:
-            _kv_fire_and_forget(state, lambda m: m.on_share_enabled(token))
-        else:
-            _kv_fire_and_forget(state, lambda m: m.on_share_disabled(token))
-
-    return {"ok": ok}
-
-
-@router.post("/share/remove")
-async def share_remove_api(request: Request):
-    """관리자: 공유 완전 삭제."""
-    from backend.api import _get_app_state, _get_catchbox
-    state = _get_app_state(request)
-    mgr = _get_catchbox(state)
-    body = await request.json()
-    token = body.get("token", "")
-    ok = mgr.shares.remove(token)
-
-    # Stage 6-SYNC: KV 에서도 제거
-    if ok:
-        _kv_fire_and_forget(state, lambda m: m.on_share_removed(token))
-
-    return {"ok": ok}
-
-
-@router.get("/share/find")
-async def share_find_api(request: Request, source_id: str = "", rel: str = ""):
-    """관리자: source_id + rel 매칭 공유 조회. 중복 생성 방지용."""
-    from backend.api import _get_app_state, _get_catchbox, _cbx_decode_rel
-    state = _get_app_state(request)
-    mgr = _get_catchbox(state)
-    from backend.catchbox import _normalize_rel
-    norm_rel = _normalize_rel(_cbx_decode_rel(rel))
-    shares = mgr.shares.list()
-    for s in shares:
-        if s.source_id == source_id and s.rel == norm_rel:
-            return {"ok": True, "share": s.to_dict()}
-    return {"ok": True, "share": None}
+# V4 share endpoints (/share/create, /list, /toggle, /remove, /find) 완전 폐기 (2026-05-28 v1).
+#   현재 frontend = V5 API (/api/v5/share/links/*) 만 사용.
+#   V4 ShareManager 데이터 모델 자체는 다른 endpoint 들 (zip 다운로드 등) 에서 일부 참조 가능 — 보존.
+#   대체 endpoint: api_share_v5.py 의 /v5/share/links/create, /update, /remove.
 
 
 # ── Stage 6-SYNC (2026-04-20): Cloudflare KV 관리 엔드포인트 ─────────────

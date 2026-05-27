@@ -110,15 +110,23 @@ class CloudflareKV:
     """KV 호출 클라이언트.
 
     2026-05-17 (Proxy 모델 도입):
-      Cloudflare API 직접 호출 → catchbox-router Worker /api/register 호출로 전환.
-      PC 측에 API 토큰 불필요. register_secret 만으로 인증.
+      Cloudflare API 직접 호출 → catchbox Worker /api/register 호출로 전환.
+      PC 측에 API 토큰 불필요. register_secret (PC 자체 생성) 만으로 인증.
+
+    2026-05-28 (v1 단일 도메인 재설계):
+      옛 *.catchbox.co.kr 와일드카드 폐기 → catchbox.co.kr 단일 도메인.
+      봇 트래픽 차단 (CT log trigger 없음) + URL 형식 catchbox.co.kr/s/{token}?k={key}.
+      신규: OG meta API 추가 (공유링크 미리보기용 KV PUT).
 
     인터페이스 시그니처는 그대로 유지 — 호출자 코드 변경 X. 단:
       · creds 매개변수: deprecated. 받지만 사용 안 함 (placeholder).
       · list_keys / admin 작업: Proxy 모드에서 권한 없음 → 빈 결과 반환.
     """
 
-    PROXY_URL_TEMPLATE = "https://{token}.catchbox.co.kr/api/register"
+    # 2026-05-28 단일 도메인 (옛 https://{token}.catchbox.co.kr → https://catchbox.co.kr)
+    WORKER_BASE = "https://catchbox.co.kr"
+    REGISTER_URL = WORKER_BASE + "/api/register"
+    OG_META_URL_TEMPLATE = WORKER_BASE + "/api/og-meta/{token}/{key}"
 
     def __init__(
         self,
@@ -146,10 +154,12 @@ class CloudflareKV:
             return None
 
     async def put(self, token: str, value: str) -> bool:
-        """Worker /api/register POST 로 KV 갱신.
+        """Worker POST /api/register 로 KV 갱신.
 
-        value 는 _build_kv_value() 가 만든 JSON 문자열 (origin + box meta).
-        Proxy 호출 시 그 안의 필드를 분해해서 보냄.
+        value: _build_kv_value() 가 만든 JSON 문자열 (origin + box meta).
+        Worker (v1) 가 받는 필드: {token, origin, secret}.
+        2026-05-28: door_password_hash / cloud_urls 는 v1 Worker 가 안 받음
+                    (PC backend 의 share_files.html 이 직접 검증).
         """
         if not _TOKEN_RE.match(token):
             logger.warning("[CF KV] put: invalid token %r", token)
@@ -168,25 +178,28 @@ class CloudflareKV:
         except json.JSONDecodeError:
             value_dict = {"origin": value.strip()}
 
+        origin = str(value_dict.get("origin") or "").strip()
+        if not origin:
+            logger.warning("[CF KV] put: empty origin for %s", token)
+            return False
+
+        # v1 Worker payload: {token, origin, secret}
         payload = {
-            "register_secret": secret,
-            "origin": str(value_dict.get("origin") or ""),
-            "door_password_hash": value_dict.get("door_password_hash"),
-            "cloud_urls": value_dict.get("cloud_urls") or [],
+            "token": token.lower(),
+            "origin": origin,
+            "secret": secret,
         }
-        url = self.PROXY_URL_TEMPLATE.format(token=token.lower())
 
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
-                r = await client.post(url, json=payload)
+                r = await client.post(self.REGISTER_URL, json=payload)
             if r.status_code == 200:
                 try:
                     js = r.json()
                 except Exception:
                     js = {}
                 if js.get("ok"):
-                    preview = payload["origin"] or "(empty)"
-                    logger.info("[CF KV] proxy put OK: %s -> origin=%s", token, preview)
+                    logger.info("[CF KV] proxy put OK: %s -> origin=%s", token, origin)
                     return True
             logger.warning(
                 "[CF KV] proxy put failed: token=%s status=%d body=%s",
@@ -198,10 +211,10 @@ class CloudflareKV:
             return False
 
     async def delete(self, token: str) -> bool:
-        """Worker /api/register DELETE — origin 만 비움 (cloud_urls / door 보존).
+        """Worker DELETE /api/register/{token} — KV entry 자체 삭제.
 
-        KV value 자체는 7일 TTL 동안 유지. 게스트가 PC OFF 시 박스 페이지에서
-        클라우드 폴더 카탈로그를 계속 볼 수 있어야 함.
+        2026-05-28 (v1): KV value 통째 삭제 (옛 cloud_urls 보존 흐름 폐기).
+        다음 사용자 /s/{token} 접속 시 'PC 꺼져있어요' 응답.
         """
         if not _TOKEN_RE.match(token):
             logger.warning("[CF KV] delete: invalid token %r", token)
@@ -210,8 +223,8 @@ class CloudflareKV:
         if not secret:
             logger.warning("[CF KV] delete skipped: no register_secret available (token=%s)", token)
             return False
-        payload = {"register_secret": secret}
-        url = self.PROXY_URL_TEMPLATE.format(token=token.lower())
+        payload = {"secret": secret}
+        url = f"{self.WORKER_BASE}/api/register/{token.lower()}"
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 r = await client.request("DELETE", url, json=payload)
@@ -225,6 +238,71 @@ class CloudflareKV:
             return False
         except Exception as e:
             logger.warning("[CF KV] proxy delete exception for %s: %s", token, e)
+            return False
+
+    # ────────────────────────────────────────────────────────────────────
+    # OG meta API (v1 신규, 2026-05-28)
+    # 공유링크 발급/삭제 시 Worker KV OG_META 동기화.
+    # 카톡 봇이 미리보기 fetch 시 Worker 가 정적 OG HTML 응답 → PC fetch 0.
+    # ────────────────────────────────────────────────────────────────────
+
+    async def put_og_meta(
+        self, token: str, key: str, meta: Dict[str, Any]
+    ) -> bool:
+        """공유링크별 OG meta KV PUT.
+
+        meta: {folder, count, size_mb, type} — Worker 가 카톡 미리보기 응답에 사용.
+        """
+        if not _TOKEN_RE.match(token):
+            return False
+        if not key or len(key) > 64:
+            return False
+        secret = self._get_register_secret()
+        if not secret:
+            return False
+        payload = {**meta, "secret": secret}
+        url = self.OG_META_URL_TEMPLATE.format(token=token.lower(), key=key)
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                r = await client.put(url, json=payload)
+            if r.status_code == 200:
+                logger.info(
+                    "[CF KV] og-meta PUT OK: %s/%s folder=%r", token, key, meta.get("folder")
+                )
+                return True
+            logger.warning(
+                "[CF KV] og-meta PUT failed: %s/%s status=%d body=%s",
+                token, key, r.status_code, r.text[:200],
+            )
+            return False
+        except Exception as e:
+            logger.warning("[CF KV] og-meta PUT exception for %s/%s: %s", token, key, e)
+            return False
+
+    async def delete_og_meta(self, token: str, key: str) -> bool:
+        """공유링크 삭제 시 OG meta 정리."""
+        if not _TOKEN_RE.match(token):
+            return False
+        if not key or len(key) > 64:
+            return False
+        secret = self._get_register_secret()
+        if not secret:
+            return False
+        payload = {"secret": secret}
+        url = self.OG_META_URL_TEMPLATE.format(token=token.lower(), key=key)
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                r = await client.request("DELETE", url, json=payload)
+            if r.status_code == 200:
+                logger.info("[CF KV] og-meta DELETE OK: %s/%s", token, key)
+                return True
+            logger.warning(
+                "[CF KV] og-meta DELETE failed: %s/%s status=%d",
+                token, key, r.status_code,
+            )
+            return False
+        except Exception as e:
+            logger.warning("[CF KV] og-meta DELETE exception for %s/%s: %s", token, key, e)
             return False
 
     async def list_keys(self) -> List[str]:

@@ -1,0 +1,369 @@
+/**
+ * Cloudflare Worker — catchbox (v1, 2026-05-28 새 시작)
+ *
+ * 단일 도메인 catchbox.co.kr/* 모든 라우트 처리.
+ * 옛 *.catchbox.co.kr 와일드카드 폐기 → CT log trigger 제거 → 봇 99% 차단.
+ *
+ * ─── 라우트 ───
+ *   GET  /                                 → "곧 오픈합니다" 랜딩
+ *   POST /api/register                     → PC token+IP 등록 (KV PUT)
+ *   DELETE /api/register/{token}           → PC OFF 시 등록 해제 (KV DELETE)
+ *   PUT  /api/og-meta/{token}/{key}        → 공유링크별 OG meta 등록
+ *   DELETE /api/og-meta/{token}/{key}      → 공유링크 삭제 시 OG meta 정리
+ *   GET  /s/{token}?k={key}                → KV 조회 후 PC IP 로 302 redirect
+ *                                            (+ OG bot UA 감지 시 정적 OG HTML)
+ *   봇 path (.env, actuator 등)            → 즉시 404 (KV / fetch 0)
+ *
+ * ─── KV ───
+ *   TOKEN_IP_MAP  → {token}: {"v":2, "origin":"IP:port", "ts":...}
+ *   OG_META       → {token}:{key}: {"folder", "count", "size_mb", "type", "ts"}
+ */
+
+// ════════════════════════════════════════════════════════════════════════
+// 패턴 / 상수
+// ════════════════════════════════════════════════════════════════════════
+
+const TOKEN_PATTERN = /^[a-z0-9]{6,16}$/i;
+const KEY_PATTERN = /^[a-zA-Z0-9_-]{4,40}$/;
+
+// 봇 secret scanner path — 즉시 404
+const SCANNER_PATHS = [
+  /\.env([.-]|$)/i,
+  /\.(aws|ssh|git|npmrc|tfvars|tfstate|key|pem|crt|p12|pfx)(\.|$)/i,
+  /\/(credentials|secrets?|config|settings|appsettings|application|database|aws|gcp|firebase|google|private|service-account|api[_-]?keys?|secret)\.(json|yml|yaml|env|ini|properties|php|js|txt|key|conf|xml|toml)$/i,
+  /\/(dump|backup|db|database|pg_dump|mysqldump|backups?)\.(sql|zip|gz|tar\.gz|tar\.bz2|tgz|7z|sql\.gz)$/i,
+  /\/(docker-compose|Dockerfile|Jenkinsfile|kubernetes|k8s|helm|azure-pipelines|terraform|deploy|infra|infrastructure)/i,
+  /\/(actuator|profiler|debug|test|info|phpinfo|trace|heapdump|threaddump|configprops|logfile|sessions)(\.\w+)?$/i,
+  /\/wp-(config|admin|login|content)/i,
+  /\.(htpasswd|htaccess)$/i,
+  /\/(id_rsa|private\.key|\.ssh|\.aws|\.azure|\.gcloud|\.docker|\.config|\.github|\.vscode|\.circleci|\.buildkite|\.gitlab-ci)/i,
+  /\/(WEB-INF|META-INF|bootstrap\/cache|application\/config)/i,
+  /\/(server|access|debug|error|application|logs?)\.log/i,
+  /\.(zip|tar\.gz|tar\.bz2|7z|rar|bak|swp|orig|tmp|old|backup)$/i,
+  /\.(php|asp|aspx|jsp|cgi)(\?|$)/i,
+];
+
+// OG bot User-Agent — 카톡 / 페북 / 트위터 / 라인 등 미리보기 fetch
+const OG_BOT_UA = /KakaoTalk|facebookexternalhit|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|Telegrambot|SkypeUriPreview|Pinterestbot|Embedly|NaverBot|YetiBot|DaumBot|line-poker/i;
+
+// ════════════════════════════════════════════════════════════════════════
+// 유틸
+// ════════════════════════════════════════════════════════════════════════
+
+function isScannerProbe(pathname) {
+  return SCANNER_PATHS.some(re => re.test(pathname));
+}
+function isOgBot(ua) {
+  return OG_BOT_UA.test(ua || '');
+}
+function htmlEscape(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+function jsonResponse(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'content-type': 'application/json; charset=UTF-8' },
+  });
+}
+function formatSize(sizeMB) {
+  if (!sizeMB || sizeMB < 0) return '';
+  if (sizeMB < 1) return `${(sizeMB * 1024).toFixed(0)} KB`;
+  if (sizeMB < 1024) return `${sizeMB.toFixed(1)} MB`;
+  return `${(sizeMB / 1024).toFixed(2)} GB`;
+}
+
+/**
+ * SHA-256 hex hash — Worker 의 register_secret 검증용.
+ * PC 측에 raw secret 만 보관, Worker KV 에는 hash 만 저장.
+ * → 리버스 엔지니어링으로 추출돼도 _자기 PC 의 secret_ 만 노출 (다른 사용자 무관).
+ * → Cloudflare API token / namespace_id / account_id _PC 측 미보관_.
+ */
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * KV TOKEN_IP_MAP 의 secret 검증.
+ * 등록된 token 의 secret_hash 와 요청 secret 의 hash 가 일치하는지.
+ * 토큰 squatting 공격 방어 + 다른 사용자 데이터 보호.
+ */
+async function verifySecret(env, token, secret) {
+  if (!secret || typeof secret !== 'string' || secret.length < 32) {
+    return { ok: false, status: 400, error: 'secret required (32+ chars)' };
+  }
+  const reqHash = await sha256Hex(secret);
+  const existing = await env.TOKEN_IP_MAP.get(token);
+  if (!existing) {
+    // 첫 등록 — 검증 통과 (KV PUT 시 hash 저장됨)
+    return { ok: true, firstTime: true, reqHash };
+  }
+  try {
+    const data = JSON.parse(existing);
+    if (!data.secret_hash) {
+      // 옛 형식 (secret_hash 없음) — 일단 통과 (migrate)
+      return { ok: true, reqHash };
+    }
+    if (data.secret_hash !== reqHash) {
+      return { ok: false, status: 403, error: 'secret mismatch' };
+    }
+    return { ok: true, reqHash, existing: data };
+  } catch {
+    return { ok: false, status: 500, error: 'kv parse error' };
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// 메인 랜딩 — "곧 오픈합니다"
+// ════════════════════════════════════════════════════════════════════════
+
+const LANDING_HTML = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>캐치박스 — 곧 오픈합니다</title>
+<meta name="theme-color" content="#070B14">
+<meta property="og:type" content="website">
+<meta property="og:title" content="캐치박스 — 곧 오픈합니다">
+<meta property="og:description" content="PC와 폰의 1초 연결. catchbox.co.kr">
+<meta property="og:url" content="https://catchbox.co.kr/">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+    background:#070B14;color:#F8FAFC;
+    display:flex;align-items:center;justify-content:center;
+    font-size:18px;letter-spacing:-0.02em;
+  }
+  span{
+    background:linear-gradient(135deg,#38BDF8 0%,#22D3EE 50%,#22C55E 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+    font-weight:800;
+  }
+</style>
+</head>
+<body><span>곧 오픈합니다</span></body>
+</html>`;
+
+// ════════════════════════════════════════════════════════════════════════
+// OG HTML 빌드 — 카톡 봇이 받는 응답
+// ════════════════════════════════════════════════════════════════════════
+
+function buildOgHtml(token, key, meta) {
+  const folder = (meta && meta.folder) || '캐치박스 공유';
+  const count = (meta && Number(meta.count)) || 0;
+  const sizeMB = (meta && Number(meta.size_mb)) || 0;
+  const type = (meta && meta.type) || '파일';
+  const unit = (type === '사진' || type === '영상') ? '장' : '개';
+
+  const sizeText = formatSize(sizeMB);
+
+  let desc;
+  if (count > 0 && sizeText) {
+    desc = `${type} ${count}${unit} · ${sizeText} · 캐치박스로 공유한 폴더입니다`;
+  } else if (sizeText) {
+    desc = `${sizeText} · 캐치박스로 공유한 파일입니다`;
+  } else if (count > 0) {
+    desc = `${type} ${count}${unit} · 캐치박스로 공유한 폴더입니다`;
+  } else {
+    desc = '캐치박스로 공유한 폴더입니다';
+  }
+
+  const title = htmlEscape(folder);
+  const safeDesc = htmlEscape(desc);
+  const shareUrl = `https://catchbox.co.kr/s/${htmlEscape(token)}?k=${htmlEscape(key)}`;
+
+  // og:image 의도적으로 안 넣음 — 카톡이 빈 카드 (title + desc 만) 렌더.
+  // 출시 후 정식 PNG 로고 만들면 og:image 추가.
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${safeDesc}">
+<meta property="og:url" content="${shareUrl}">
+<meta property="og:site_name" content="캐치박스">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${title}">
+<meta name="twitter:description" content="${safeDesc}">
+<title>${title} · 캐치박스</title>
+</head>
+<body>
+<h1>${title}</h1>
+<p>${safeDesc}</p>
+<p><a href="${shareUrl}">캐치박스로 받기 →</a></p>
+<p style="margin-top:40px;padding:20px;background:#f0f9ff;border-left:4px solid #38BDF8;font-size:14px;color:#475569">
+캐치박스로 쉽고 빠르게 파일을 공유하세요.<br>
+파일 크기와 종류의 제한 없이 모든 플랫폼에서 이용할 수 있습니다.
+</p>
+</body>
+</html>`;
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// 메인 핸들러
+// ════════════════════════════════════════════════════════════════════════
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+    const method = request.method;
+
+    // 0. 봇 path scanner 즉시 차단 (KV / fetch 비용 0)
+    if (isScannerProbe(pathname)) {
+      return new Response('Not found', { status: 404 });
+    }
+
+    // 1. 메인 페이지
+    if (pathname === '/' || pathname === '') {
+      return new Response(LANDING_HTML, {
+        headers: {
+          'content-type': 'text/html; charset=UTF-8',
+          'cache-control': 'public, max-age=300',
+        },
+      });
+    }
+
+    // 2. POST /api/register — PC 가 token+IP 등록 (secret 검증)
+    if (pathname === '/api/register' && method === 'POST') {
+      let body;
+      try { body = await request.json(); }
+      catch { return jsonResponse({ error: 'invalid json' }, 400); }
+
+      const { token, origin, secret } = body;
+      if (!token || !origin) return jsonResponse({ error: 'token, origin required' }, 400);
+      if (!TOKEN_PATTERN.test(token)) return jsonResponse({ error: 'invalid token' }, 400);
+      if (!/^[\w.-]+:\d+$/.test(origin)) return jsonResponse({ error: 'invalid origin' }, 400);
+
+      // secret 검증 — 토큰 squatting 방어
+      const v = await verifySecret(env, token, secret);
+      if (!v.ok) return jsonResponse({ error: v.error }, v.status);
+
+      await env.TOKEN_IP_MAP.put(token, JSON.stringify({
+        v: 2,
+        origin,
+        secret_hash: v.reqHash,
+        ts: Date.now(),
+      }));
+      console.log(`[register] PUT ${token} → ${origin} ${v.firstTime ? '(first)' : ''}`);
+      return jsonResponse({ ok: true, token });
+    }
+
+    // 3. DELETE /api/register/{token} — PC OFF 시 (secret 검증)
+    const unregMatch = pathname.match(/^\/api\/register\/([a-z0-9]+)$/i);
+    if (unregMatch && method === 'DELETE') {
+      const token = unregMatch[1];
+      if (!TOKEN_PATTERN.test(token)) return jsonResponse({ error: 'invalid token' }, 400);
+
+      let body;
+      try { body = await request.json(); } catch { body = {}; }
+      const { secret } = body;
+
+      // 이미 등록 안 됨 → 무해하게 ok 응답
+      const existing = await env.TOKEN_IP_MAP.get(token);
+      if (!existing) return jsonResponse({ ok: true, already_gone: true });
+
+      // 등록되어 있으면 secret 검증
+      const v = await verifySecret(env, token, secret);
+      if (!v.ok) return jsonResponse({ error: v.error }, v.status);
+
+      await env.TOKEN_IP_MAP.delete(token);
+      console.log(`[register] DELETE ${token}`);
+      return jsonResponse({ ok: true });
+    }
+
+    // 4. /api/og-meta/{token}/{key} — 공유링크별 OG meta 관리 (secret 검증)
+    const ogMatch = pathname.match(/^\/api\/og-meta\/([a-z0-9]+)\/([a-zA-Z0-9_-]+)$/);
+    if (ogMatch) {
+      const [, token, key] = ogMatch;
+      if (!TOKEN_PATTERN.test(token) || !KEY_PATTERN.test(key)) {
+        return jsonResponse({ error: 'invalid token/key' }, 400);
+      }
+      const kvKey = `${token}:${key}`;
+
+      // PUT/DELETE 모두 body 에서 secret 추출 + 검증
+      let payload;
+      try { payload = await request.json(); } catch { payload = {}; }
+      const { secret, ...metaBody } = payload;
+
+      // secret 검증 — register 된 token 만 OG meta 조작 가능
+      const v = await verifySecret(env, token, secret);
+      if (!v.ok) return jsonResponse({ error: v.error }, v.status);
+      // 첫 등록 안 된 token 은 og-meta 못 만짐 (register 먼저 필요)
+      if (v.firstTime) return jsonResponse({ error: 'token not registered' }, 404);
+
+      if (method === 'PUT') {
+        // 30일 TTL
+        await env.OG_META.put(kvKey, JSON.stringify(metaBody), { expirationTtl: 86400 * 30 });
+        console.log(`[og-meta] PUT ${kvKey} folder="${metaBody.folder || ''}"`);
+        return jsonResponse({ ok: true });
+      }
+      if (method === 'DELETE') {
+        await env.OG_META.delete(kvKey);
+        console.log(`[og-meta] DELETE ${kvKey}`);
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({ error: 'method not allowed' }, 405);
+    }
+
+    // 5. GET /s/{token}?k={key} — 공유링크 진입
+    const shareMatch = pathname.match(/^\/s\/([a-z0-9]+)\/?$/i);
+    if (shareMatch && method === 'GET') {
+      const token = shareMatch[1];
+      if (!TOKEN_PATTERN.test(token)) return new Response('Invalid token', { status: 400 });
+
+      const key = url.searchParams.get('k') || '';
+      const ua = request.headers.get('user-agent') || '';
+
+      // 5-1. OG bot — 정적 OG HTML (PC fetch 0)
+      if (isOgBot(ua)) {
+        let meta = null;
+        if (key && KEY_PATTERN.test(key)) {
+          const ogRaw = await env.OG_META.get(`${token}:${key}`);
+          if (ogRaw) {
+            try { meta = JSON.parse(ogRaw); } catch {}
+          }
+        }
+        console.log(`[og-bot] ${ua.slice(0,40)} → /s/${token}?k=${key} folder="${meta?.folder || '(none)'}"`);
+        return new Response(buildOgHtml(token, key, meta), {
+          headers: {
+            'content-type': 'text/html; charset=UTF-8',
+            'cache-control': 'public, max-age=600',
+          },
+        });
+      }
+
+      // 5-2. 일반 브라우저 → KV 조회 → PC IP redirect
+      const kvRaw = await env.TOKEN_IP_MAP.get(token);
+      if (!kvRaw) {
+        return new Response(
+          `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>PC 꺼짐</title>
+          <style>body{font-family:-apple-system,sans-serif;background:#070B14;color:#F8FAFC;
+          display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:20px}
+          h2{color:#38BDF8;margin-bottom:12px}p{color:#94A3B8}</style></head>
+          <body><div><h2>PC 가 꺼져있어요</h2><p>호스트 PC 의 캐치박스가 실행 중이지 않습니다.<br>잠시 후 다시 시도해주세요.</p></div></body></html>`,
+          { status: 404, headers: { 'content-type': 'text/html; charset=UTF-8' } }
+        );
+      }
+
+      let origin;
+      try { origin = JSON.parse(kvRaw).origin; }
+      catch { origin = kvRaw; }
+      if (!origin) return new Response('Origin missing', { status: 500 });
+
+      const redirectUrl = `http://${origin}/share/${token}?k=${encodeURIComponent(key)}`;
+      console.log(`[redirect] /s/${token} → ${redirectUrl}`);
+      return Response.redirect(redirectUrl, 302);
+    }
+
+    // 6. 그 외 → 404
+    return new Response('Not found', { status: 404 });
+  },
+};
