@@ -144,6 +144,32 @@ def _og_meta_fire_and_forget(state, token: str, key: str, meta: Optional[dict], 
         logger.debug("[og_meta] %s setup failed", action, exc_info=True)
 
 
+def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optional[dict]:
+    """og_meta (folder/count/size_mb/type) → catchlink 카드용 og dict.
+
+    PC backend 가 _자체 산출한_ og_meta 를 catchlink push 의 extra={"og": ...} 에
+    _직접 주입_ → 외부 catchbox.co.kr fetch 0 + KV propagation 대기 0 + race condition 0.
+    카탈크/텔레그램 카드의 OG_META KV PUT 과 _다른 경로_ (PC 자체 채팅 카드만 즉시 갱신).
+
+    Returns None 이면 호출 측에서 fetch_og_for_text 외부 fetch 로 폴백.
+    """
+    if not og_meta or not isinstance(og_meta, dict):
+        return None
+    folder = (og_meta.get("folder") or "").strip() or "캐치박스 공유"
+    count = og_meta.get("count", 0)
+    size_mb = og_meta.get("size_mb", 0)
+    type_ = (og_meta.get("type") or "").strip() or "파일"
+    return {
+        "title": folder,
+        "description": f"{type_} {count}개 · {size_mb} MB",
+        "url": share_url,
+        "domain": "catchbox.co.kr",
+        "site_name": "캐치박스",
+        "image": "https://catchbox.co.kr/og-share.png?v=20260516",
+        "preview_level": "rich",
+    }
+
+
 # ---------------------------------------------------------------------------
 # 유효성 검증 헬퍼
 # ---------------------------------------------------------------------------
@@ -365,14 +391,19 @@ async def v5_share_links_create(request: Request):
         require_otp=bool(body.get("require_otp", False)),
     )
 
-    # 2026-05-28 (v1): 신규/재발급 모두 OG meta Worker KV 에 동기화.
-    #   카톡 봇 미리보기 fetch 시 Worker 가 정적 OG HTML 응답 → PC fetch 0.
-    #   폴더명·파일수·용량·종류가 카톡 카드에 노출되어 B2B 신뢰감 ↑.
+    # 2026-05-28 (v1): 신규/재발급 모두 OG meta 산출 — 두 갈래 사용.
+    #   (1) Worker KV PUT (fire-and-forget) → 카톡/텔레그램 외부 미리보기
+    #   (2) catchlink 카드 og_data (직접 주입, race 없음) → PC 자체 채팅
+    og_meta_for_catchlink = None
     try:
         _user_token = (store.user_token or "").lower()
         if _user_token:
             og_meta = _scan_scope_for_og(target)
             _og_meta_fire_and_forget(state, _user_token, link.key, og_meta, action="put")
+            # v5_share_links_create 의 share_url 은 if is_new 안에서 만들어지므로
+            # 여기서는 미리 동일 포맷으로 산출 (catchlink push 전에 og_data 준비).
+            _share_url_preview = f"https://catchbox.co.kr/s/{_user_token}?k={link.key}"
+            og_meta_for_catchlink = _og_meta_to_catchlink_dict(og_meta, _share_url_preview)
     except Exception:
         logger.debug("[og_meta] create hook failed", exc_info=True)
 
@@ -396,13 +427,19 @@ async def v5_share_links_create(request: Request):
         )
         try:
             from backend.api_catchlink import _append_message, broadcast_new, fetch_og_for_text
-            og_data = await fetch_og_for_text(message_text, "text")
+            # 2026-05-28 v1: og_data 를 _직접 산출_ (외부 fetch 0 + race 0). 폴백 시만 fetch.
+            og_data = og_meta_for_catchlink
+            if og_data is None:
+                og_data = await fetch_og_for_text(message_text, "text")
             extra = {"og": og_data} if og_data else None
             msg = await _append_message(
                 origin="pc", msg_type="text", content=message_text, extra=extra,
             )
             await broadcast_new(msg)
-            logger.info(f"[v5/create] catchlink message stored + broadcast: key={link.key} og={bool(og_data)}")
+            logger.info(
+                f"[v5/create] catchlink stored + broadcast: key={link.key} og={bool(og_data)} "
+                f"src={'self' if og_meta_for_catchlink else 'external'}"
+            )
         except Exception as e:
             logger.debug(f"[v5/create] catchlink push failed: {e}")
 

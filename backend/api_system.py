@@ -1334,12 +1334,17 @@ async def share_popup_create_link(request: Request):
         src.id, "", link.key, share_url, created,
     )
 
-    # 2026-05-28 v1: OG meta Worker KV PUT — 카톡/텔레그램 미리보기에 폴더 정보 노출.
-    #   share-popup (Phase 5 우클릭/＋만들기 메뉴) 의 정교한 라벨링 활용:
-    #     단일파일 모드 = 파일명 / 다중파일 = "파일 N개" / 폴더 = 폴더명
-    #   _scan_scope_for_og 의 folder 필드를 label_in 으로 override (랜덤 token 폴더명 가림).
+    # 2026-05-28 v1: OG meta 산출 — 두 갈래 사용.
+    #   (1) Worker KV PUT (fire-and-forget) → 카톡/텔레그램 외부 미리보기에 폴더 정보
+    #   (2) catchlink 카드 og_data (직접 주입) → PC 자체 채팅에 _즉시_ 반영 (race 없음)
+    #   share-popup 의 정교한 라벨링 (단일파일=파일명, 다중파일="파일 N개", 폴더=폴더명) 활용.
+    og_meta_for_catchlink = None
     try:
-        from backend.api_share_v5 import _scan_scope_for_og, _og_meta_fire_and_forget
+        from backend.api_share_v5 import (
+            _scan_scope_for_og,
+            _og_meta_fire_and_forget,
+            _og_meta_to_catchlink_dict,
+        )
         from pathlib import Path as _Path
         _user_token = (store.user_token or "").lower()
         if _user_token:
@@ -1347,22 +1352,26 @@ async def share_popup_create_link(request: Request):
             if og_meta and label_in:
                 og_meta["folder"] = label_in
             _og_meta_fire_and_forget(state, _user_token, link.key, og_meta, action="put")
+            og_meta_for_catchlink = _og_meta_to_catchlink_dict(og_meta, share_url)
     except Exception:
         logger.debug("[share-popup] og_meta hook failed", exc_info=True)
 
     # Phase 5-R11 (2026-05-23): catchlink 채팅에 _URL 단독_ push (안내 텍스트 제거).
     # OG 카드가 자동으로 미리보기 렌더하므로 안내 문구 불필요.
+    # 2026-05-28 v1: og_data 를 _직접 산출_ (외부 fetch 0 + race 0). 폴백 시만 fetch_og_for_text.
     try:
         from backend.api_catchlink import _append_message, broadcast_new, fetch_og_for_text
         message_text = share_url  # URL 한 줄만
-        og_data = await fetch_og_for_text(message_text, "url")
+        og_data = og_meta_for_catchlink
+        if og_data is None:
+            og_data = await fetch_og_for_text(message_text, "url")
         extra = {"og": og_data} if og_data else None
         msg = await _append_message(
             origin="pc", msg_type="url", content=message_text, extra=extra,
         )
         await broadcast_new(msg)
         logger.info(
-            f"[share-popup] catchlink push OK: key={link.key} og={bool(og_data)}"
+            f"[share-popup] catchlink push OK: key={link.key} og={bool(og_data)} src={'self' if og_meta_for_catchlink else 'external'}"
         )
     except Exception as e:
         logger.warning(f"[share-popup] catchlink push failed (non-fatal): {e}")
