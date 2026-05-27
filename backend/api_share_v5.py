@@ -144,12 +144,42 @@ def _og_meta_fire_and_forget(state, token: str, key: str, meta: Optional[dict], 
         logger.debug("[og_meta] %s setup failed", action, exc_info=True)
 
 
+def _format_size_smart(size_mb: Any) -> str:
+    """size_mb (MB float) → 자동 단위 (KB/MB/GB) 소수점 1자리 문자열.
+
+    Worker workers/catchbox/index.js 의 formatSize() 와 _완전 동일_ 알고리즘
+    (PC catchlink 카드와 카톡/텔레그램 미리보기 일관성 보장).
+
+    예시:
+        0.0008 → "0.8 KB"
+        0.5    → "512.0 KB"
+        12.3   → "12.3 MB"
+        1500   → "1.5 GB"
+        33035  → "32.3 GB"
+    """
+    try:
+        mb = float(size_mb)
+    except (TypeError, ValueError):
+        return ""
+    if mb <= 0:
+        return ""
+    if mb < 1:
+        return f"{mb * 1024:.1f} KB"
+    if mb < 1024:
+        return f"{mb:.1f} MB"
+    return f"{mb / 1024:.1f} GB"
+
+
 def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optional[dict]:
     """og_meta (folder/count/size_mb/type) → catchlink 카드용 og dict.
 
     PC backend 가 _자체 산출한_ og_meta 를 catchlink push 의 extra={"og": ...} 에
     _직접 주입_ → 외부 catchbox.co.kr fetch 0 + KV propagation 대기 0 + race condition 0.
-    카탈크/텔레그램 카드의 OG_META KV PUT 과 _다른 경로_ (PC 자체 채팅 카드만 즉시 갱신).
+    카톡/텔레그램 카드의 OG_META KV PUT 과 _다른 경로_ (PC 자체 채팅 카드만 즉시 갱신).
+
+    description 형식: Worker buildOgHtml 와 _완전 동일_ —
+      "{type} {count}{장|개} · {auto-size} · 캐치박스로 공유한 폴더입니다"
+      사진/영상 → "장", 나머지 → "개". count=0 또는 size=0 일 때 graceful 분기.
 
     Returns None 이면 호출 측에서 fetch_og_for_text 외부 fetch 로 폴백.
     """
@@ -157,11 +187,27 @@ def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optio
         return None
     folder = (og_meta.get("folder") or "").strip() or "캐치박스 공유"
     count = og_meta.get("count", 0)
+    try:
+        count = int(count)
+    except (TypeError, ValueError):
+        count = 0
     size_mb = og_meta.get("size_mb", 0)
     type_ = (og_meta.get("type") or "").strip() or "파일"
+    unit = "장" if type_ in ("사진", "영상") else "개"
+    size_text = _format_size_smart(size_mb)
+
+    if count > 0 and size_text:
+        desc = f"{type_} {count}{unit} · {size_text} · 캐치박스로 공유한 폴더입니다"
+    elif size_text:
+        desc = f"{size_text} · 캐치박스로 공유한 파일입니다"
+    elif count > 0:
+        desc = f"{type_} {count}{unit} · 캐치박스로 공유한 폴더입니다"
+    else:
+        desc = "캐치박스로 공유한 폴더입니다"
+
     return {
         "title": folder,
-        "description": f"{type_} {count}개 · {size_mb} MB",
+        "description": desc,
         "url": share_url,
         "domain": "catchbox.co.kr",
         "site_name": "캐치박스",

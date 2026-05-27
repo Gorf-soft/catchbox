@@ -69,9 +69,9 @@ function jsonResponse(obj, status = 200) {
 }
 function formatSize(sizeMB) {
   if (!sizeMB || sizeMB < 0) return '';
-  if (sizeMB < 1) return `${(sizeMB * 1024).toFixed(0)} KB`;
+  if (sizeMB < 1) return `${(sizeMB * 1024).toFixed(1)} KB`;
   if (sizeMB < 1024) return `${sizeMB.toFixed(1)} MB`;
-  return `${(sizeMB / 1024).toFixed(2)} GB`;
+  return `${(sizeMB / 1024).toFixed(1)} GB`;
 }
 
 /**
