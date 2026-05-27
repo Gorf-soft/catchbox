@@ -41,40 +41,53 @@
     .header {
       display: flex;
       align-items: center;
+      justify-content: space-between;       /* Phase 6-U112 (2026-05-27): brand pill + chip 양 끝 */
       gap: 10px;
-      padding: 12px 14px;
-      background: #ffffff;
-      border-bottom: 1px solid #f1eee5;
+      /* Phase 6-U112b (2026-05-27): 헤더 슬림 — 12 14 → 6 12 (모바일 공간 절약). */
+      padding: 6px 12px;
+      /* Phase 6-U112c (2026-05-27): 헤더 투명 + 경계선 제거 — 본문 흐름과 자연 결합. */
+      background: transparent;
       flex-shrink: 0;
-      /* Phase 6-U91 v5 (2026-05-27): z-index 로 sticky date-divider 위에 항상 (경계선 보장) */
       position: relative;
       z-index: 30;
-      box-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
     }
-    /* Phase 6-U20 (2026-05-26): PC 트레이뷰 .brand 패턴 통일.
-       Phase 6-U22 (2026-05-26): 클릭 시 모바일 메인으로 이동 (cursor + tap feedback). */
+    /* Phase 6-U112 (2026-05-27): 모바일 히어로 brand pill 패턴 이식 (시각 통일).
+       - height 38, padding 6/14, cyan-wash 배경 + line border + radius 999
+       - 로고 34, 텍스트 inline-flex height 34 + 17px / 800 / line-height 1 */
     .header-home { display: none !important; }  /* 뒤로가기 폐기 */
+    /* Phase 6-U112b (2026-05-27): pill height 38 → 30 (conn-indicator 와 시각 매칭).
+       로고 34 → 24, 텍스트 17 → 14 — 헤더 슬림화. */
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      color: #38BDF8;          /* SVG currentColor + 텍스트 cyan */
-      flex: 1;
-      min-width: 0;
+      gap: 0;
+      height: 30px;
+      padding: 0 12px 0 4px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+      color: #38BDF8;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
-      transition: opacity 0.12s;
+      transition: opacity 0.12s, border-color 0.12s, background 0.12s;
     }
-    .brand:active { opacity: 0.7; }
+    .brand:active {
+      opacity: 0.85;
+      border-color: rgba(56, 189, 248, 0.45);
+    }
     .brand-logo {
-      width: 32px;
-      height: 32px;
+      width: 24px;
+      height: 24px;
       display: block;
       flex-shrink: 0;
     }
     .brand-text {
-      font-size: 16px;
-      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1;
       letter-spacing: -0.3px;
       color: #38BDF8;
     }
@@ -132,11 +145,14 @@
     .header { position: relative; }
 
     /* ── 연결 상태 chip (mobile-hero 스타일과 통일) ── */
+    /* Phase 6-U112b (2026-05-27): height 30 명시 — .brand pill 과 정확 매칭. */
     .conn-indicator {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 10px;
+      height: 30px;
+      padding: 0 10px;
+      box-sizing: border-box;
       border-radius: 999px;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
@@ -646,8 +662,9 @@
       gap: 8px;
       padding: 8px 10px;
       padding-bottom: max(8px, env(safe-area-inset-bottom));
-      background: #0B1220;
-      border-top: 1px solid #334155;
+      /* Phase 6-U111 (2026-05-27): 배경 #0B1220 → #070B14 (#chat canvas 와 동일). */
+      background: #070B14;
+      /* Phase 6-U110b (2026-05-27): 채팅 본문과 입력바 구분선 제거 — 메신저 표준 톤. */
       z-index: 50;
     }
     .ci-input-wrap {
@@ -666,9 +683,9 @@
     .ci-input-wrap:focus-within {
       border-color: #38BDF8;
     }
-    /* Phase 6-U109 (2026-05-27): 진입 시 시각 강조 + 가짜 cursor blink (focus 없이).
-       wrap = focus 톤 / ::after = native cursor 자리 (plus-btn 우측 + textarea padding 시작).
-       JS 가 사용자 첫 터치 시 .is-cursor-hint 자동 제거 → native focus 로 자연 전환. */
+    /* Phase 6-U110b (2026-05-27): 가짜 cursor _영구_ 깜빡 + cyan border 영구 강조 (사용자 요청 복원).
+       wrap = cyan border 항상 (focus-within 과 같은 톤).
+       ::after = native cursor 자리, focus 시 또는 텍스트 있을 때 자동 숨김 (native cursor 와 충돌 X). */
     .ci-input-wrap.is-cursor-hint {
       border-color: #38BDF8;
     }
@@ -684,6 +701,10 @@
       background: #94A3B8;
       animation: chat-cursor-blink 1s steps(2) infinite;
       pointer-events: none;
+    }
+    .ci-input-wrap.is-cursor-hint:focus-within::after,
+    .ci-input-wrap.is-cursor-hint:has(.chat-textarea:not(:placeholder-shown))::after {
+      display: none;
     }
     @keyframes chat-cursor-blink {
       0%, 49%   { opacity: 1; }
@@ -854,32 +875,34 @@
       color: #64748B;
     }
 
+    /* Phase 6-U111b (2026-05-27): PC 트레이뷰 ci-send 와 동일 디자인 — cyan + ➤ 화살표.
+       기본 = cyan + opacity 0.4 (비활성 시각 신호), .active = opacity 1. */
     .send-btn {
       width: 32px;
       height: 32px;
       border-radius: 50%;
       border: none;
       cursor: pointer;
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: grid;
+      place-items: center;
       flex-shrink: 0;
-      transition: background 0.15s, color 0.15s;
-      margin-bottom: 4px;
-      /* 기본: 비활성 */
-      background: #e0e3e8;
-      color: #b0b8c1;
+      transition: background 0.15s, opacity 0.15s, transform 0.15s;
+      margin: 0 2px 0 0;
+      background: #38BDF8;       /* PC --cb-accent 와 동일 cyan */
+      color: #fff;
+      line-height: 1;
+      opacity: 0.4;              /* 비활성 (텍스트 없음) */
       pointer-events: none;
     }
     .send-btn.active {
-      background: #111;
-      color: #fff;
+      opacity: 1;
       pointer-events: auto;
     }
     .send-btn.active:active {
-      background: #000;
+      background: #0EA5E9;       /* accent-deep, 눌렀을 때 톤 강화 */
+      transform: scale(0.96);
     }
 
     /* ── 파일 선택 chooser 오버레이 ── */
@@ -2448,9 +2471,10 @@
       color: #F1F5F9 !important;
     }
     /* ── 헤더 ── (PC --surface = #0F172A) */
+    /* Phase 6-U112c (2026-05-27): 다크 헤더도 투명 + 경계선 제거. */
     .header {
-      background: #0F172A !important;
-      border-bottom-color: #334155 !important;
+      background: transparent !important;
+      border-bottom: 0 !important;
     }
     .header-text { color: #F1F5F9 !important; }
     .header-sub  { color: #94A3B8 !important; }
@@ -2464,33 +2488,34 @@
       background: #334155 !important;
       box-shadow: inset 0 1px 2px rgba(0,0,0,0.4) !important;
     }
-    /* ── 연결 chip ── */
+    /* ── 연결 chip ──
+       Phase 6-U112d (2026-05-27): 모바일 히어로 .conn-chip 패턴 통일 —
+       반투명 + line-soft border (둥둥 떠있는 톤). 상태별 dot 색 + label 색만 차이.
+       _이전_ 상태별 background/border 강조 (cyan ok / amber connecting / red fail) → 폐기. */
     .conn-indicator {
-      background: #1E293B !important;
-      border-color: #334155 !important;
+      background: rgba(15, 23, 42, 0.35) !important;
+      border-color: rgba(148, 163, 184, 0.14) !important;
       color: #94A3B8 !important;
     }
-    /* Phase 6-U23 (2026-05-26): ok chip 초록색 폐기 → PC 트레이뷰 settings-inline-btn.ghost
-       패턴 (cyan ghost outline). 사용자: "초록색 어색, 업데이트 확인 버튼 스타일로". */
     .conn-indicator.ok {
-      background: #0F172A !important;                        /* --cb-surface */
-      border-color: #38BDF8 !important;                      /* --cb-accent */
+      background: rgba(15, 23, 42, 0.35) !important;
+      border-color: rgba(148, 163, 184, 0.14) !important;
     }
-    .conn-indicator.ok #mob-conn-label { color: #38BDF8 !important; }
+    .conn-indicator.ok #mob-conn-label { color: #F8FAFC !important; }      /* ink (강조) */
     .conn-indicator.ok .conn-dot-mob {
-      background: #38BDF8 !important;
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+      background: #22C55E !important;                                       /* success 녹색 */
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14) !important;
     }
     .conn-indicator.connecting {
-      background: rgba(245, 158, 11, 0.14) !important;
-      border-color: rgba(245, 158, 11, 0.45) !important;
+      background: rgba(15, 23, 42, 0.35) !important;
+      border-color: rgba(148, 163, 184, 0.14) !important;
     }
-    .conn-indicator.connecting #mob-conn-label { color: #FBBF24 !important; }
+    .conn-indicator.connecting #mob-conn-label { color: #94A3B8 !important; }
     .conn-indicator.fail {
-      background: rgba(239, 68, 68, 0.12) !important;
-      border-color: rgba(239, 68, 68, 0.45) !important;
+      background: rgba(15, 23, 42, 0.35) !important;
+      border-color: rgba(148, 163, 184, 0.14) !important;
     }
-    .conn-indicator.fail #mob-conn-label { color: #F87171 !important; }
+    .conn-indicator.fail #mob-conn-label { color: #94A3B8 !important; }
     /* ── 채팅 피드 영역 ── (Phase 6-U21: PC canvas #070B14 통일) */
     #chat { background: #070B14 !important; }
     /* Phase 6-U21 (2026-05-26): 발신 (오른쪽) 버블 — PC 트레이뷰 .chat-bubble.tl-bubble
@@ -2545,10 +2570,12 @@
     /* overlay 시간은 검은 반투명 박스 + 흰 글씨 — 다크/라이트 동일 (이미지 위에서 잘 보임) */
     /* 타임스탬프 */
     .msg-time, .chat-timestamp { color: #94A3B8 !important; }
-    /* ── 하단 채팅 입력바 ── (Phase 6-P7: safe-area / Phase 6-U20: ci-input-wrap 패턴) */
+    /* ── 하단 채팅 입력바 ── (Phase 6-P7: safe-area / Phase 6-U20: ci-input-wrap 패턴)
+       Phase 6-U110b (2026-05-27): border-top 제거 (메신저 표준).
+       Phase 6-U111 (2026-05-27): background #0B1220 → #070B14 (#chat canvas 와 동일). */
     .chat-input-bar, .chat-input, .composer {
-      background: #0B1220 !important;
-      border-top-color: #334155 !important;
+      background: #070B14 !important;
+      border-top: 0 !important;
       padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
     }
     /* wrap 안의 textarea — border 0 / 투명 (wrap 이 통합 테두리) */
@@ -2780,15 +2807,21 @@
     </div>
 
     <!-- Phase 6-U20 (2026-05-26): PC 트레이뷰 ci-input-wrap 패턴 통일.
-         + 버튼을 input 라운드 테두리 안에 묶음. placeholder "메시지 입력". -->
+         + 버튼을 input 라운드 테두리 안에 묶음. placeholder "메시지 입력".
+         Phase 6-U111 (2026-05-27): send-btn 도 wrap 안으로 이동 — 통합 pill. -->
     <div class="chat-input-bar">
       <div class="ci-input-wrap">
         <button class="plus-btn" id="plus-btn" type="button" aria-label="첨부">+</button>
         <textarea class="chat-textarea" id="chat-textarea"
                   rows="1"
                   placeholder="메시지 입력"></textarea>
+        <button class="send-btn" id="send-btn" aria-label="보내기">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+          </svg>
+        </button>
       </div>
-      <button class="send-btn" id="send-btn">↑</button>
     </div>
 
     <!-- hidden inputs -->

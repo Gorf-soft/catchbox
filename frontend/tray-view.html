@@ -630,7 +630,12 @@
     display: none;
   }
   .pane[data-pane="chat"] .chat-input {
+    /* Phase 6-U111 (2026-05-27): chat-input 영역 = chat-body 와 동일한 배경 +
+       경계선/그림자 제거 (메신저 표준 톤). 보내기 버튼은 wrap 안에 통합. */
     flex-shrink: 0;
+    background: transparent !important;
+    border-top: 0 !important;
+    box-shadow: none !important;
   }
 
   /* Phase 6-D9-t (2026-05-25): + 버튼을 input 라운드 테두리 안에 묶기.
@@ -646,9 +651,33 @@
     border: 1.5px solid var(--cb-line);
     border-radius: 22px;
     transition: border-color 120ms var(--ease);
+    position: relative;          /* Phase 6-U110: 가짜 cursor ::after 기준 */
   }
   .pane[data-pane="chat"] .ci-input-wrap:focus-within {
     border-color: var(--cb-accent);
+  }
+  /* Phase 6-U110 (2026-05-27): 가짜 cursor 항상 깜빡 (메신저 톤 생동감).
+     focus 시 또는 텍스트 있을 때 자동 숨김 → 진짜 native cursor 와 충돌 X. */
+  .pane[data-pane="chat"] .ci-input-wrap::after {
+    content: '';
+    position: absolute;
+    /* 4 (wrap padding-left) + 32 (ci-clip width) + 2 (wrap gap) + 8 (ci-input padding-left) = 46 */
+    left: 46px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1.5px;
+    height: 18px;
+    background: var(--cb-sub);
+    animation: chat-cursor-blink 1s steps(2) infinite;
+    pointer-events: none;
+  }
+  .pane[data-pane="chat"] .ci-input-wrap:focus-within::after,
+  .pane[data-pane="chat"] .ci-input-wrap:has(.ci-input:not(:placeholder-shown))::after {
+    display: none;
+  }
+  @keyframes chat-cursor-blink {
+    0%, 49%   { opacity: 1; }
+    50%, 100% { opacity: 0; }
   }
   /* wrap 안의 ci-input 은 자체 border 제거 — wrap 이 통합 테두리 */
   .pane[data-pane="chat"] .ci-input-wrap .ci-input {
@@ -672,6 +701,26 @@
   .pane[data-pane="chat"] .ci-input-wrap .ci-clip:hover {
     background: rgba(56, 189, 248, 0.10);
     color: var(--cb-accent);
+  }
+  /* Phase 6-U111 (2026-05-27): ci-send 도 wrap 안으로 → 작은 사이즈 + 우측 끝 위치. */
+  .pane[data-pane="chat"] .ci-input-wrap .ci-send {
+    width: 32px !important;
+    height: 32px !important;
+    flex-shrink: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--cb-accent) !important;
+    color: #fff;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    transition: background 120ms var(--ease), transform 120ms var(--ease);
+    box-shadow: none !important;
+  }
+  .pane[data-pane="chat"] .ci-input-wrap .ci-send:hover {
+    background: var(--cb-accent-deep) !important;
+    transform: scale(1.06);
   }
 
   /* Phase 6-D9-u (2026-05-25): 드래그 hint pill 박스 완전 제거.
@@ -3105,7 +3154,8 @@
               <div class="actsheet-toast" id="actsheet-toast"></div>
             </div>
 
-            <!-- Phase 6-D9-t (2026-05-25): + 버튼을 input 안으로 — ci-input-wrap 라운드 테두리로 묶음. -->
+            <!-- Phase 6-D9-t (2026-05-25): + 버튼을 input 안으로 — ci-input-wrap 라운드 테두리로 묶음.
+                 Phase 6-U111 (2026-05-27): 보내기 버튼 (.ci-send) 도 wrap 안으로 이동 — 통합 pill. -->
             <div class="chat-input">
               <div class="ci-input-wrap">
                 <div class="ci-clip" id="tubeClip" title="파일 첨부" onclick="V4.Attach&&V4.Attach.toggleMenu(event)">
@@ -3124,8 +3174,8 @@
                   placeholder="메시지 입력"
                   oninput="(function(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px';})(this)"
                   onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();tubeChatSend();}"></textarea>
+                <div class="ci-send" onclick="tubeChatSend()" title="보내기">➤</div>
               </div>
-              <div class="ci-send" onclick="tubeChatSend()" title="보내기">➤</div>
             </div>
           </section>
         </div>

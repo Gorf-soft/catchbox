@@ -178,7 +178,7 @@
       border-radius: 20px;
       box-shadow: var(--cm-shadow-lg);
       cursor: pointer;
-      text-align: left;
+      text-align: center;
       color: var(--cm-ink);
       font-family: inherit;
       -webkit-user-select: none;
@@ -309,7 +309,7 @@
       }
     }
     .card-hero-foot {
-      display: flex; align-items: center; gap: 6px;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
       font-size: 11px;
       color: var(--cm-muted);
     }
@@ -1033,24 +1033,16 @@
     <button class="card-hero" id="card-send" type="button"
             aria-label="폰 사진·영상을 톡 보다 10배 빠르게 PC 로 보내기">
       <div class="card-hero-title">
-        폰 사진·영상<br>
-        <b>10배 빠른 속도</b>
-      </div>
-      <div class="card-hero-sub">
-        10 Core 가속 엔진 준비 완료
+        사진·영상<br>
+        <b>10배속 전송모드</b>
       </div>
       <div class="card-hero-cta">
         <span class="card-hero-cta-icon" aria-hidden="true" style="font-size:20px;line-height:1;">🚀</span>
-        PC 전송
+        파일 보내기
       </div>
       <div class="card-hero-foot">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-          <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-          <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-          <line x1="12" y1="20" x2="12.01" y2="20"/>
-        </svg>
-        2G 보다 5배 빠른 5G 접속 권장
+        <span aria-hidden="true">⚡</span>
+        10 Core Multi Uploader
       </div>
     </button>
 
@@ -1060,23 +1052,20 @@
     <a class="card-hero card-hero--chat" id="card-chat" href="/mobile/chat"
        aria-label="링크·메모·파일을 톡 처럼 주고받기">
       <div class="card-hero-title">
-        링크·메모·파일<br>
-        <b>톡 처럼 주고받기</b>
-      </div>
-      <div class="card-hero-sub">
-        Self-Hosting 채팅 서버 준비 완료
+        링크·메모<br>
+        <b>실시간 채팅모드</b>
       </div>
       <div class="card-hero-cta card-hero-cta--chat">
         <span class="card-hero-cta-icon" aria-hidden="true" style="font-size:20px;line-height:1;">💬</span>
-        채팅 시작
+        채팅 보내기
       </div>
       <div class="card-hero-foot">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <!-- lock icon — 비밀채팅 신뢰 -->
+          <!-- lock icon — Private Messaging 신뢰 -->
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
         </svg>
-        기록이 남지 않는 나와의 비밀채팅
+        Private Instant Messaging
       </div>
     </a>
 

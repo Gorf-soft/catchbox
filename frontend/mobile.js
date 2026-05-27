@@ -13,19 +13,15 @@
   var $textarea = document.getElementById("chat-textarea");
   var $sendBtn = document.getElementById("send-btn");
 
-  /* Phase 6-U109 (2026-05-27): 채팅 페이지 진입 시 입력창 시각 강조 + 가짜 cursor blink.
-     focus() 호출 X → 모바일 OS 키보드 자동 호출 안 됨 (사용자 의도).
-     사용자가 직접 textarea 터치 시 hint 클래스 자동 제거 + native focus → 키보드 호출. */
+  /* Phase 6-U110 (2026-05-27): 가짜 cursor blink _영구_ 표시 (메신저 톤 생동감).
+     focus() 호출 X → 모바일 OS 키보드 자동 호출 안 됨.
+     사용자가 textarea 터치 시 → native focus → CSS :focus-within 으로 가짜 cursor 자동 숨김
+     (진짜 native cursor 표시). 클래스 제거 안 함 — blur 후 다시 가짜 cursor 재등장. */
   (function _bindCursorHint() {
     if (!$textarea) return;
     var wrap = $textarea.closest(".ci-input-wrap");
     if (!wrap) return;
     wrap.classList.add("is-cursor-hint");
-    ["touchstart", "mousedown", "focus", "click"].forEach(function (ev) {
-      $textarea.addEventListener(ev, function () {
-        wrap.classList.remove("is-cursor-hint");
-      }, { once: true });
-    });
   })();
 
   var BOT_NAME = "몽이";
