@@ -95,35 +95,55 @@
        PC 트레이뷰 .brand 와 동일 톤 (#38BDF8).
        Phase 6-U22 (final): 모바일 채팅과 _완전 동일_ — 32px + color inherit. */
     .brand {
+      /* Phase 6-U106 (2026-05-27): conn-chip 과 시각 대칭 — pill 형태 적용 (AB B 검증) */
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 0;                  /* Phase 6-U105: 10 → 0, 로고와 텍스트 밀착 */
+      height: 38px;                              /* 로고 34 + padding 2 위아래 */
+      padding: 0 14px 0 6px;                     /* 좌: 로고 안쪽 6, 우: 텍스트 안쪽 14 */
+      background: var(--cm-surface);
+      border: 1px solid var(--cm-line);
+      border-radius: 999px;
       color: #38BDF8;          /* SVG currentColor + 텍스트 cyan 동시 적용 */
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
-      transition: opacity 0.12s;
+      transition: opacity 0.12s, border-color 0.12s, background 0.12s;
     }
-    .brand:active { opacity: 0.7; }
+    .brand:active {
+      opacity: 0.85;
+      border-color: rgba(56, 189, 248, 0.45);
+    }
     .brand-logo {
-      width: 32px; height: 32px;
+      width: 34px; height: 34px;   /* Phase 6-U105: 32 → 34, 텍스트와 시각 무게 균형 */
       display: block;
+      flex-shrink: 0;              /* Phase 6-U105: 좁은 화면에서 압축 방지 */
       /* color: inherit ← .brand 의 #38BDF8 상속 */
     }
     .brand-name {
-      font-size: 20px;
+      /* Phase 6-U105 (2026-05-27): inline-flex 박스 + height 명시 →
+         글자가 자기 박스 center 에 안착, logo box 와 정렬 보장.
+         AB B sample 에서 검증 완료. */
+      display: inline-flex;
+      align-items: center;
+      height: 34px;              /* brand-logo 의 height 와 동일 */
+      font-size: 17px;           /* Phase 6-U105: 20 → 17, 로고가 시각 주인공 */
       font-weight: 800;
+      line-height: 1;            /* Phase 6-U105: 한글 line-box 위아래 여유 제거 */
       letter-spacing: -0.3px;
       /* color: inherit ← .brand 의 #38BDF8 상속 */
     }
-    .conn-chip {
+    /* Phase 6-U106 (2026-05-27): selector 강화 (.hero-header .conn-chip) →
+       phone-send.css 의 .conn-chip cyan-wash override 이김 (specificity 2 vs 1).
+       AB B 검증: 거의 투명 + 약한 border → 둥둥 떠있는 느낌, noise 최소. */
+    .hero-header .conn-chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       height: 30px;
       padding: 0 12px;
       border-radius: 999px;
-      background: var(--cm-surface);
-      border: 1px solid var(--cm-line);
+      background: rgba(15, 23, 42, 0.35);
+      border: 1px solid var(--cm-line-soft);
       font-size: 12px;
       font-weight: 700;
       color: var(--cm-sub);

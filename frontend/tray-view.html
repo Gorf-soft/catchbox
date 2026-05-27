@@ -218,17 +218,17 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 0;                 /* Phase 6-U105 (2026-05-27): 6 → 0, 로고와 텍스트 밀착 */
     padding-left: 10px;
     color: var(--accent);  /* 로고 SVG (currentColor) + 텍스트 동시 적용 */
   }
   .brand .logo {
-    width: 40px;
-    height: 40px;
+    width: 35px;            /* Phase 6-U105: 40 → 35 */
+    height: 35px;
     display: block;
   }
   .brand .text {
-    font-size: 16px;        /* 13 → 16 (≈ +23%) */
+    font-size: 22px;        /* Phase 6-U105: 16 → 22 */
     font-weight: 700;
     letter-spacing: -0.3px;
   }
