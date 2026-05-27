@@ -99,8 +99,8 @@
       display: flex;
       align-items: center;
       gap: 0;                  /* Phase 6-U105: 10 → 0, 로고와 텍스트 밀착 */
-      height: 38px;                              /* 로고 34 + padding 2 위아래 */
-      padding: 0 14px 0 6px;                     /* 좌: 로고 안쪽 6, 우: 텍스트 안쪽 14 */
+      height: 32px;                              /* Phase 6-U113c: 38 → 32, 로고 28 + 위아래 2 */
+      padding: 0 12px 0 4px;                     /* 좌: 로고 안쪽 4, 우: 텍스트 안쪽 12 */
       background: var(--cm-surface);
       border: 1px solid var(--cm-line);
       border-radius: 999px;
@@ -114,9 +114,9 @@
       border-color: rgba(56, 189, 248, 0.45);
     }
     .brand-logo {
-      width: 34px; height: 34px;   /* Phase 6-U105: 32 → 34, 텍스트와 시각 무게 균형 */
+      width: 28px; height: 28px;   /* Phase 6-U113c: 34 → 28, 모바일 채팅과 시각 통일 (옵션 D) */
       display: block;
-      flex-shrink: 0;              /* Phase 6-U105: 좁은 화면에서 압축 방지 */
+      flex-shrink: 0;              /* 좁은 화면에서 압축 방지 */
       /* color: inherit ← .brand 의 #38BDF8 상속 */
     }
     .brand-name {
@@ -125,7 +125,7 @@
          AB B sample 에서 검증 완료. */
       display: inline-flex;
       align-items: center;
-      height: 34px;              /* brand-logo 의 height 와 동일 */
+      height: 28px;              /* Phase 6-U113c: 34 → 28, brand-logo 와 매칭 */
       font-size: 17px;           /* Phase 6-U105: 20 → 17, 로고가 시각 주인공 */
       font-weight: 800;
       line-height: 1;            /* Phase 6-U105: 한글 line-box 위아래 여유 제거 */
@@ -311,9 +311,12 @@
     .card-hero-foot {
       display: flex; align-items: center; justify-content: center; gap: 6px;
       font-size: 11px;
+      /* Phase 6-U113b (2026-05-27): font-weight 500 명시 + 이모지/svg 살짝 키움 (위계 안정). */
+      font-weight: 500;
       color: var(--cm-muted);
     }
-    .card-hero-foot svg { width: 12px; height: 12px; }
+    .card-hero-foot svg { width: 14px; height: 14px; }
+    .card-hero-foot span[aria-hidden] { font-size: 13px; line-height: 1; }
 
     /* Phase 6-U53 (2026-05-26): 채팅용 변형 — 보내기 카드와 _같은 크기·레이아웃_,
        그라데이션 톤만 sky→indigo 로 변경 (보내기=속도 톤 / 채팅=대화 톤 시각 구분). */
@@ -1031,7 +1034,7 @@
          Phase 6-U98 (2026-05-27): 카피 업데이트 — 속도 강조 + 10 Core 자랑 +
          5G 와이파이 권장 (사용자 실측: 100장 66MB / 5G 1초 / 2G 7초). -->
     <button class="card-hero" id="card-send" type="button"
-            aria-label="폰 사진·영상을 톡 보다 10배 빠르게 PC 로 보내기">
+            aria-label="사진·영상 10배속 전송 모드, PC 로 파일 보내기">
       <div class="card-hero-title">
         사진·영상<br>
         <b>10배속 전송모드</b>
@@ -1050,7 +1053,7 @@
     <!-- Phase 6-U100 (2026-05-27): 채팅 카드 카피 업데이트 — 카톡 비교 + 보안 강조.
          보내기 (속도 / 5G) 와 _쌍_ 으로 카톡 대비 _다른 각도_ (로그인 X / 기록 X). -->
     <a class="card-hero card-hero--chat" id="card-chat" href="/mobile/chat"
-       aria-label="링크·메모·파일을 톡 처럼 주고받기">
+       aria-label="링크·메모 실시간 채팅 모드, PC 와 채팅 보내기">
       <div class="card-hero-title">
         링크·메모<br>
         <b>실시간 채팅모드</b>
@@ -1060,11 +1063,7 @@
         채팅 보내기
       </div>
       <div class="card-hero-foot">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <!-- lock icon — Private Messaging 신뢰 -->
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-        </svg>
+        <span aria-hidden="true">🔒</span>
         Private Instant Messaging
       </div>
     </a>
