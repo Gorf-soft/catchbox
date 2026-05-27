@@ -43,8 +43,16 @@ const SCANNER_PATHS = [
   /\.(php|asp|aspx|jsp|cgi)(\?|$)/i,
 ];
 
-// OG bot User-Agent — 카톡 / 페북 / 트위터 / 라인 등 미리보기 fetch
-const OG_BOT_UA = /KakaoTalk|facebookexternalhit|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|Telegrambot|SkypeUriPreview|Pinterestbot|Embedly|NaverBot|YetiBot|DaumBot|line-poker/i;
+// OG bot User-Agent — 카톡 / 페북 / 트위터 / 라인 등 미리보기 fetch.
+//
+// 중요 (2026-05-28): _봇_ 키워드만 잡도록 정밀화.
+//   옛 패턴 `KakaoTalk` 단일 매칭은 _카톡 인앱 브라우저_ (UA = `KakaoTalk/9.x.x ...`)
+//   까지 봇으로 분류 → 사용자가 카톡에서 링크 누르면 PC 사진 그리드 대신 OG 메타
+//   안내 페이지만 보이는 버그. 카톡 봇 UA 는 `kakaotalk-scrap/1.0` 으로 명시되어
+//   있어서 -scrap 만 매칭하면 인앱 사용자와 깔끔히 분리.
+//
+//   다른 봇도 동일 원칙 (KakaoTalk 외 다른 *Bot 들은 이미 'bot' 키워드 포함).
+const OG_BOT_UA = /kakaotalk-scrap|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|SkypeUriPreview|Pinterestbot|Embedly|NaverBot|YetiBot|DaumBot|line-poker/i;
 
 // ════════════════════════════════════════════════════════════════════════
 // 유틸
