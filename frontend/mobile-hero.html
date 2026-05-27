@@ -209,8 +209,84 @@
       box-shadow: 0 8px 20px rgba(34, 211, 238, 0.32),
                   inset 0 1px 0 rgba(255, 255, 255, 0.18);
     }
+    /* Phase 6-U99b (2026-05-27): 로켓 애니메이션은 _보내기 카드 (#card-send) 만_ 한정.
+       채팅 카드 (#card-chat) 는 .card-hero-cta--chat 같은 base 클래스 공유라 영향 없도록. */
+    #card-send .card-hero-cta {
+      position: relative;
+      overflow: hidden;
+    }
+    /* speed trail — 보내기 버튼 안 가로 dash 가 연속 흘러감 */
+    #card-send .card-hero-cta::before,
+    #card-send .card-hero-cta::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      width: 40%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent);
+      pointer-events: none;
+      animation: hero-speed-trail 1.8s linear infinite;
+    }
+    #card-send .card-hero-cta::before {
+      transform: translateY(-8px);
+    }
+    #card-send .card-hero-cta::after {
+      transform: translateY(8px);
+      animation-delay: 0.9s;
+    }
+    @keyframes hero-speed-trail {
+      0%   { left: -45%; opacity: 0; }
+      20%  { opacity: 1; }
+      80%  { opacity: 1; }
+      100% { left: 105%; opacity: 0; }
+    }
     .card-hero-cta-icon {
       width: 20px; height: 20px;
+    }
+    /* 로켓 진동 — 보내기 카드 한정 */
+    #card-send .card-hero-cta-icon {
+      display: inline-block;
+      animation: hero-rocket-shake 0.5s ease-in-out infinite;
+      transform-origin: center;
+      will-change: transform;
+    }
+    @keyframes hero-rocket-shake {
+      0%, 100% { transform: translate(0, 0) rotate(-8deg); }
+      25%      { transform: translate(-0.5px, -1px) rotate(-10deg); }
+      50%      { transform: translate(0.5px, 0.5px) rotate(-6deg); }
+      75%      { transform: translate(-0.5px, 1px) rotate(-9deg); }
+    }
+    /* 누르면 _발사_ — 짧게 위로 슛 (보내기 카드 한정) */
+    #card-send:active .card-hero-cta-icon {
+      animation: hero-rocket-launch 0.4s ease-out;
+    }
+    @keyframes hero-rocket-launch {
+      0%   { transform: translate(0, 0) rotate(-8deg) scale(1); }
+      30%  { transform: translate(0, -3px) rotate(-12deg) scale(1.1); }
+      100% { transform: translate(2px, -8px) rotate(-15deg) scale(0.95); opacity: 0.6; }
+    }
+    /* Phase 6-U104 (2026-05-27): 채팅 카드 애니메이션 — 말풍선 bounce 만.
+       _이전_ 빨간 점 ping 폐기 (사용자 요청). */
+    #card-chat .card-hero-cta-icon {
+      display: inline-block;
+      animation: hero-chat-bounce 3s ease-in-out infinite;
+      transform-origin: center bottom;
+      will-change: transform;
+    }
+    @keyframes hero-chat-bounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      40%      { transform: translateY(-3px) scale(1.05); }
+      60%      { transform: translateY(-3px) scale(1.05); }
+    }
+
+    /* 사용자 reduced-motion 선호 시 애니메이션 완전 정지 (접근성) */
+    @media (prefers-reduced-motion: reduce) {
+      #card-send .card-hero-cta::before,
+      #card-send .card-hero-cta::after,
+      #card-send .card-hero-cta-icon,
+      #card-chat .card-hero-cta-icon {
+        animation: none !important;
+      }
     }
     .card-hero-foot {
       display: flex; align-items: center; gap: 6px;
@@ -931,60 +1007,62 @@
          _이제_ 보내기 + 채팅 = 둘 다 큰 CTA (시각 비중 동일), 저장 폴더 = 보내기 모달 하단.
          사용자 메인에서 결정 = 보내기 vs 채팅 _딱 둘 중 하나_. -->
 
-    <!-- ── ① 바로 보내기 (cyan→green) ─────────────────────────── -->
+    <!-- ── ① 바로 보내기 (cyan→green) ───────────────────────────
+         Phase 6-U98 (2026-05-27): 카피 업데이트 — 속도 강조 + 10 Core 자랑 +
+         5G 와이파이 권장 (사용자 실측: 100장 66MB / 5G 1초 / 2G 7초). -->
     <button class="card-hero" id="card-send" type="button"
-            aria-label="내 폰 파일을 내 PC로 바로 보내기">
+            aria-label="폰 사진·영상을 톡 보다 10배 빠르게 PC 로 보내기">
       <div class="card-hero-title">
-        내 폰 파일을<br>
-        <b>내 PC로</b> 바로
+        폰 사진·영상<br>
+        <b>10배 빠른 속도</b>
       </div>
       <div class="card-hero-sub">
-        서버 없이 안전하게, 빠르게 전송해요
+        10 Core 가속 엔진 준비 완료
       </div>
       <div class="card-hero-cta">
-        <svg class="card-hero-cta-icon" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 19V5"/>
-          <path d="M5 12l7-7 7 7"/>
-        </svg>
-        보내기
+        <span class="card-hero-cta-icon" aria-hidden="true" style="font-size:20px;line-height:1;">🚀</span>
+        PC 전송
       </div>
       <div class="card-hero-foot">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+          <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+          <line x1="12" y1="20" x2="12.01" y2="20"/>
         </svg>
-        중간 서버 없음 · 완벽한 비밀 보장
+        2G 보다 5배 빠른 5G 접속 권장
       </div>
     </button>
 
     <!-- ── ② 채팅 (sky→indigo) ─────────────────────────────────── -->
+    <!-- Phase 6-U100 (2026-05-27): 채팅 카드 카피 업데이트 — 카톡 비교 + 보안 강조.
+         보내기 (속도 / 5G) 와 _쌍_ 으로 카톡 대비 _다른 각도_ (로그인 X / 기록 X). -->
     <a class="card-hero card-hero--chat" id="card-chat" href="/mobile/chat"
-       aria-label="폰과 PC 채팅으로 주고받기">
+       aria-label="링크·메모·파일을 톡 처럼 주고받기">
       <div class="card-hero-title">
-        대화하듯<br>
-        <b>주고받기</b>
+        링크·메모·파일<br>
+        <b>톡 처럼 주고받기</b>
       </div>
       <div class="card-hero-sub">
-        나와의 채팅처럼 파일·메모·링크를 주고받아요
+        Self-Hosting 채팅 서버 준비 완료
       </div>
       <div class="card-hero-cta card-hero-cta--chat">
-        <svg class="card-hero-cta-icon" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-        </svg>
+        <span class="card-hero-cta-icon" aria-hidden="true" style="font-size:20px;line-height:1;">💬</span>
         채팅 시작
       </div>
       <div class="card-hero-foot">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 12h.01M7 12h.01M11 12h.01M15 5l4 4-4 4-4-4 4-4z"/>
+          <!-- lock icon — 비밀채팅 신뢰 -->
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
         </svg>
-        양방향 메시지·파일·링크
+        기록이 남지 않는 나와의 비밀채팅
       </div>
     </a>
 
     <!-- ───── Footer ───── -->
     <footer class="footer">
-      <p class="legal">개인 보관·공유 용도로 이용해 주세요</p>
+      <p class="legal">© Hanmacro · 2010–2026</p>
     </footer>
 
   </main>

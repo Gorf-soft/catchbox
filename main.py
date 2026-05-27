@@ -1455,12 +1455,19 @@ def create_app():
 
     @app.get("/mobile")
     async def serve_mobile_hero(request: Request, mode: str = ""):
-        """M01 모바일 히어로. ?mode=phone|chat 은 정식 경로로 리다이렉트."""
+        """M01 모바일 히어로. ?mode=phone|chat 은 정식 경로로 리다이렉트.
+
+        Phase 6-U102 (2026-05-27): no-store — 모바일 Chrome 이 HTML 캐싱 시 카피/애니메이션
+        변경 안 보임. 개발/베타 단계 cache 무효화.
+        """
         if mode == "phone":
             return RedirectResponse(url="/mobile/phone", status_code=302)
         if mode == "chat":
             return RedirectResponse(url="/mobile/chat", status_code=302)
-        return FileResponse(str(FRONTEND_DIR / "mobile-hero.html"))
+        return FileResponse(
+            str(FRONTEND_DIR / "mobile-hero.html"),
+            headers={"Cache-Control": "no-store, must-revalidate"},
+        )
 
     @app.get("/mobile/phone")
     async def serve_mobile_phone():
