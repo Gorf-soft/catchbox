@@ -956,8 +956,8 @@ def push_offline_sync(app_state) -> None:
             return
         kv_key = user_token.lower()
 
-        # 2026-05-17 Proxy 모드: Worker /api/register DELETE 호출.
-        #   Worker 가 origin 만 비우고 door_password_hash / cloud_urls 는 보존.
+        # 2026-05-28 v1: Worker DELETE /api/register/{token} — KV entry 삭제.
+        #   다음 사용자 /s/{token} 접속 시 Worker 가 'PC OFF' 응답.
         try:
             secret = v5_store.get_or_create_register_secret()
         except Exception:
@@ -966,9 +966,9 @@ def push_offline_sync(app_state) -> None:
             logger.warning("[CF sync] OFFLINE push skipped: no register_secret")
             return
 
-        url = f"https://{kv_key}.catchbox.co.kr/api/register"
+        url = f"https://catchbox.co.kr/api/register/{kv_key}"
         with httpx.Client(timeout=3.0) as client:
-            r = client.request("DELETE", url, json={"register_secret": secret})
+            r = client.request("DELETE", url, json={"secret": secret})
             if r.status_code == 200:
                 logger.info("[CF sync] OFFLINE push OK: %s (origin cleared)", kv_key)
                 # dedup 캐시 동기화 — 다음 부팅 시 origin push 가 dedup 우회되도록
@@ -1041,7 +1041,10 @@ def push_all_active_shares_sync(app_state) -> None:
                 )
                 return
 
-            # 2026-05-17 Proxy 모드: Worker /api/register POST 호출.
+            # 2026-05-28 v1: Worker POST /api/register — 단일 도메인 + 새 payload.
+            #   v1 Worker 가 받는 필드: {token, origin, secret} (3개).
+            #   door_password_hash / cloud_urls 는 v1 에서 PC backend 가 직접 검증
+            #   (Worker 는 단순 redirect/secret 검증만).
             try:
                 secret = v5_store.get_or_create_register_secret()
             except Exception:
@@ -1054,13 +1057,16 @@ def push_all_active_shares_sync(app_state) -> None:
                 value_dict = json.loads(kv_value) if kv_value.startswith("{") else {"origin": kv_value}
             except Exception:
                 value_dict = {"origin": kv_value}
+            origin_str = str(value_dict.get("origin") or "").strip()
+            if not origin_str:
+                logger.warning("[CF sync] (sync V5) skip: empty origin %s", kv_key)
+                return
             payload = {
-                "register_secret": secret,
-                "origin": str(value_dict.get("origin") or ""),
-                "door_password_hash": value_dict.get("door_password_hash"),
-                "cloud_urls": value_dict.get("cloud_urls") or [],
+                "token": kv_key,
+                "origin": origin_str,
+                "secret": secret,
             }
-            url = f"https://{kv_key}.catchbox.co.kr/api/register"
+            url = "https://catchbox.co.kr/api/register"
             with httpx.Client(timeout=_DEFAULT_TIMEOUT) as client:
                 try:
                     r = client.post(url, json=payload)

@@ -1327,7 +1327,8 @@ async def share_popup_create_link(request: Request):
         bool(pw_val), bool(opts_d.get("allow_upload")), exp_val, max_val, bool(opts_d.get("require_otp"))
     )
 
-    share_url = f"https://{(store.user_token or '').lower()}.catchbox.co.kr/{link.key}"
+    # 2026-05-28 v1: 단일 도메인 path-based (옛 subdomain {token}.catchbox.co.kr/{key} 폐기)
+    share_url = f"https://catchbox.co.kr/s/{(store.user_token or '').lower()}?k={link.key}"
     logger.info(
         "[share-popup] link created: scope=%s/%s key=%s url=%s auto_registered=%s",
         src.id, "", link.key, share_url, created,

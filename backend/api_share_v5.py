@@ -1259,20 +1259,22 @@ async def v5_box_meta(request: Request):
         {
           "ok": True,
           "user_token": "...",
-          "box_url": "https://...catchbox.co.kr",
           "has_door_password": bool,
           "cloud_urls": [{ id, name, url, icon, created_at }, ...]
         }
+
+    2026-05-28 v1: box_url 필드 제거.
+      옛 형식 `https://{token}.catchbox.co.kr` 박스 랜딩 페이지는 wildcard DNS
+      삭제 + Worker route 없음으로 의미 없음. 소비처도 없음 (grep 확인).
+      향후 박스 랜딩 부활 시 path-based 로 재정의 (`/b/{token}` 등).
     """
     store = _get_share_store_v5_or_error(request)
     if isinstance(store, dict):
         return store
     meta = store.get_box_meta_public()
-    token_lower = (store.user_token or "").lower()
     return {
         "ok": True,
         "user_token": store.user_token,
-        "box_url": f"https://{token_lower}.catchbox.co.kr",
         "has_door_password": meta["has_door_password"],
         "cloud_urls": meta["cloud_urls"],
     }
