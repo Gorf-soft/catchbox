@@ -1334,6 +1334,22 @@ async def share_popup_create_link(request: Request):
         src.id, "", link.key, share_url, created,
     )
 
+    # 2026-05-28 v1: OG meta Worker KV PUT — 카톡/텔레그램 미리보기에 폴더 정보 노출.
+    #   share-popup (Phase 5 우클릭/＋만들기 메뉴) 의 정교한 라벨링 활용:
+    #     단일파일 모드 = 파일명 / 다중파일 = "파일 N개" / 폴더 = 폴더명
+    #   _scan_scope_for_og 의 folder 필드를 label_in 으로 override (랜덤 token 폴더명 가림).
+    try:
+        from backend.api_share_v5 import _scan_scope_for_og, _og_meta_fire_and_forget
+        from pathlib import Path as _Path
+        _user_token = (store.user_token or "").lower()
+        if _user_token:
+            og_meta = _scan_scope_for_og(_Path(src.path))
+            if og_meta and label_in:
+                og_meta["folder"] = label_in
+            _og_meta_fire_and_forget(state, _user_token, link.key, og_meta, action="put")
+    except Exception:
+        logger.debug("[share-popup] og_meta hook failed", exc_info=True)
+
     # Phase 5-R11 (2026-05-23): catchlink 채팅에 _URL 단독_ push (안내 텍스트 제거).
     # OG 카드가 자동으로 미리보기 렌더하므로 안내 문구 불필요.
     try:
