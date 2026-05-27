@@ -464,6 +464,14 @@
     .card-feat:active .feat-arrow { transform: translateX(3px); }
 
     /* ───── Footer ───── */
+    /* Phase 6-U114 (2026-05-27): 카드 그룹 세로 중앙 정렬 — 큰 화면에서 카드가
+       상단에 몰리는 문제 해결. 첫 카드 위 + footer 위 두 auto spacer 가 남은
+       공간을 균등 분배 → 카드 그룹 자동 가운데. 작은 화면에선 spacer ≈ 0 (영향 없음).
+       Phase 6-U114b: #card-send ID 로 명시 — :first-of-type 은 <button>/<a> 별로
+       각각 매칭되어 두 카드 사이에도 spacer 가 생기는 부작용. */
+    #card-send {
+      margin-top: auto;
+    }
     .footer {
       margin-top: auto;
       padding-top: 6px;
