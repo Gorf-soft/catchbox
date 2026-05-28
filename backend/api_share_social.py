@@ -80,20 +80,27 @@ def _resolve_share_for_social(request: Request, token: str, key: str):
 async def _broadcast_social(request: Request, event_type: str, message: dict):
     """catchlink_new 채널로 WS broadcast.
 
-    실제로는 backend.api_catchlink 의 _broadcast 헬퍼가 있으면 재사용,
-    없으면 ws_manager 사용. notification-manager 가 받음.
+    backend.api_catchlink.broadcast_new() 재사용 — PC + 모바일 chat 양방향.
+    실패해도 본 작업 OK (메인 응답 영향 없음).
+
+    Phase F (2026-05-29): notification-manager 가 share_reaction / share_comment 청취.
     """
     try:
-        from backend.api_catchlink import _broadcast as cb
-        await cb(request.app.state.app_state, {"type": event_type, "message": message})
-    except Exception:
-        # 부가적 — 실패해도 본 작업 OK
+        # broadcast_new 는 catchlink_new 타입을 강제하므로 직접 broadcast 호출.
+        # message 객체에 type 을 박아 전달 — frontend notification-manager 가 분기.
+        wrapped = {"type": event_type, "message": message}
         try:
-            ws_mgr = getattr(request.app.state.app_state, "ws_manager", None)
-            if ws_mgr:
-                await ws_mgr.broadcast({"type": event_type, "message": message})
+            from backend.api_catchlink import manager as _cl_manager
+            await _cl_manager.broadcast(wrapped)
         except Exception:
-            logger.debug("[social] ws broadcast failed", exc_info=True)
+            logger.debug("[social] catchlink manager broadcast failed", exc_info=True)
+        try:
+            from backend.api_catchlink import mobile_chat_mgr as _mc_manager
+            await _mc_manager.broadcast(wrapped)
+        except Exception:
+            logger.debug("[social] mobile_chat broadcast failed", exc_info=True)
+    except Exception:
+        logger.debug("[social] ws broadcast outer failed", exc_info=True)
 
 
 # ── pydantic ────────────────────────────────────────────

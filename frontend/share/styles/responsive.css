@@ -1,16 +1,45 @@
 /**
- * styles/responsive.css
- * Media query 분기 — INTERFACES.md §5 참고.
+ * styles/responsive.css — 반응형 분기 + 작은 보강.
+ * INTERFACES.md §5.
  */
 
-/* 모바일 (기본) */
-
-/* 태블릿 / PC */
+/* ── 태블릿 / PC (≥769px) ─────────────────────────────────
+ * cover / grid / fullscreen 모두 자체 @media 가 있음. 여기는 공통 보강만. */
 @media (min-width: 769px) {
-  /* PC layout 활성화 */
+  /* PC 에서 헤더바 padding 살짝 더 */
+  .header-bar {
+    padding: 12px 18px;
+  }
+  .hb-title {
+    font-size: 16px;
+  }
 }
 
-/* 아이폰 미니 같은 좁은 화면 */
+/* ── 큰 데스크탑 (≥1280px) ───────────────────────────────── */
+@media (min-width: 1280px) {
+  /* 너무 넓어지면 시각적 피로 — viewContainer 안 그리드는 자체 max 보장 */
+}
+
+/* ── 아이폰 미니 같은 좁은 화면 (≤380px) ─────────────────── */
 @media (max-width: 380px) {
-  /* [≡] 햄버거 활성화 */
+  /* base.css 가 hb-menu-text 숨김 처리 — 햄버거 모드는 header-bar.js 가 isMini 판정 */
+  .header-bar {
+    padding: 8px 10px;
+  }
+}
+
+/* ── 다크 톤 일관성 ─────────────────────────────────────── */
+@media (prefers-color-scheme: light) {
+  /* CatchBox 공유 앨범은 _다크 모드 강제_ — 4K 원본의 색감 보존
+     (사용자 결정: "쌩눈으로 보고 눈뽕이 오면 홍보 다 된 겁니다") */
+}
+
+/* ── 모션 감도 (prefers-reduced-motion) ──────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

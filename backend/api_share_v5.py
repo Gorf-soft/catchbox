@@ -1543,6 +1543,24 @@ async def v5_share_links_remove(request: Request):
         except Exception:
             logger.debug("[og_meta] remove hook failed", exc_info=True)
 
+        # Phase F v6 (2026-05-29): 댓글/좋아요 jsonl 도 정리.
+        #   INTERFACES.md §0-7, §7: "공유 link 파기 시 DELETE 만" — 개인정보보호법 정합.
+        try:
+            social = getattr(state, "_share_social", None)
+            if social is None:
+                from backend.share_social_store import ShareSocialStore
+                data_dir = getattr(state, "data_dir", None) or Path("data")
+                social = ShareSocialStore(Path(data_dir))
+                state._share_social = social
+            _user_token2 = (store.user_token or "").lower()
+            if _user_token2:
+                removed_records = social.purge_for_share(_user_token2, key)
+                if removed_records:
+                    logger.info("[social] removed %d social records for %s/%s",
+                                removed_records, _user_token2, key)
+        except Exception:
+            logger.debug("[social] purge hook failed", exc_info=True)
+
     return {"ok": removed}
 
 
