@@ -1415,6 +1415,18 @@ def create_app():
     async def healthz():
         return {"ok": True, "service": "catchbox"}
 
+    # Phase C-1 v6 (2026-05-29): 공유 앨범 v6 진입 라우트.
+    #   카톡 카드 URL = catchbox.co.kr/s/{token}?k={key} → Worker 가 PC IP 로 redirect.
+    #   PC backend 는 redirect 받아 /share/{token} (옛) 또는 /album/{token} (v6) 응답.
+    #   v6 시범 단계 — /share/{token} 은 옛 share_files.html 유지, /album/{token} 만 v6.
+    #   사용자 결정 (INTERFACES.md): Phase F 완료 시 /share 라우트를 v6 로 교체.
+    @app.get("/album/{token}")
+    async def serve_album_v6(token: str):
+        from fastapi.responses import FileResponse
+        return FileResponse(str(FRONTEND_DIR / "share" / "index.html"), headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        })
+
     # Phase 6-U33 (2026-05-26): v4 sub-router (api_v4*.py, 5/14~5/15 폐기) 영구 제거.
     #   옛 /api/v4/phone, /api/v4/box, /api/v4/tube, /api/v4/tv 라우트.
     #   현용 대체: /api/mobile/qrcode-info (QR), /api/v5/share/* (공유), /api/catchbox/* (소스).

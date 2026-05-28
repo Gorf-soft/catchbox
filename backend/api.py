@@ -361,3 +361,7 @@ from backend.api_share import _serve_thumb_file  # noqa: F401  (api_catchbox def
 # ===========================================================================
 from backend.api_share_v5 import router as _share_v5_router
 router.include_router(_share_v5_router)
+
+# Phase C-1 v6 (2026-05-29): 공유 앨범 API — INTERFACES.md §3 신규 라우트.
+from backend.api_share_album import router as _share_album_router
+router.include_router(_share_album_router)

@@ -1,6 +1,5 @@
 /**
- * styles/base.css
- * 공통 토큰 + reset.
+ * styles/base.css — 공통 토큰 + reset + header/action bar.
  */
 
 :root {
@@ -10,6 +9,7 @@
   --cb-sub: #94A3B8;
   --cb-accent: #38BDF8;
   --cb-yellow: #FBBF24;
+  --cb-danger: #EF4444;
 }
 
 * { box-sizing: border-box; }
@@ -19,11 +19,45 @@ body {
                "Pretendard", "Malgun Gothic", sans-serif;
   letter-spacing: -0.2px;
   -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
 }
+button { font-family: inherit; }
 
 #app { height: 100vh; display: flex; flex-direction: column; }
-.view-container { flex: 1; overflow: auto; }
+
+.header-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px;
+  background: var(--cb-bg);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  z-index: 50;
+}
+.hb-title {
+  flex: 1; font-size: 15px; font-weight: 700; color: var(--cb-ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hb-menu { display: flex; gap: 6px; }
+.hb-menu-item {
+  background: transparent; border: 0; color: var(--cb-sub);
+  padding: 6px 10px; border-radius: 8px; font-size: 11px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center;
+}
+.hb-menu-item:active { background: rgba(148, 163, 184, 0.1); }
+.hb-menu-icon { font-size: 16px; line-height: 1; }
+.hb-menu-text { line-height: 1; margin-top: 4px; }
+.hb-menu-toggle {
+  background: transparent; border: 0; color: var(--cb-ink);
+  font-size: 22px; cursor: pointer; padding: 4px 8px;
+}
+
+.view-container { flex: 1; overflow: auto; position: relative; }
 .loading, .placeholder {
   display: flex; align-items: center; justify-content: center;
   height: 100%; color: var(--cb-sub); font-size: 14px;
+}
+
+.action-bar { display: none; }  /* fullscreen 에서만 표시 */
+
+@media (max-width: 380px) {
+  .hb-menu-text { display: none; }
 }

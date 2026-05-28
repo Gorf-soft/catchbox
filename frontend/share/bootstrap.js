@@ -1,62 +1,103 @@
 /**
- * frontend/share/bootstrap.js
+ * frontend/share/bootstrap.js — 진입점.
+ * INTERFACES.md §5 흐름.
  *
- * 진입점 — 모든 모듈 import + 초기화.
- * Phase B: stub. Phase C 부터 실 동작.
- *
- * 흐름:
- *   1. URL parse (token, key)
- *   2. api.getMeta() → state 채움
- *   3. notice-modal: 비번/노크/만료 분기
- *   4. view-router.decideInitial(meta) → cover-view 활성
- *   5. notification-manager.subscribeWS()
- *   6. header-bar / action-bar / floating-menu mount
- *
- * 참고: INTERFACES.md §5 모듈 의존성.
+ * URL: /static/share/index.html?token=XXX&k=YYY
+ * 또는 /album/{token}?k={key}  (Phase F backend 라우트)
  */
 
-import { apiClient }            from './core/api-client.js';
-import { stateStore }           from './core/state-store.js';
-import { viewRouter }           from './core/view-router.js';
-import { headerBar }            from './core/header-bar.js';
-import { floatingMenu }         from './core/floating-menu.js';
-import { scrollDetector }       from './core/scroll-detector.js';
-import { autoHideController }   from './core/auto-hide-controller.js';
-import { guestIdentity }        from './core/guest-identity.js';
-import { notificationManager }  from './core/notification-manager.js';
-import { noticeModal }          from './core/notice-modal.js';
-import { selectMode }           from './core/select-mode.js';
-import { subfolderStore }       from './core/subfolder-store.js';
-import { knockPoller }          from './core/knock-poller.js';
+import { apiClient }    from "./core/api-client.js";
+import { stateStore }   from "./core/state-store.js";
+import { viewRouter }   from "./core/view-router.js";
+import { headerBar }    from "./core/header-bar.js";
 
-import { coverView }            from './views/cover-view.js';
-import { gridView }             from './views/grid-view.js';
-import { fullscreenView }       from './views/fullscreen-view.js';
-
-// 환경 디버그 헬퍼 (window.CB_DEBUG=true 로 활성화)
 window.CB_DEBUG = window.CB_DEBUG || false;
+console.log("[cb-share] bootstrap start");
 
-console.log('[cb-share] bootstrap start · Phase B stub');
-
-// Phase B — 빈 placeholder 만 마운트
-const vc = document.getElementById('viewContainer');
-if (vc) {
-  vc.innerHTML = `
-    <div class="placeholder">
-      <div style="text-align:center; padding:40px; color:#94A3B8;">
-        <div style="font-size:24px; margin-bottom:12px;">🚧</div>
-        <div style="font-size:14px;">캐치박스 4K 원본앨범</div>
-        <div style="font-size:11px; margin-top:8px; opacity:0.6;">Phase B skeleton · Phase C 에서 동작</div>
-      </div>
-    </div>
-  `;
+// URL parse
+function parseUrl() {
+  const u = new URL(location.href);
+  // /album/{token}?k={key}  또는  /static/share/index.html?token=&k=
+  const m = u.pathname.match(/\/album\/([a-z0-9]+)/i);
+  const token = (m && m[1]) || u.searchParams.get("token") || "";
+  const key = u.searchParams.get("k") || u.searchParams.get("key") || "";
+  return { token, key };
 }
 
-// Phase C 부터 실제 흐름:
-// const url = new URL(location.href);
-// const token = ...;
-// const key = url.searchParams.get('k');
-// const meta = await apiClient.getMeta(token, key);
-// stateStore.set({ token, key, ...meta });
-// viewRouter.switch(viewRouter.decideInitial(meta));
-// notificationManager.subscribeWS(token, key);
+async function bootstrap() {
+  stateStore.detectEnv();
+  const { token, key } = parseUrl();
+
+  if (!token || !key) {
+    document.getElementById("viewContainer").innerHTML = `
+      <div class="placeholder">
+        <div style="text-align:center;padding:40px;">
+          <div style="font-size:24px;margin-bottom:12px;">🔗</div>
+          <div>유효한 공유 링크가 아니에요</div>
+          <div style="font-size:11px;color:#94A3B8;margin-top:8px;">token / k 파라미터 필요</div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  stateStore.set({ token, key });
+
+  try {
+    const meta = await apiClient.getMeta(token, key);
+    stateStore.set({
+      folderName: meta.folder,
+      dateRange: meta.dateRange,
+      allowUpload: meta.allowUpload,
+      hasPassword: meta.hasPassword,
+      requireOtp: meta.requireOtp,
+      photoCount: meta.photoCount,
+      videoCount: meta.videoCount,
+      totalBytes: meta.totalBytes,
+      coverPhotoId: meta.coverPhotoId,
+      coverPath: meta.coverPath,
+    });
+  } catch (e) {
+    console.error("[bootstrap] getMeta failed", e);
+    document.getElementById("viewContainer").innerHTML = `
+      <div class="placeholder">
+        <div style="text-align:center;padding:40px;">
+          <div style="font-size:24px;margin-bottom:12px;">😿</div>
+          <div>앨범을 불러올 수 없어요</div>
+          <div style="font-size:11px;color:#94A3B8;margin-top:8px;">호스트 PC 가 꺼져있거나 만료된 링크일 수 있어요</div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  // 헤더
+  const headerEl = document.getElementById("headerBar");
+  headerBar.mount(headerEl, async (act) => {
+    if (act === "upload") {
+      const { uploadModal } = await import("./components/upload-modal.js");
+      if (uploadModal.open) uploadModal.open(stateStore);
+    } else if (act === "select") {
+      const { selectMode } = await import("./core/select-mode.js");
+      if (selectMode.start) selectMode.start(stateStore);
+      else alert("선택 모드 (Phase 후속)");
+    } else if (act === "comments") {
+      const { commentsFeed } = await import("./components/comments-feed.js");
+      if (commentsFeed.open) commentsFeed.open(stateStore);
+      else alert("댓글기록 (Phase C-4)");
+    } else if (act === "more") {
+      alert("더보기 — 전체 저장 / 사진 선택 / 앨범 추가 (Phase 후속)");
+    } else if (act === "toggle") {
+      alert("햄버거 메뉴 (좁은 화면) Phase 후속");
+    }
+  });
+
+  // 뷰 라우터 init + 진입
+  const vc = document.getElementById("viewContainer");
+  viewRouter.init(vc);
+  await viewRouter.switch(viewRouter.decideInitial({
+    type: stateStore.get("videoCount") > 0 ? "사진·영상" : "사진",
+  }));
+}
+
+bootstrap().catch(e => {
+  console.error("[bootstrap] fatal", e);
+});

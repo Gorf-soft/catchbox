@@ -1,13 +1,102 @@
 /**
- * core/api-client.js
- * Phase B stub — Phase C 에서 구현.
- * INTERFACES.md §1, §2, §5 참고.
+ * core/api-client.js — Phase C-1+ 구현.
+ * INTERFACES.md §1 참고.
  */
 
-export const apiClient = {
-  _phase: 'B-stub',
-};
-
-if (typeof window !== 'undefined' && window.CB_DEBUG) {
-  console.log('[cb-share] core/api-client loaded');
+async function _get(path, params = {}) {
+  const url = new URL(path, location.origin);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v);
+  }
+  const r = await fetch(url.toString(), { credentials: "same-origin", cache: "no-store" });
+  if (!r.ok) throw new Error(`HTTP ${r.status} on ${path}`);
+  return r.json();
 }
+
+async function _post(path, body = {}, headers = {}) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status} on ${path}`);
+  return r.json();
+}
+
+export const apiClient = {
+  // ── 폴더 / 메타 ────────────────────────────────────────
+  async getMeta(token, key) {
+    const j = await _get("/api/v5/share/album/meta", { token, key });
+    if (!j.ok) throw new Error(j.error || "meta_failed");
+    return j;
+  },
+
+  async getSubfolders(token, key) {
+    const j = await _get("/api/v5/share/album/subfolders", { token, key });
+    if (!j.ok) throw new Error(j.error || "subfolders_failed");
+    return j.subfolders || [];
+  },
+
+  async getPhotos(token, key, opts = {}) {
+    const j = await _get("/api/v5/share/album/photos", {
+      token, key,
+      page: opts.page || 1,
+      limit: opts.limit || 50,
+      subfolder: opts.subfolder || "",
+    });
+    if (!j.ok) throw new Error(j.error || "photos_failed");
+    return { photos: j.photos, hasMore: j.hasMore, total: j.total };
+  },
+
+  // ── 사진 / 영상 URL ────────────────────────────────────
+  getPhotoUrl(token, key, photoPath) {
+    return `/share/${encodeURIComponent(token)}/raw?k=${encodeURIComponent(key)}&p=${encodeURIComponent(photoPath)}`;
+  },
+  getThumbUrl(token, key, photoPath, size = 400) {
+    return `/api/share/${encodeURIComponent(token)}/thumb?k=${encodeURIComponent(key)}&p=${encodeURIComponent(photoPath)}&s=${size}`;
+  },
+  getVideoUrl(token, key, photoPath) {
+    return `/share/${encodeURIComponent(token)}/video?k=${encodeURIComponent(key)}&p=${encodeURIComponent(photoPath)}`;
+  },
+
+  // ── 소셜 (Phase C-4) ───────────────────────────────────
+  async addReaction(token, key, photoId, guestId, guestName) {
+    return _post("/api/v5/share/social/reaction",
+      { token, key, photoId, action: "add" },
+      { "X-Guest-Id": guestId, "X-Guest-Name": guestName || "익명" });
+  },
+  async removeReaction(token, key, photoId, guestId) {
+    return _post("/api/v5/share/social/reaction",
+      { token, key, photoId, action: "remove" },
+      { "X-Guest-Id": guestId });
+  },
+  async postComment(token, key, photoId, text, guestId, guestName, parentId = null) {
+    return _post("/api/v5/share/social/comment",
+      { token, key, photoId, text, parentId },
+      { "X-Guest-Id": guestId, "X-Guest-Name": guestName || "익명" });
+  },
+  async getSocialFeed(token, key) {
+    return _get("/api/v5/share/social/feed", { token, key });
+  },
+
+  // ── WS ─────────────────────────────────────────────────
+  subscribeWS(token, key, onMessage) {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${location.host}/api/ws/progress`;
+    let ws = null, stopped = false, retryTimer = null;
+    function connect() {
+      if (stopped) return;
+      try { ws = new WebSocket(wsUrl); } catch { schedReconn(); return; }
+      ws.onmessage = (ev) => { try { onMessage(JSON.parse(ev.data)); } catch {} };
+      ws.onclose = () => { ws = null; schedReconn(); };
+    }
+    function schedReconn() {
+      if (stopped) return;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, 2000);
+    }
+    connect();
+    return () => { stopped = true; clearTimeout(retryTimer); try { ws && ws.close(); } catch {} };
+  },
+};

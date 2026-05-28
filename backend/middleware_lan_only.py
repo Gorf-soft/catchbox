@@ -72,6 +72,10 @@ _EXTERNAL_ALLOW_PATTERNS = [
     re.compile(r"^/api/v5/share/knock/status$"),
     # Phase 6-A (2026-05-23): Unified Uploader — 게스트 share v5 도 사용 가능
     re.compile(r"^/api/upload/(start|chunk|finish|cancel|status)$"),
+    # Phase C-1 v6 (2026-05-29): 공유 앨범 v6 — 게스트 진입 + 메타 + 소셜
+    re.compile(r"^/album/[A-Za-z0-9_\-]+/?$"),
+    re.compile(r"^/api/v5/share/album/.*$"),
+    re.compile(r"^/api/v5/share/social/.*$"),
 ]
 
 # 외부 접근 차단 시 유도할 브랜드 홈페이지 — Cloudflare Pages 메인.
