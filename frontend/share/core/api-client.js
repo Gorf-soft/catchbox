@@ -71,6 +71,7 @@ export const apiClient = {
   },
 
   // ── 소셜 (Phase C-4) ───────────────────────────────────
+  // guestId / guestName 은 호출자가 명시 또는 guestIdentity 헬퍼가 채움.
   async addReaction(token, key, photoId, guestId, guestName) {
     return _post("/api/v5/share/social/reaction",
       { token, key, photoId, action: "add" },
@@ -86,8 +87,23 @@ export const apiClient = {
       { token, key, photoId, text, parentId },
       { "X-Guest-Id": guestId, "X-Guest-Name": guestName || "익명" });
   },
-  async getSocialFeed(token, key) {
-    return _get("/api/v5/share/social/feed", { token, key });
+  async deleteComment(token, key, commentId, guestId) {
+    const r = await fetch(`/api/v5/share/social/comment/${encodeURIComponent(commentId)}`, {
+      method: "DELETE",
+      headers: { "X-Guest-Id": guestId },
+      credentials: "same-origin",
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  },
+  async getSocialFeed(token, key, guestId = "") {
+    const headers = guestId ? { "X-Guest-Id": guestId } : {};
+    const url = new URL("/api/v5/share/social/feed", location.origin);
+    url.searchParams.set("token", token);
+    url.searchParams.set("key", key);
+    const r = await fetch(url.toString(), { headers, credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
   },
 
   // ── WS ─────────────────────────────────────────────────

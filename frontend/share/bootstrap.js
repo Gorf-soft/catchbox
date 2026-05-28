@@ -6,10 +6,12 @@
  * 또는 /album/{token}?k={key}  (Phase F backend 라우트)
  */
 
-import { apiClient }    from "./core/api-client.js";
-import { stateStore }   from "./core/state-store.js";
-import { viewRouter }   from "./core/view-router.js";
-import { headerBar }    from "./core/header-bar.js";
+import { apiClient }           from "./core/api-client.js";
+import { stateStore }          from "./core/state-store.js";
+import { viewRouter }          from "./core/view-router.js";
+import { headerBar }           from "./core/header-bar.js";
+import { guestIdentity }       from "./core/guest-identity.js";
+import { notificationManager } from "./core/notification-manager.js";
 
 window.CB_DEBUG = window.CB_DEBUG || false;
 console.log("[cb-share] bootstrap start");
@@ -40,7 +42,15 @@ async function bootstrap() {
     return;
   }
 
-  stateStore.set({ token, key });
+  // 게스트 식별 — guestId 자동 발급 / guestName cookie 30일
+  const guestId = guestIdentity.getId();
+  const guestName = guestIdentity.getName();
+  stateStore.set({ token, key, guestId, guestName });
+
+  // WS 청취 — share_reaction / share_comment 자동 state 반영
+  try { notificationManager.start(stateStore); } catch (e) {
+    console.warn("[bootstrap] WS subscribe failed", e);
+  }
 
   try {
     const meta = await apiClient.getMeta(token, key);
