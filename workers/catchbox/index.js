@@ -16,7 +16,9 @@
  *
  * ─── KV ───
  *   TOKEN_IP_MAP  → {token}: {"v":2, "origin":"IP:port", "ts":...}
- *   OG_META       → {token}:{key}: {"folder", "count", "size_mb", "type", "ts"}
+ *   OG_META       → {token}:{key}: {"folder", "date_range", "thumb_b64", "ts"}
+ *                   (Phase E v6: 옛 count/size_mb/type/copy 필드 미사용 — 정체성 통일)
+ *                   TTL 무한 — 사용자가 공유 link 파기할 때 DELETE 만 (개인정보보호법 정합)
  */
 
 // ════════════════════════════════════════════════════════════════════════
@@ -162,46 +164,38 @@ const LANDING_HTML = `<!DOCTYPE html>
 // ════════════════════════════════════════════════════════════════════════
 
 function buildOgHtml(token, key, meta) {
-  const folder = (meta && meta.folder) || '캐치박스 공유';
-  const count = (meta && Number(meta.count)) || 0;
-  const sizeMB = (meta && Number(meta.size_mb)) || 0;
-  const type = (meta && meta.type) || '파일';
-  const unit = (type === '사진' || type === '영상') ? '장' : '개';
+  // Phase E v6 (2026-05-29): 정체성 통일.
+  //   title       = "{folder} · {dateRange} 📷"  (동적)
+  //   description = 모든 share 동일 (정적, INTERFACES.md §0-1)
+  //                 "캐치박스 4K 원본앨범 / 사진도 영상도, / 찍은 그대로 공유하세요."
+  //   image       = 1280×640 (2:1) sprite — summary_large_image 큰 카드 트리거
+  //
+  //   옛 5분기 카피 풀 + count/size/type 표시 _전면 폐기_.
+  //   사용자 결정: "쌩눈으로 보고 눈뽕이 오면 홍보 다 된 겁니다" — 정체성 통일이 핵심.
 
-  const sizeText = formatSize(sizeMB);
+  const folder = (meta && meta.folder) || '캐치박스 4K 원본앨범';
+  const dateRange = (meta && typeof meta.date_range === 'string' && meta.date_range.trim())
+    ? meta.date_range.trim()
+    : '';
 
-  // 2026-05-28 v1: 5분기 동적 카피 풀 (api_share_v5.py 의 _pick_copy 가 PC 측 결정).
-  //   PC backend 가 share 발급 시 type/size 보고 5개 풀 중 랜덤 1개 픽 →
-  //   meta.copy 필드로 KV 에 저장 → Worker 는 그대로 사용 (단순 응답).
-  //   카피 풀 수정 = api_share_v5.py 만 손대면 됨 (Worker 재배포 불필요).
-  //   meta.copy 없으면 (옛 KV entry) _CB_FALLBACK 으로 안전 폴백.
-  const CB_FALLBACK = '캐치박스로 공유한 폴더입니다';
-  const copy = (meta && typeof meta.copy === 'string' && meta.copy.trim())
-    ? meta.copy.trim()
-    : CB_FALLBACK;
+  const titleText = dateRange
+    ? `${folder} · ${dateRange} 📷`
+    : `${folder} 📷`;
 
-  let desc;
-  if (count > 0 && sizeText) {
-    desc = `${type} ${count}${unit} · ${sizeText} · ${copy}`;
-  } else if (sizeText) {
-    desc = `${sizeText} · ${copy}`;
-  } else if (count > 0) {
-    desc = `${type} ${count}${unit} · ${copy}`;
-  } else {
-    desc = copy;
-  }
+  // 정적 description (3줄, INTERFACES.md §0-1, 부록 B-2)
+  const descText = '캐치박스 4K 원본앨범\n사진도 영상도,\n찍은 그대로 공유하세요.';
 
-  const title = htmlEscape(folder);
-  const safeDesc = htmlEscape(desc);
+  const title = htmlEscape(titleText);
+  const safeDesc = htmlEscape(descText);
   const shareUrl = `https://catchbox.co.kr/s/${htmlEscape(token)}?k=${htmlEscape(key)}`;
 
-  // 2026-05-28 v1: 사진 폴더면 KV 의 첫 사진 썸네일 (WebP 400×400) 를 og:image 로 노출.
-  //   카톡/텔레그램 카드가 _작은 정사각형 미리보기_ 카드로 렌더 → 폴더 자체가 홍보.
-  //   썸네일 없으면 정적 캐치박스 로고로 폴백.
+  // 1280×640 (2:1) sprite — summary_large_image 트리거.
+  // 썸네일 없으면 정적 캐치박스 로고로 폴백.
   const hasThumb = meta && typeof meta.thumb_b64 === 'string' && meta.thumb_b64.length > 0;
   const ogImageUrl = hasThumb
     ? `https://catchbox.co.kr/og-image/${encodeURIComponent(token)}/${encodeURIComponent(key)}`
     : 'https://catchbox.co.kr/og-share.png?v=20260516';
+  const twitterCard = hasThumb ? 'summary_large_image' : 'summary';
 
   return `<!DOCTYPE html>
 <html lang="ko">
@@ -214,7 +208,9 @@ function buildOgHtml(token, key, meta) {
 <meta property="og:url" content="${shareUrl}">
 <meta property="og:site_name" content="캐치박스">
 <meta property="og:image" content="${ogImageUrl}">
-<meta name="twitter:card" content="summary">
+${hasThumb ? `<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">` : ''}
+<meta name="twitter:card" content="${twitterCard}">
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${safeDesc}">
 <meta name="twitter:image" content="${ogImageUrl}">
@@ -222,11 +218,11 @@ function buildOgHtml(token, key, meta) {
 </head>
 <body>
 <h1>${title}</h1>
-<p>${safeDesc}</p>
-<p><a href="${shareUrl}">캐치박스로 받기 →</a></p>
+<p>${safeDesc.replace(/\n/g, '<br>')}</p>
+<p><a href="${shareUrl}">캐치박스 4K 원본앨범 열기 →</a></p>
 <p style="margin-top:40px;padding:20px;background:#f0f9ff;border-left:4px solid #38BDF8;font-size:14px;color:#475569">
-캐치박스로 쉽고 빠르게 파일을 공유하세요.<br>
-파일 크기와 종류의 제한 없이 모든 플랫폼에서 이용할 수 있습니다.
+사진도 영상도 압축 없이 — 찍은 그대로 4K 원본을 공유합니다.<br>
+업로드 / 댓글 / 좋아요 — 카톡 앨범에 없는 3가지.
 </p>
 </body>
 </html>`;
@@ -353,9 +349,12 @@ export default {
       if (v.firstTime) return jsonResponse({ error: 'token not registered' }, 404);
 
       if (method === 'PUT') {
-        // 2026-05-28 v1: TTL 7일 (카톡 캐시 7일과 매칭, KV storage 절감).
-        //   OG_META payload 에 thumb_b64 (~20 KB) 포함 가능. KV value 1MB 한도 안.
-        await env.OG_META.put(kvKey, JSON.stringify(metaBody), { expirationTtl: 86400 * 7 });
+        // Phase E v6 (2026-05-29): TTL 무한 (expirationTtl 생략).
+        //   INTERFACES.md §0-6, §0-7, §7: 개인정보보호법 정합 — 사용자가 수동 삭제할 때만 KV 제거.
+        //   옛 7일 자동 만료는 _옛 v5 결정_ 이지만 카톡 캐시는 그대로라 카드 깨지면 사용자 혼란.
+        //   v6: 공유 link 파기 (POST /api/v5/share/links/remove) 시 DELETE 트리거 → KV 정리.
+        //   payload 한급 ↑: 1280×640 sprite (~80~150 KB → b64 ~110~200 KB, KV 1MB 한도 안전).
+        await env.OG_META.put(kvKey, JSON.stringify(metaBody));
         const thumbSize = metaBody.thumb_b64 ? `+thumb_b64(${metaBody.thumb_b64.length}b)` : '';
         console.log(`[og-meta] PUT ${kvKey} folder="${metaBody.folder || ''}"${thumbSize}`);
         return jsonResponse({ ok: true });

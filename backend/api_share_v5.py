@@ -78,117 +78,24 @@ _VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv", ".flv"}
 #   같은 폴더 재공유 시 = 새 카피 (덮어쓰기).
 # ═══════════════════════════════════════════════════════════════════════════
 
-_COPY_HEAVY = [
-    # 신뢰·팩트
-    "업로드 없이, 대용량 폴더를 바로 엽니다",
-    "100GB도 기다리지 않습니다. PC에서 바로 공유합니다",
-    # 역설·도발
-    "대용량 공유에서 가장 빠른 업로드는, 업로드하지 않는 것입니다",
-    "WeTransfer가 멈추는 곳에서, 내 PC가 시작합니다",
-    # 위트
-    "100기가짜리 폴더 시키신 분~ 🚀 0초 만에 배달 왔습니다!",
-    # 크리에이터
-    "RAW, 원본, 마스터. 무겁다고 줄일 필요 없습니다",
-    # 친근·파일키위 톤
-    "큰 폴더도 올리지 않고 바로 열 수 있어요",
-    # 시나리오 — 외장하드
-    "외장하드에 있던 폴더도 링크로 바로",
-    # 시나리오 — 이메일
-    "이메일 대용량 첨부 대신 링크만 툭",
-    # 시나리오 — 사진관/영상 스튜디오
-    "촬영 원본 100GB도 업로드 대기 없이 바로 전달",
-    # 컴맹 친화
-    "컴퓨터 잘 몰라도 괜찮습니다. 폴더를 0초 만에 링크로",
-]
+# ─────────────────────────────────────────────────────────────────────
+# Phase E (2026-05-29): 카피 풀 55개 _전면 폐기_.
+#
+#   사용자 결정 (INTERFACES.md §0-1, §0-4):
+#     OG description = 고정 (모든 share 동일).
+#     "캐치박스 4K 원본앨범 / 사진도 영상도, 찍은 그대로 공유하세요."
+#
+#   OG title = 동적: "{folder} · {dateRange} 📷"
+#
+#   옛 5분기 풀 (_COPY_HEAVY/PHOTO/VIDEO/MIXED/GENERAL) 일체 미사용. _pick_copy 함수도 제거.
+#   randomness 제거 → 같은 share 항상 같은 OG (cache friendly + 정체성 통일).
+# ─────────────────────────────────────────────────────────────────────
 
-_COPY_PHOTO = [
-    # 신뢰·미니멀
-    "압축 없이, 그날의 사진을 원본 그대로",
-    "당신의 순간. 픽셀 하나까지 그대로.",
-    # 감성·인사이트
-    "사진은 줄이지 마세요. 그날도 줄어듭니다",
-    "5000장의 시간, 단 1초도 압축하지 않았습니다",
-    "아이의 오늘을, 줄어든 화질로 남기지 마세요",
-    # 위트
-    "카톡으로 보내기엔, 너무 아까운 사진들이니까",
-    # 친근·파일키위 톤
-    "사진은 줄이지 않고 원본 그대로 받아요",
-    # 가족 시나리오
-    "우리 가족 사진첩, 클라우드 용량 걱정 없이 원본 그대로",
-    # 컴맹·세대 친화
-    "부모님도 누르기만 하면 바로 열리는 사진 전송",
-    # 사진관 시나리오
-    "스튜디오 원본 사진도 편하게 전달",
-    # 전문가
-    "RAW 사진도 줄이지 않고 그대로",
-]
-
-_COPY_VIDEO = [
-    # 신뢰·USP
-    "영상은 줄이지 말고, 그대로 보내세요",
-    "4K를 보냈다면, 4K로 보여야 합니다",
-    # 도발·철학
-    "카톡이 줄인 영상, 캐치박스는 그대로 보냅니다",
-    "압축된 영상은, 이미 다른 영상입니다",
-    # 영상 작업자
-    "마스터 영상은 마스터 그대로 가야 하니까",
-    # 짧은 대비
-    "보내는 건 링크, 보는 건 원본",
-    # 친근·파일키위 톤
-    "영상 화질 줄이지 말고 그대로 보세요",
-    # 시나리오 — 차량/IPTV
-    "테슬라나 자동차 모니터 브라우저에서도 끊김 없이",
-    # 즉시 재생
-    "다운로드 대기 없이 누르면 바로 재생",
-    # 육아맘 시나리오
-    "아이의 성장 동영상, 화질 깨지는 메신저 대신",
-    # 사무실/교육
-    "회의 영상, 강의 영상도 링크 하나로",
-]
-
-_COPY_MIXED = [
-    # 안정 감성·인사이트
-    "추억은 압축하지 않고, 그대로 남겨야 하니까",
-    "추억은 폴더째 와야 합니다",
-    # 한국 정서
-    "결혼식도, 돌잔치도, 여행도. 원본 그대로.",
-    "결혼식은 하루지만, 원본은 오래 남습니다",
-    # 위트
-    "카톡으로 나누기엔 너무 큰 추억입니다",
-    # 가치·독립
-    "가족의 순간을, 클라우드 요금제에 가두지 마세요",
-    "월 구독료 없이, 우리 가족 사진·영상 평생 보관",
-    # 감각·스토리
-    "그날의 공기, 소리, 색감. 단 하나의 링크에.",
-    # 친근·파일키위 톤
-    "사진도 영상도 한 번에, 원본 그대로",
-    # 시나리오 — 웨딩
-    "결혼식 사진과 영상을 폴더째 공유",
-    # 컴맹+여행 시나리오
-    "이번 여행 추억, 컴맹인 지인도 1초 만에 확인",
-]
-
-_COPY_GENERAL = [
-    # 안정·명료
-    "클라우드에 올리지 않고, PC에서 바로 공유",
-    "파일을 올리지 않고, 폴더를 엽니다",
-    "파일 공유, 이제 업로드부터 하지 않아도 됩니다",
-    # 구조·인식 전환
-    "내 PC 폴더가 바로 공유 링크가 됩니다",
-    "공유 링크가 곧 내 PC의 문이 됩니다",
-    # 위트
-    "업로드 기다릴 시간에 빨리 퇴근합시다! 🚀",
-    "올린 적 없는데 공유 완료",
-    # 친근·파일키위 톤
-    "가입 없이 링크로 바로 확인하세요",
-    "광고 없이, 회원가입 없이 바로 열어요",
-    # 시나리오 — 이메일
-    "이메일 첨부 대신, 폴더째 공유해요",
-    # 시나리오 — LAN
-    "같은 와이파이라면 CDN보다 빠른 LAN 직결",
-]
-
-_COPY_FALLBACK = "캐치박스로 공유한 폴더입니다"
+_COPY_FALLBACK = (
+    "캐치박스 4K 원본앨범\n"
+    "사진도 영상도,\n"
+    "찍은 그대로 공유하세요."
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -211,14 +118,33 @@ _COPY_FALLBACK = "캐치박스로 공유한 폴더입니다"
 #   - Worker KV OG_META expirationTtl = 7일 (카톡 캐시 7일과 매칭)
 # ═══════════════════════════════════════════════════════════════════════════
 
-_THUMB_MAX_SIZE = 400  # WebP 400×400 max
-_THUMB_QUALITY = 70    # WebP quality (~15 KB)
+# Phase E (2026-05-29): 한급 ↑ 정체성 — 1280×640 (2:1) WebP Q85 sprite.
+#   카톡 summary_large_image 큰 카드 트리거 + 4K 정체성 시각 증명.
+#   사이즈: ~80~150 KB (base64 ~110~200 KB, KV 1MB 한도 안전).
+#   사진 1~6장 sprite (가능하면 6장, 부족하면 가용분만).
+_THUMB_MAX_SIZE = 400      # 옛 400×400 단일 — 미사용 (호환 유지)
+_THUMB_QUALITY = 70        # 옛 — 미사용
+_SPRITE_WIDTH = 1280
+_SPRITE_HEIGHT = 640
+_SPRITE_QUALITY = 85
+_SPRITE_MAX_PHOTOS = 6
 
 
-def _pick_thumb_for_photo_folder(scope_path: Path) -> Optional[str]:
-    """폴더의 첫 사진 → 400×400 WebP base64. 실패/사진 없으면 None.
+def _build_og_sprite(scope_path: Path) -> Optional[str]:
+    """폴더 안 첫 1~6장 사진 → 1280×640 (2:1) WebP Q85 sprite base64.
 
-    사용처: _scan_scope_for_og 의 type=='사진' 분기에서만 호출.
+    Phase E (2026-05-29): 옛 400×400 단일 thumb 폐기, sprite 로 한급 ↑.
+
+    grid layout (사진 N장):
+      N=1: 1×1
+      N=2: 2×1
+      N=3: 3×1
+      N=4: 2×2
+      N=5: 3×2 (5칸 + 1 빈)
+      N=6: 3×2
+
+    각 셀: center square crop → resize to fit cell.
+    사진이 0장이면 None.
     """
     try:
         # PIL lazy import — 사진 분기 만났을 때만 메모리에 올림
@@ -232,12 +158,12 @@ def _pick_thumb_for_photo_folder(scope_path: Path) -> Optional[str]:
     if not scope_path.exists():
         return None
 
-    # 단일 파일 케이스
+    # ── 사진 1~6장 수집 ────────────────────────────────────
+    photos: list[Path] = []
     if scope_path.is_file():
-        target = scope_path
+        if scope_path.suffix.lower() in _PHOTO_EXTS:
+            photos.append(scope_path)
     else:
-        # 폴더 — 첫 사진 찾기
-        target = None
         try:
             for f in scope_path.rglob("*"):
                 try:
@@ -245,154 +171,163 @@ def _pick_thumb_for_photo_folder(scope_path: Path) -> Optional[str]:
                         continue
                     if f.suffix.lower() not in _PHOTO_EXTS:
                         continue
-                    target = f
-                    break
+                    photos.append(f)
+                    if len(photos) >= _SPRITE_MAX_PHOTOS:
+                        break
                 except OSError:
                     continue
         except OSError:
             return None
-        if target is None:
-            return None
+    if not photos:
+        return None
 
-    # PIL 처리
+    n = len(photos)
+    # grid: N=1→1×1, 2→2×1, 3→3×1, 4→2×2, 5/6→3×2
+    if n == 1:   cols, rows = 1, 1
+    elif n == 2: cols, rows = 2, 1
+    elif n == 3: cols, rows = 3, 1
+    elif n == 4: cols, rows = 2, 2
+    else:        cols, rows = 3, 2  # 5 or 6
+    cell_w = _SPRITE_WIDTH // cols
+    cell_h = _SPRITE_HEIGHT // rows
+
     try:
-        with Image.open(target) as img:
-            # EXIF rotation 적용 (폰 사진 세로/가로 정확화)
-            img = ImageOps.exif_transpose(img)
-            # RGBA / palette → RGB
-            if img.mode not in ("RGB", "L"):
-                img = img.convert("RGB")
-            # 2026-05-28 v1: center square crop — 카톡식 정사각형 미리보기.
-            #   원본의 짧은 변을 기준으로 _중앙 정사각형_ 잘라냄 → 400×400 resize.
-            #   세로 사진/가로 사진/정사각 모두 _얼굴/중심 피사체 잘림 없이_ 표현.
-            #   카톡은 자체 center crop 하지만 우리 모바일/PC 채팅 카드는 ratio 그대로
-            #   보여줘서 가로 사진은 위/아래 잘림 → 서버측 crop 으로 모든 플랫폼 통일.
-            w, h = img.size
-            side = min(w, h)
-            left = (w - side) // 2
-            top = (h - side) // 2
-            img = img.crop((left, top, left + side, top + side))
-            img = img.resize((_THUMB_MAX_SIZE, _THUMB_MAX_SIZE), Image.LANCZOS)
-            buf = io.BytesIO()
-            img.save(buf, "WEBP", quality=_THUMB_QUALITY)
-            raw = buf.getvalue()
-            b64 = base64.b64encode(raw).decode("ascii")
-            logger.debug(
-                "[og_meta] thumb generated: %s → %d bytes WebP (%d bytes b64)",
-                target.name, len(raw), len(b64),
-            )
-            return b64
+        canvas = Image.new("RGB", (_SPRITE_WIDTH, _SPRITE_HEIGHT), (15, 23, 42))
+        for i, p in enumerate(photos[: cols * rows]):
+            col = i % cols
+            row = i // cols
+            try:
+                with Image.open(p) as img:
+                    img = ImageOps.exif_transpose(img)
+                    if img.mode not in ("RGB", "L"):
+                        img = img.convert("RGB")
+                    # 셀 비율에 맞춰 center crop → resize
+                    w, h = img.size
+                    target_ratio = cell_w / cell_h
+                    src_ratio = w / h
+                    if src_ratio > target_ratio:
+                        # 가로가 더 김 → 좌우 자름
+                        new_w = int(h * target_ratio)
+                        left = (w - new_w) // 2
+                        img = img.crop((left, 0, left + new_w, h))
+                    else:
+                        # 세로가 더 김 → 위아래 자름
+                        new_h = int(w / target_ratio)
+                        top = (h - new_h) // 2
+                        img = img.crop((0, top, w, top + new_h))
+                    img = img.resize((cell_w, cell_h), Image.LANCZOS)
+                    canvas.paste(img, (col * cell_w, row * cell_h))
+            except (OSError, ValueError):
+                continue
+
+        buf = io.BytesIO()
+        canvas.save(buf, "WEBP", quality=_SPRITE_QUALITY, method=6)
+        raw = buf.getvalue()
+        b64 = base64.b64encode(raw).decode("ascii")
+        logger.debug(
+            "[og_meta] sprite generated: %d photos → %d bytes WebP (%d bytes b64)",
+            n, len(raw), len(b64),
+        )
+        return b64
     except (OSError, ValueError, Exception) as e:
-        logger.debug("[og_meta] thumb generation failed for %s: %s", target, e)
+        logger.debug("[og_meta] sprite generation failed for %s: %s", scope_path, e)
         return None
 
 
+# 옛 호환 wrapper — 외부 호출자가 있을 수 있음 (단일 사진 가능).
+def _pick_thumb_for_photo_folder(scope_path: Path) -> Optional[str]:
+    """Phase E 호환: _build_og_sprite 호출."""
+    return _build_og_sprite(scope_path)
+
+
 def _pick_copy(type_: str, size_mb: float) -> str:
-    """type/size 기반 분기 → 해당 풀에서 랜덤 1개 픽 (옵션 B 우선순위).
+    """Phase E (2026-05-29): 정적 카피만 반환. 분기/랜덤 일체 제거.
 
-    우선순위:
-      1. type == "사진"     → _COPY_PHOTO   (사진관 80GB 도 PHOTO 톤)
-      2. type == "영상"     → _COPY_VIDEO   (156GB 영상도 VIDEO 톤)
-      3. type == "사진·영상" → _COPY_MIXED  (가족 추억)
-      4. size_mb >= 10240   → _COPY_HEAVY   (일반 파일 + 대용량)
-      5. else               → _COPY_GENERAL
-
-    빈 bucket 이면 _COPY_FALLBACK.
+    INTERFACES.md §0-1: OG description 모든 share 동일.
+    "캐치박스 4K 원본앨범 / 사진도 영상도, 찍은 그대로 공유하세요."
     """
-    import random
-    if type_ == "사진":
-        bucket = _COPY_PHOTO
-    elif type_ == "영상":
-        bucket = _COPY_VIDEO
-    elif type_ == "사진·영상":
-        bucket = _COPY_MIXED
-    elif size_mb >= 10240:  # 10 GB
-        bucket = _COPY_HEAVY
-    else:
-        bucket = _COPY_GENERAL
-    return random.choice(bucket) if bucket else _COPY_FALLBACK
+    return _COPY_FALLBACK
+
+
+def _format_date_range_for_og(scope_path: Path) -> str:
+    """폴더 안 사진 mtime min/max → "24년 10월 2일~6일" 형식.
+
+    Phase C-1 api_share_album._format_date_range 와 동일 로직 (의존 회피).
+    OG title 후미: "벚꽃여행 · 24년 10월 2일~6일 📷"
+    """
+    from datetime import datetime
+    try:
+        timestamps = []
+        if scope_path.is_file():
+            try:
+                timestamps.append(scope_path.stat().st_mtime)
+            except OSError:
+                pass
+        else:
+            for f in scope_path.rglob("*"):
+                try:
+                    if not f.is_file():
+                        continue
+                    ext = f.suffix.lower()
+                    if ext not in _PHOTO_EXTS | _VIDEO_EXTS:
+                        continue
+                    timestamps.append(f.stat().st_mtime)
+                    if len(timestamps) >= 200:
+                        break
+                except OSError:
+                    continue
+        if not timestamps:
+            return ""
+        ts_min, ts_max = min(timestamps), max(timestamps)
+        dt_min = datetime.fromtimestamp(ts_min)
+        dt_max = datetime.fromtimestamp(ts_max)
+        if dt_min.date() == dt_max.date():
+            return f"{dt_min.year % 100}년 {dt_min.month}월 {dt_min.day}일"
+        if dt_min.year == dt_max.year and dt_min.month == dt_max.month:
+            return f"{dt_min.year % 100}년 {dt_min.month}월 {dt_min.day}일~{dt_max.day}일"
+        return (
+            f"{dt_min.year % 100}년 {dt_min.month}월~"
+            f"{dt_max.year % 100}년 {dt_max.month}월"
+        )
+    except Exception:
+        return ""
 
 
 def _scan_scope_for_og(scope_path: Path) -> dict:
-    """폴더/파일 스캔해 OG meta 데이터 추출.
+    """Phase E (2026-05-29) v6: 폴더 → OG meta {folder, date_range, thumb_b64}.
 
-    반환: {folder, count, size_mb, type} — Worker 가 카톡 미리보기에 사용.
-    실패 시 빈 dict → Worker 가 기본 OG 응답 (캐치박스 공유).
+    INTERFACES.md §0-5 (용량/파일수 표시 없음), §7 (KV payload v6).
+
+    옛 v5 payload (`count`, `size_mb`, `type`, `copy`) **제거** — KV payload 최소화.
+    새 v6 payload:
+      {
+        "folder": "벚꽃여행",
+        "date_range": "24년 10월 2일~6일",
+        "thumb_b64": "<1280×640 sprite 1~6장 WebP Q85>"
+      }
+
+    영상/사진/혼합 구분 없이 _모두_ sprite 시도. 영상 폴더는 첫 사진이 없으면 sprite None.
     """
     try:
         if not scope_path.exists():
             return {}
 
-        # 단일 파일 케이스
-        if scope_path.is_file():
-            try:
-                size = scope_path.stat().st_size
-            except OSError:
-                size = 0
-            ext = scope_path.suffix.lower()
-            type_ = "사진" if ext in _PHOTO_EXTS else "영상" if ext in _VIDEO_EXTS else "파일"
-            size_mb = round(size / (1024 * 1024), 2)
-            result = {
-                "folder": scope_path.name,
-                "count": 1,
-                "size_mb": size_mb,
-                "type": type_,
-                "copy": _pick_copy(type_, size_mb),
-            }
-            # 단일 사진 파일이면 자기 자신을 썸네일로
-            if type_ == "사진":
-                thumb = _pick_thumb_for_photo_folder(scope_path)
-                if thumb:
-                    result["thumb_b64"] = thumb
-            return result
+        folder_name = scope_path.name or "공유 폴더"
+        date_range = _format_date_range_for_og(scope_path)
 
-        # 폴더 케이스 — recursive scan
-        count = 0
-        total_size = 0
-        photo_count = 0
-        video_count = 0
-        for f in scope_path.rglob("*"):
-            try:
-                if not f.is_file():
-                    continue
-                count += 1
-                total_size += f.stat().st_size
-                ext = f.suffix.lower()
-                if ext in _PHOTO_EXTS:
-                    photo_count += 1
-                elif ext in _VIDEO_EXTS:
-                    video_count += 1
-            except OSError:
-                continue
-
-        # 콘텐츠 종류 판별
-        if count > 0:
-            if photo_count / count > 0.8:
-                type_ = "사진"
-            elif video_count / count > 0.8:
-                type_ = "영상"
-            elif (photo_count + video_count) / count > 0.5:
-                type_ = "사진·영상"
-            else:
-                type_ = "파일"
-        else:
-            type_ = "파일"
-
-        size_mb = round(total_size / (1024 * 1024), 2)
         result = {
-            "folder": scope_path.name or "공유 폴더",
-            "count": count,
-            "size_mb": size_mb,
-            "type": type_,
-            "copy": _pick_copy(type_, size_mb),
+            "folder": folder_name,
+            "date_range": date_range,
+            # 옛 호환 (Worker 가 아직 참조할 수 있음) — 비워둠.
+            "count": 0,
+            "size_mb": 0,
+            "type": "",
+            "copy": _COPY_FALLBACK,
         }
-        # 2026-05-28 v1: 사진 분기에서만 첫 사진을 OG 썸네일로 생성.
-        #   카톡/텔레그램 카드에 폴더 미리보기 노출 + 캐치박스 자연 홍보.
-        #   영상/파일/사진·영상 혼합은 제외 (사용자 결정).
-        if type_ == "사진":
-            thumb = _pick_thumb_for_photo_folder(scope_path)
-            if thumb:
-                result["thumb_b64"] = thumb
+
+        thumb = _build_og_sprite(scope_path)
+        if thumb:
+            result["thumb_b64"] = thumb
         return result
     except Exception:
         logger.debug("[og_meta] scope scan failed for %s", scope_path, exc_info=True)
