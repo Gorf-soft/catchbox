@@ -444,7 +444,13 @@ def _format_size_smart(size_mb: Any) -> str:
     return f"{mb / 1024:.1f} GB"
 
 
-def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optional[dict]:
+def _og_meta_to_catchlink_dict(
+    og_meta: Optional[dict],
+    share_url: str,
+    *,
+    token: Optional[str] = None,
+    key: Optional[str] = None,
+) -> Optional[dict]:
     """og_meta (folder/count/size_mb/type) → catchlink 카드용 og dict.
 
     PC backend 가 _자체 산출한_ og_meta 를 catchlink push 의 extra={"og": ...} 에
@@ -454,6 +460,10 @@ def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optio
     description 형식: Worker buildOgHtml 와 _완전 동일_ —
       "{type} {count}{장|개} · {auto-size} · 캐치박스로 공유한 폴더입니다"
       사진/영상 → "장", 나머지 → "개". count=0 또는 size=0 일 때 graceful 분기.
+
+    image 결정 (2026-05-28 v1):
+      - thumb_b64 있음 + token/key 있음 → /og-image/{token}/{key} URL (사용자 사진 썸네일)
+      - 그 외 → og-share.png 정적 fallback (캐치박스 캐릭터)
 
     Returns None 이면 호출 측에서 fetch_og_for_text 외부 fetch 로 폴백.
     """
@@ -484,13 +494,20 @@ def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optio
     else:
         desc = copy
 
+    # 2026-05-28 v1: 썸네일 있으면 /og-image 동적 URL, 없으면 정적 fallback.
+    has_thumb = bool(og_meta.get("thumb_b64"))
+    if has_thumb and token and key:
+        image_url = f"https://catchbox.co.kr/og-image/{token.lower()}/{key}"
+    else:
+        image_url = "https://catchbox.co.kr/og-share.png?v=20260516"
+
     return {
         "title": folder,
         "description": desc,
         "url": share_url,
         "domain": "catchbox.co.kr",
         "site_name": "캐치박스",
-        "image": "https://catchbox.co.kr/og-share.png?v=20260516",
+        "image": image_url,
         "preview_level": "rich",
     }
 
@@ -728,7 +745,9 @@ async def v5_share_links_create(request: Request):
             # v5_share_links_create 의 share_url 은 if is_new 안에서 만들어지므로
             # 여기서는 미리 동일 포맷으로 산출 (catchlink push 전에 og_data 준비).
             _share_url_preview = f"https://catchbox.co.kr/s/{_user_token}?k={link.key}"
-            og_meta_for_catchlink = _og_meta_to_catchlink_dict(og_meta, _share_url_preview)
+            og_meta_for_catchlink = _og_meta_to_catchlink_dict(
+                og_meta, _share_url_preview, token=_user_token, key=link.key,
+            )
     except Exception:
         logger.debug("[og_meta] create hook failed", exc_info=True)
 

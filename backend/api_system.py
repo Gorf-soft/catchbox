@@ -1352,7 +1352,9 @@ async def share_popup_create_link(request: Request):
             if og_meta and label_in:
                 og_meta["folder"] = label_in
             _og_meta_fire_and_forget(state, _user_token, link.key, og_meta, action="put")
-            og_meta_for_catchlink = _og_meta_to_catchlink_dict(og_meta, share_url)
+            og_meta_for_catchlink = _og_meta_to_catchlink_dict(
+                og_meta, share_url, token=_user_token, key=link.key,
+            )
     except Exception:
         logger.debug("[share-popup] og_meta hook failed", exc_info=True)
 
