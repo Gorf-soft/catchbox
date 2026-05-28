@@ -1,0 +1,29 @@
+/**
+ * styles/base.css
+ * 공통 토큰 + reset.
+ */
+
+:root {
+  --cb-bg: #0F172A;
+  --cb-surface: #1E293B;
+  --cb-ink: #F1F5F9;
+  --cb-sub: #94A3B8;
+  --cb-accent: #38BDF8;
+  --cb-yellow: #FBBF24;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--cb-bg); color: var(--cb-ink); }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo",
+               "Pretendard", "Malgun Gothic", sans-serif;
+  letter-spacing: -0.2px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app { height: 100vh; display: flex; flex-direction: column; }
+.view-container { flex: 1; overflow: auto; }
+.loading, .placeholder {
+  display: flex; align-items: center; justify-content: center;
+  height: 100%; color: var(--cb-sub); font-size: 14px;
+}

@@ -1,0 +1,16 @@
+/**
+ * styles/responsive.css
+ * Media query 분기 — INTERFACES.md §5 참고.
+ */
+
+/* 모바일 (기본) */
+
+/* 태블릿 / PC */
+@media (min-width: 769px) {
+  /* PC layout 활성화 */
+}
+
+/* 아이폰 미니 같은 좁은 화면 */
+@media (max-width: 380px) {
+  /* [≡] 햄버거 활성화 */
+}
