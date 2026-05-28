@@ -1407,6 +1407,14 @@ def create_app():
     # API routes
     app.include_router(api_router, prefix="/api")
 
+    # 2026-05-28 v1: /healthz — Cloudflare Worker PC alive probe 대상.
+    #   Worker 가 /s/{token} 처리 전 1.5초 timeout 으로 이 endpoint fetch.
+    #   200 응답 = PC ON → PC IP 로 redirect. 응답 없음/timeout = PC OFF → /offline.
+    #   middleware_lan_only.py 의 _EXTERNAL_ALLOW_PATTERNS 가 이미 /healthz 허용.
+    @app.get("/healthz")
+    async def healthz():
+        return {"ok": True, "service": "catchbox"}
+
     # Phase 6-U33 (2026-05-26): v4 sub-router (api_v4*.py, 5/14~5/15 폐기) 영구 제거.
     #   옛 /api/v4/phone, /api/v4/box, /api/v4/tube, /api/v4/tv 라우트.
     #   현용 대체: /api/mobile/qrcode-info (QR), /api/v5/share/* (공유), /api/catchbox/* (소스).

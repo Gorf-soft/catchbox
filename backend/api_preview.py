@@ -196,22 +196,54 @@ async def og_preview(req: AnalyzeRequest):
     result["site_type"] = _detect_site_type(result["domain"])
     logger.info(f"[OG] Start: {url} | domain={result['domain']} site_type={result['site_type']}")
 
-    # ── v5.3 (2026-04-26): catchbox.co.kr/s/* (V5 공유링크) 단축 OG ──
-    # 이 URL 은 Cloudflare Worker 가 PC IP 로 302 redirect 하므로 og_preview 가
-    # 따라가면 share_files.html 또는 메인페이지 OG 를 잘못 가져옴.
-    # 우리 자체 발급한 공유링크임을 알기에 _고정 OG_ 반환 (Worker 의 BOT 응답과 동일).
+    # ── 2026-05-28 v1: catchbox.co.kr/s/* (V5 공유링크) Worker OG fetch ──
+    # 사용자가 채팅에 share URL 직접 입력하면 fetch_og_for_text → 여기 도착.
+    # 옛 코드: _고정 OG_ ("캐치박스 공유 링크" / "공유된 사진·영상·파일을 확인하세요")
+    #          → 진짜 폴더 정보 (folder/count/size/copy) 무시.
+    # 새 코드: Worker (catchbox-internal-og UA 박아서 isOgBot 분기 트리거) fetch →
+    #          KV OG_META 기반 동적 OG HTML 응답 → 진짜 폴더 정보 parse.
+    #          Worker 응답 실패/parse 실패 시 _기존 fallback_ 유지.
     try:
         _path = _urlparse(url).path or ""
         if result["domain"] == "catchbox.co.kr" and _path.startswith("/s/"):
-            result["title"]       = "캐치박스 공유 링크"
-            result["description"] = "공유된 사진·영상·파일을 확인하세요"
-            result["image"]       = "https://catchbox.co.kr/og-share.png?v=20260516"
-            result["preview_level"] = "rich"
-            result["fetch_client"]  = "shortcut"
-            result["fetch_status"]  = 200
-            logger.info(f"[OG] catchbox.co.kr/s/* shortcut applied: {url}")
-            result["downloadable"] = None
-            return {"success": True, "data": result}
+            _og_extracted = False
+            try:
+                import html as _html
+                import re as _re
+                from urllib.request import Request as _Request, urlopen as _urlopen
+                req = _Request(url, headers={
+                    "User-Agent": "Mozilla/5.0 (compatible; catchbox-internal-og/1.0)",
+                })
+                with _urlopen(req, timeout=3) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace")
+                m_title = _re.search(r'property="og:title"\s+content="([^"]+)"', raw)
+                m_desc  = _re.search(r'property="og:description"\s+content="([^"]+)"', raw)
+                m_img   = _re.search(r'property="og:image"\s+content="([^"]+)"', raw)
+                if m_title:
+                    result["title"]       = _html.unescape(m_title.group(1))
+                    result["description"] = _html.unescape(m_desc.group(1)) if m_desc else ""
+                    result["image"]       = _html.unescape(m_img.group(1)) if m_img else "https://catchbox.co.kr/og-share.png?v=20260516"
+                    result["preview_level"] = "rich"
+                    result["fetch_client"]  = "worker-og"
+                    result["fetch_status"]  = 200
+                    result["downloadable"]  = None
+                    logger.info(f"[OG] catchbox.co.kr/s/* Worker OG: {result['title'][:30]!r}")
+                    _og_extracted = True
+                    return {"success": True, "data": result}
+            except Exception as _e:
+                logger.debug(f"[OG] catchbox.co.kr/s/* Worker fetch failed: {_e}")
+
+            # fallback (Worker fetch 실패 또는 OG meta KV 미스)
+            if not _og_extracted:
+                result["title"]       = "캐치박스 공유 링크"
+                result["description"] = "공유된 사진·영상·파일을 확인하세요"
+                result["image"]       = "https://catchbox.co.kr/og-share.png?v=20260516"
+                result["preview_level"] = "rich"
+                result["fetch_client"]  = "shortcut-fallback"
+                result["fetch_status"]  = 200
+                logger.info(f"[OG] catchbox.co.kr/s/* fallback applied: {url}")
+                result["downloadable"] = None
+                return {"success": True, "data": result}
     except Exception:
         pass
 

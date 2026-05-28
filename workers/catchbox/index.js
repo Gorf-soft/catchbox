@@ -52,7 +52,7 @@ const SCANNER_PATHS = [
 //   있어서 -scrap 만 매칭하면 인앱 사용자와 깔끔히 분리.
 //
 //   다른 봇도 동일 원칙 (KakaoTalk 외 다른 *Bot 들은 이미 'bot' 키워드 포함).
-const OG_BOT_UA = /kakaotalk-scrap|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|SkypeUriPreview|Pinterestbot|Embedly|NaverBot|YetiBot|DaumBot|line-poker/i;
+const OG_BOT_UA = /kakaotalk-scrap|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|SkypeUriPreview|Pinterestbot|Embedly|NaverBot|YetiBot|DaumBot|line-poker|catchbox-internal-og/i;
 
 // ════════════════════════════════════════════════════════════════════════
 // 유틸
@@ -440,8 +440,34 @@ export default {
       catch { origin = kvRaw; }
       if (!origin) return new Response('Origin missing', { status: 500 });
 
+      // 2026-05-28 v1: KV stale 방어 — PC alive probe (nip.io 우회 + 1.5초 timeout).
+      //   증상: PC 가 정상 종료 안 됨 (강제 꺼짐 / 네트워크 단절) → KV origin 남음 →
+      //         Worker 가 PC IP 로 redirect → 폰이 TCP 연결 실패 → 브라우저 빈 검은 화면.
+      //   해결: redirect 전에 PC 의 /healthz 1.5초 probe. ON 이면 정상 redirect.
+      //         OFF/timeout 이면 /offline 안내 페이지로 redirect.
+      //   비용: PC ON 시 +1.5초 미만 (대기 무료), PC OFF 시 사용자 UX 개선.
+      const [probeHost, probePort] = origin.split(':');
+      const safeHost = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(probeHost)
+        ? probeHost.replace(/\./g, '-') + '.nip.io'
+        : probeHost;
+      const probeUrl = `http://${safeHost}:${probePort}/healthz`;
+      let alive = false;
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 1500);
+        const r = await fetch(probeUrl, { method: 'GET', signal: controller.signal });
+        clearTimeout(timeoutId);
+        alive = r.ok;
+      } catch {
+        alive = false;
+      }
+      if (!alive) {
+        console.log(`[probe] PC unreachable: ${token} origin=${origin} → /offline`);
+        return Response.redirect('https://catchbox.co.kr/offline', 302);
+      }
+
       const redirectUrl = `http://${origin}/share/${token}?k=${encodeURIComponent(key)}`;
-      console.log(`[redirect] /s/${token} → ${redirectUrl}`);
+      console.log(`[redirect] /s/${token} → ${redirectUrl} (probe OK)`);
       return Response.redirect(redirectUrl, 302);
     }
 
