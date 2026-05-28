@@ -253,8 +253,13 @@ export default {
     //   목적: PC OFF / 만료 / 비밀번호 잘못 / 약관 / 개인정보 페이지 유지.
     //   확장: Pages 에 새 자산 추가 시 이 화이트리스트에 추가.
     const PAGES_PROXY_PATHS = new Set([
+      // 안내 페이지
       '/expired', '/offline', '/privacy', '/terms',
       '/privacy.html', '/terms.html',
+      // 정적 이미지 자산 (OG fallback 로고 등) — 2026-05-28 v1
+      //   영상/파일/혼합 분기 OG 카드의 og:image 폴백.
+      //   사진 분기는 KV thumb_b64 → /og-image 라우트로 동적 응답.
+      '/og-share.png', '/og.png', '/logo.png', '/favicon.ico',
     ]);
     if (PAGES_PROXY_PATHS.has(pathname)) {
       const upstream = `https://catchbox.pages.dev${pathname}`;
