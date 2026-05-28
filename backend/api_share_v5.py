@@ -191,6 +191,93 @@ _COPY_GENERAL = [
 _COPY_FALLBACK = "캐치박스로 공유한 폴더입니다"
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# OG 썸네일 생성 — 사진 폴더만 (2026-05-28 v1)
+# ═══════════════════════════════════════════════════════════════════════════
+# 사진 폴더 공유 시 _첫 사진_ 을 작은 WebP 썸네일로 만들어 base64 인코딩 →
+# Worker KV OG_META 의 thumb_b64 필드로 저장 → 카톡/텔레그램 미리보기 카드의
+# og:image 로 노출 → 폴더 미리보기 = 자연스러운 캐치박스 홍보.
+#
+# 적용 조건:
+#   - type == "사진" 만 (영상/파일/혼합 분기 제외 — 사용자 결정)
+#   - 폴더 안에서 _첫 사진_ (rglob 순회 첫 매칭)
+#
+# 사이즈 / 포맷:
+#   - 400×400 max thumbnail (aspect ratio 유지)
+#   - WebP quality 70 (JPEG 대비 효율 좋음)
+#   - 결과 ~15 KB → base64 ~20 KB (KV 1MB value 한도 안)
+#
+# TTL:
+#   - Worker KV OG_META expirationTtl = 7일 (카톡 캐시 7일과 매칭)
+# ═══════════════════════════════════════════════════════════════════════════
+
+_THUMB_MAX_SIZE = 400  # WebP 400×400 max
+_THUMB_QUALITY = 70    # WebP quality (~15 KB)
+
+
+def _pick_thumb_for_photo_folder(scope_path: Path) -> Optional[str]:
+    """폴더의 첫 사진 → 400×400 WebP base64. 실패/사진 없으면 None.
+
+    사용처: _scan_scope_for_og 의 type=='사진' 분기에서만 호출.
+    """
+    try:
+        # PIL lazy import — 사진 분기 만났을 때만 메모리에 올림
+        from PIL import Image, ImageOps
+        import io
+        import base64
+    except ImportError:
+        logger.debug("[og_meta] PIL not available, thumb skipped")
+        return None
+
+    if not scope_path.exists():
+        return None
+
+    # 단일 파일 케이스
+    if scope_path.is_file():
+        target = scope_path
+    else:
+        # 폴더 — 첫 사진 찾기
+        target = None
+        try:
+            for f in scope_path.rglob("*"):
+                try:
+                    if not f.is_file():
+                        continue
+                    if f.suffix.lower() not in _PHOTO_EXTS:
+                        continue
+                    target = f
+                    break
+                except OSError:
+                    continue
+        except OSError:
+            return None
+        if target is None:
+            return None
+
+    # PIL 처리
+    try:
+        with Image.open(target) as img:
+            # EXIF rotation 적용 (폰 사진 세로/가로 정확화)
+            img = ImageOps.exif_transpose(img)
+            # RGBA / palette → RGB
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            # 400×400 max thumbnail (aspect ratio 유지, in-place)
+            img.thumbnail((_THUMB_MAX_SIZE, _THUMB_MAX_SIZE), Image.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, "WEBP", quality=_THUMB_QUALITY)
+            raw = buf.getvalue()
+            b64 = base64.b64encode(raw).decode("ascii")
+            logger.debug(
+                "[og_meta] thumb generated: %s → %d bytes WebP (%d bytes b64)",
+                target.name, len(raw), len(b64),
+            )
+            return b64
+    except (OSError, ValueError, Exception) as e:
+        logger.debug("[og_meta] thumb generation failed for %s: %s", target, e)
+        return None
+
+
 def _pick_copy(type_: str, size_mb: float) -> str:
     """type/size 기반 분기 → 해당 풀에서 랜덤 1개 픽 (옵션 B 우선순위).
 
@@ -236,13 +323,19 @@ def _scan_scope_for_og(scope_path: Path) -> dict:
             ext = scope_path.suffix.lower()
             type_ = "사진" if ext in _PHOTO_EXTS else "영상" if ext in _VIDEO_EXTS else "파일"
             size_mb = round(size / (1024 * 1024), 2)
-            return {
+            result = {
                 "folder": scope_path.name,
                 "count": 1,
                 "size_mb": size_mb,
                 "type": type_,
                 "copy": _pick_copy(type_, size_mb),
             }
+            # 단일 사진 파일이면 자기 자신을 썸네일로
+            if type_ == "사진":
+                thumb = _pick_thumb_for_photo_folder(scope_path)
+                if thumb:
+                    result["thumb_b64"] = thumb
+            return result
 
         # 폴더 케이스 — recursive scan
         count = 0
@@ -277,13 +370,21 @@ def _scan_scope_for_og(scope_path: Path) -> dict:
             type_ = "파일"
 
         size_mb = round(total_size / (1024 * 1024), 2)
-        return {
+        result = {
             "folder": scope_path.name or "공유 폴더",
             "count": count,
             "size_mb": size_mb,
             "type": type_,
             "copy": _pick_copy(type_, size_mb),
         }
+        # 2026-05-28 v1: 사진 분기에서만 첫 사진을 OG 썸네일로 생성.
+        #   카톡/텔레그램 카드에 폴더 미리보기 노출 + 캐치박스 자연 홍보.
+        #   영상/파일/사진·영상 혼합은 제외 (사용자 결정).
+        if type_ == "사진":
+            thumb = _pick_thumb_for_photo_folder(scope_path)
+            if thumb:
+                result["thumb_b64"] = thumb
+        return result
     except Exception:
         logger.debug("[og_meta] scope scan failed for %s", scope_path, exc_info=True)
         return {}

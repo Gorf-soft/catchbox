@@ -195,8 +195,14 @@ function buildOgHtml(token, key, meta) {
   const safeDesc = htmlEscape(desc);
   const shareUrl = `https://catchbox.co.kr/s/${htmlEscape(token)}?k=${htmlEscape(key)}`;
 
-  // og:image 의도적으로 안 넣음 — 카톡이 빈 카드 (title + desc 만) 렌더.
-  // 출시 후 정식 PNG 로고 만들면 og:image 추가.
+  // 2026-05-28 v1: 사진 폴더면 KV 의 첫 사진 썸네일 (WebP 400×400) 를 og:image 로 노출.
+  //   카톡/텔레그램 카드가 _작은 정사각형 미리보기_ 카드로 렌더 → 폴더 자체가 홍보.
+  //   썸네일 없으면 정적 캐치박스 로고로 폴백.
+  const hasThumb = meta && typeof meta.thumb_b64 === 'string' && meta.thumb_b64.length > 0;
+  const ogImageUrl = hasThumb
+    ? `https://catchbox.co.kr/og-image/${encodeURIComponent(token)}/${encodeURIComponent(key)}`
+    : 'https://catchbox.co.kr/og-share.png?v=20260516';
+
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -207,9 +213,11 @@ function buildOgHtml(token, key, meta) {
 <meta property="og:description" content="${safeDesc}">
 <meta property="og:url" content="${shareUrl}">
 <meta property="og:site_name" content="캐치박스">
+<meta property="og:image" content="${ogImageUrl}">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${safeDesc}">
+<meta name="twitter:image" content="${ogImageUrl}">
 <title>${title} · 캐치박스</title>
 </head>
 <body>
@@ -340,9 +348,11 @@ export default {
       if (v.firstTime) return jsonResponse({ error: 'token not registered' }, 404);
 
       if (method === 'PUT') {
-        // 30일 TTL
-        await env.OG_META.put(kvKey, JSON.stringify(metaBody), { expirationTtl: 86400 * 30 });
-        console.log(`[og-meta] PUT ${kvKey} folder="${metaBody.folder || ''}"`);
+        // 2026-05-28 v1: TTL 7일 (카톡 캐시 7일과 매칭, KV storage 절감).
+        //   OG_META payload 에 thumb_b64 (~20 KB) 포함 가능. KV value 1MB 한도 안.
+        await env.OG_META.put(kvKey, JSON.stringify(metaBody), { expirationTtl: 86400 * 7 });
+        const thumbSize = metaBody.thumb_b64 ? `+thumb_b64(${metaBody.thumb_b64.length}b)` : '';
+        console.log(`[og-meta] PUT ${kvKey} folder="${metaBody.folder || ''}"${thumbSize}`);
         return jsonResponse({ ok: true });
       }
       if (method === 'DELETE') {
@@ -351,6 +361,37 @@ export default {
         return jsonResponse({ ok: true });
       }
       return jsonResponse({ error: 'method not allowed' }, 405);
+    }
+
+    // 4-b. GET /og-image/{token}/{key} — KV OG_META.thumb_b64 → image/webp (2026-05-28 v1)
+    //   사진 폴더 공유 시 PC backend 가 첫 사진을 400×400 WebP base64 로 KV PUT.
+    //   카톡/텔레그램 봇이 og:image URL 따라와 fetch → 이미지 응답.
+    //   edge cache 7일 → 카톡 캐시 7일과 정합, 재요청 시 KV read 0.
+    //   썸네일 없으면 404 → 카톡이 og:image fallback (정적 로고) 사용.
+    const ogImageMatch = pathname.match(/^\/og-image\/([a-z0-9]+)\/([a-zA-Z0-9_-]+)$/);
+    if (ogImageMatch && method === 'GET') {
+      const [, token, key] = ogImageMatch;
+      if (!TOKEN_PATTERN.test(token) || !KEY_PATTERN.test(key)) {
+        return new Response('Invalid token/key', { status: 400 });
+      }
+      const raw = await env.OG_META.get(`${token}:${key}`);
+      if (!raw) return new Response('Not found', { status: 404 });
+      try {
+        const meta = JSON.parse(raw);
+        if (!meta.thumb_b64) return new Response('No thumbnail', { status: 404 });
+        // base64 → Uint8Array
+        const binary = atob(meta.thumb_b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return new Response(bytes, {
+          headers: {
+            'content-type': 'image/webp',
+            'cache-control': 'public, max-age=604800, immutable',  // 7일
+          },
+        });
+      } catch (e) {
+        return new Response('Parse error', { status: 500 });
+      }
     }
 
     // 5. GET /s/{token}?k={key} — 공유링크 진입
