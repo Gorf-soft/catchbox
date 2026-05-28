@@ -114,6 +114,9 @@ def build():
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
+        # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite.
+        #   ffprobe.exe 도 함께 (bin 디렉토리 통째). 없으면 share_stream_api 폴백.
+        f"--add-data={ROOT_DIR / 'ffmpeg' / 'bin'};ffmpeg/bin",
         # hidden imports — 런타임 동적 import
         "--hidden-import=pystray",
         "--hidden-import=pystray._win32",

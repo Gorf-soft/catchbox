@@ -465,8 +465,12 @@ export default {
         return Response.redirect('https://catchbox.co.kr/offline', 302);
       }
 
-      const redirectUrl = `http://${origin}/share/${token}?k=${encodeURIComponent(key)}`;
-      console.log(`[redirect] /s/${token} → ${redirectUrl} (probe OK)`);
+      // Phase F v6 (2026-05-29): 옛 /share/{token} → 새 /album/{token} 으로 redirect.
+      //   PC 라우트 둘 다 활성 — /share 는 옛 share_files.html, /album 은 v6 앨범.
+      //   카톡/모든 신규 게스트는 v6 앨범으로 자동 진입.
+      //   옛 직접 링크 (북마크 등) 는 /share 그대로 — 호환성 유지.
+      const redirectUrl = `http://${origin}/album/${token}?k=${encodeURIComponent(key)}`;
+      console.log(`[redirect] /s/${token} → ${redirectUrl} (probe OK, v6)`);
       return Response.redirect(redirectUrl, 302);
     }
 
