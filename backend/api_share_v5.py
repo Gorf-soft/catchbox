@@ -262,8 +262,17 @@ def _pick_thumb_for_photo_folder(scope_path: Path) -> Optional[str]:
             # RGBA / palette → RGB
             if img.mode not in ("RGB", "L"):
                 img = img.convert("RGB")
-            # 400×400 max thumbnail (aspect ratio 유지, in-place)
-            img.thumbnail((_THUMB_MAX_SIZE, _THUMB_MAX_SIZE), Image.LANCZOS)
+            # 2026-05-28 v1: center square crop — 카톡식 정사각형 미리보기.
+            #   원본의 짧은 변을 기준으로 _중앙 정사각형_ 잘라냄 → 400×400 resize.
+            #   세로 사진/가로 사진/정사각 모두 _얼굴/중심 피사체 잘림 없이_ 표현.
+            #   카톡은 자체 center crop 하지만 우리 모바일/PC 채팅 카드는 ratio 그대로
+            #   보여줘서 가로 사진은 위/아래 잘림 → 서버측 crop 으로 모든 플랫폼 통일.
+            w, h = img.size
+            side = min(w, h)
+            left = (w - side) // 2
+            top = (h - side) // 2
+            img = img.crop((left, top, left + side, top + side))
+            img = img.resize((_THUMB_MAX_SIZE, _THUMB_MAX_SIZE), Image.LANCZOS)
             buf = io.BytesIO()
             img.save(buf, "WEBP", quality=_THUMB_QUALITY)
             raw = buf.getvalue()
@@ -494,10 +503,17 @@ def _og_meta_to_catchlink_dict(
     else:
         desc = copy
 
-    # 2026-05-28 v1: 썸네일 있으면 /og-image 동적 URL, 없으면 정적 fallback.
-    has_thumb = bool(og_meta.get("thumb_b64"))
-    if has_thumb and token and key:
-        image_url = f"https://catchbox.co.kr/og-image/{token.lower()}/{key}"
+    # 2026-05-28 v1: catchlink 카드는 _data URI inline_ 으로 즉시 표시.
+    #   배경: broadcast 직후 frontend 가 img.src=https://catchbox.co.kr/og-image/...
+    #         로딩 시도하면 KV propagation 안 끝나 404 → onerror display:none →
+    #         사용자가 새로고침 (loadChatHistory) 해야 정상 표시. (사용자 보고)
+    #   해결: thumb_b64 를 data:image/webp;base64 URI 로 직접 embed → fetch 0, 즉시 표시.
+    #   외부 봇 (카톡/텔레그램) 은 Worker buildOgHtml 의 og:image (/og-image URL) 사용 — 별개 경로.
+    #   token/key 인자는 후방 호환 (현재 사용 안 함).
+    _ = (token, key)  # backward-compat 보존, 현재 미사용
+    thumb_b64 = og_meta.get("thumb_b64") or ""
+    if thumb_b64:
+        image_url = f"data:image/webp;base64,{thumb_b64}"
     else:
         image_url = "https://catchbox.co.kr/og-share.png?v=20260516"
 
