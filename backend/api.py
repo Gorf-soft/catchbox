@@ -369,3 +369,7 @@ router.include_router(_share_album_router)
 # Phase C-4 v6 (2026-05-29): 공유 앨범 댓글/좋아요 (PC 파일 + WS, KV X).
 from backend.api_share_social import router as _share_social_router
 router.include_router(_share_social_router)
+
+# Phase D v6 (2026-05-29): HEVC 자동 변환 + 영상 sprite — ffmpeg essentials.
+from backend.api_share_video import router as _share_video_router
+router.include_router(_share_video_router)

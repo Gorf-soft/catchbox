@@ -66,8 +66,14 @@ export const apiClient = {
     return `/api/share/${encodeURIComponent(token)}/thumb?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&size=${sizeParam}`;
   },
   getVideoUrl(token, key, photoPath) {
-    // Phase D: 별도 /video endpoint 까지는 stream 으로 폴백
-    return `/api/share/${encodeURIComponent(token)}/stream?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
+    // Phase D: /video endpoint 가 HEVC 자동 변환 (h264 패스스루)
+    return `/api/share/${encodeURIComponent(token)}/video?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
+  },
+  getVideoSpriteUrl(token, key, photoPath, idx = 0) {
+    return `/api/share/${encodeURIComponent(token)}/video-sprite?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&idx=${idx}`;
+  },
+  async getVideoProbe(token, key, photoPath) {
+    return _get(`/api/share/${encodeURIComponent(token)}/video-probe`, { k: key, rel: photoPath });
   },
 
   // ── 소셜 (Phase C-4) ───────────────────────────────────

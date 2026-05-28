@@ -1,0 +1,384 @@
+"""
+backend/api_share_video.py — Phase D.
+
+공유 앨범 v6 영상 — HEVC → H.264 lazy 변환 + 다중 프레임 sprite.
+INTERFACES.md §0-11, §1, §9.
+
+엔드포인트:
+  GET /api/share/{token}/video?k=&rel=         — HEVC 자동 변환 스트리밍
+  GET /api/share/{token}/video-sprite?k=&rel=  — 다중 프레임 sprite (다이얼/격자 오버레이)
+  GET /api/share/{token}/video-probe?k=&rel=   — ffprobe 메타 (코덱/길이/해상도)
+
+흐름:
+  1. 클라이언트가 video URL 요청
+  2. ffprobe 로 코덱 검사 (h264 → 캐시/원본 그대로 stream)
+  3. HEVC 등 비호환 → 변환 캐시 확인
+     · 캐시 있음 → stream
+     · 없음 → lazy 변환 (단일 lock) → stream
+  4. 변환 캐시 = 원본 옆 .cb_cache/<hash>.h264.mp4
+
+영상 길이별 sprite 장수 (사용자 결정):
+  0~30s   → 1장
+  30s~3분 → 2장
+  3분+    → 4장
+
+각 sprite 는 640px 가로 WebP Q85 (다이얼 옆 미니 = 100×60 px 까지 축소).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
+
+logger = logging.getLogger("catchbox.api_share_video")
+router = APIRouter()
+
+
+# 영상 처리 lock — 같은 파일 동시 변환 방지
+_VIDEO_LOCKS: dict[str, threading.Lock] = {}
+_VIDEO_LOCKS_LOCK = threading.Lock()
+
+
+def _get_video_lock(cache_key: str) -> threading.Lock:
+    with _VIDEO_LOCKS_LOCK:
+        if cache_key not in _VIDEO_LOCKS:
+            _VIDEO_LOCKS[cache_key] = threading.Lock()
+        return _VIDEO_LOCKS[cache_key]
+
+
+def _creation_flags() -> int:
+    """Windows: CREATE_NO_WINDOW — 자식 콘솔 깜빡임 방지."""
+    try:
+        import os
+        if os.name == "nt":
+            return 0x08000000
+    except Exception:
+        pass
+    return 0
+
+
+def _ffmpeg_paths():
+    """번들 ffmpeg/ffprobe 경로 — backend.catchbox 의 헬퍼 재사용."""
+    try:
+        from backend.catchbox import _find_bundled_binary
+        return _find_bundled_binary("ffmpeg"), _find_bundled_binary("ffprobe")
+    except Exception:
+        return None, None
+
+
+def _ffprobe_meta(ffprobe: str, src: Path) -> dict:
+    """ffprobe -show_format -show_streams → dict."""
+    try:
+        result = subprocess.run(
+            [ffprobe, "-v", "error", "-print_format", "json",
+             "-show_format", "-show_streams", str(src)],
+            capture_output=True, text=True, encoding="utf-8", errors="ignore",
+            timeout=10, creationflags=_creation_flags(),
+        )
+        if result.returncode != 0:
+            return {}
+        data = json.loads(result.stdout or "{}")
+        codec = ""
+        width = 0
+        height = 0
+        duration = 0.0
+        for s in (data.get("streams") or []):
+            if s.get("codec_type") == "video":
+                codec = (s.get("codec_name") or "").lower()
+                width = int(s.get("width") or 0)
+                height = int(s.get("height") or 0)
+                break
+        fmt = data.get("format") or {}
+        try:
+            duration = float(fmt.get("duration") or 0)
+        except (TypeError, ValueError):
+            duration = 0.0
+        return {
+            "codec": codec,
+            "width": width,
+            "height": height,
+            "duration": duration,
+        }
+    except FileNotFoundError:
+        return {}
+    except subprocess.TimeoutExpired:
+        return {}
+    except Exception as e:
+        logger.warning("[video] ffprobe failed: %s", e)
+        return {}
+
+
+def _is_h264_compatible(codec: str) -> bool:
+    """브라우저가 native 재생 가능한 코덱 화이트리스트."""
+    return codec in ("h264", "avc1", "vp8", "vp9")
+
+
+def _cache_dir_for(src: Path) -> Path:
+    """원본 옆 .cb_cache/ 폴더 (안 보이는 캐시)."""
+    return src.parent / ".cb_cache"
+
+
+def _hash_path(src: Path) -> str:
+    """파일 path + size + mtime → 안정 해시."""
+    try:
+        st = src.stat()
+        sig = f"{src.as_posix()}|{st.st_size}|{int(st.st_mtime)}"
+    except OSError:
+        sig = src.as_posix()
+    return hashlib.sha256(sig.encode("utf-8")).hexdigest()[:16]
+
+
+def _transcoded_path(src: Path) -> Path:
+    cache = _cache_dir_for(src)
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache / f"{_hash_path(src)}.h264.mp4"
+
+
+def _sprite_path(src: Path, idx: int) -> Path:
+    cache = _cache_dir_for(src)
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache / f"{_hash_path(src)}.sprite{idx}.webp"
+
+
+def _transcode_to_h264(ffmpeg: str, src: Path, dst: Path) -> bool:
+    """HEVC → H.264 (preset veryfast, crf 23). 1080p 1분 분량 ~30s 처리."""
+    if dst.is_file() and dst.stat().st_size > 0:
+        return True
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart",
+        str(tmp),
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
+            timeout=600, creationflags=_creation_flags(),
+        )
+        if proc.returncode != 0:
+            logger.warning("[video] transcode rc=%d err=%s", proc.returncode, (proc.stderr or "")[:200])
+            try: tmp.unlink(missing_ok=True)
+            except Exception: pass
+            return False
+        tmp.replace(dst)
+        return True
+    except subprocess.TimeoutExpired:
+        logger.warning("[video] transcode timeout: %s", src)
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return False
+    except Exception as e:
+        logger.warning("[video] transcode failed: %s", e)
+        return False
+
+
+def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float) -> bool:
+    """단일 프레임 sprite (WebP Q85, 640px 가로)."""
+    if dst.is_file() and dst.stat().st_size > 0:
+        return True
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-ss", f"{seek_sec:.2f}",
+        "-i", str(src),
+        "-vframes", "1",
+        "-vf", "scale=640:-1",
+        "-c:v", "libwebp", "-quality", "85",
+        str(tmp),
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
+            timeout=20, creationflags=_creation_flags(),
+        )
+        if proc.returncode != 0:
+            try: tmp.unlink(missing_ok=True)
+            except Exception: pass
+            return False
+        tmp.replace(dst)
+        return True
+    except subprocess.TimeoutExpired:
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return False
+    except Exception:
+        return False
+
+
+def _sprite_count_for_duration(duration: float) -> int:
+    """INTERFACES.md §9: 0~30s=1, 30s~3분=2, 3분+=4."""
+    if duration <= 30:
+        return 1
+    if duration <= 180:
+        return 2
+    return 4
+
+
+def _resolve_share_path(request: Request, token: str, rel: str):
+    """token + ?k= → (link, source_path, abs_path) 안전 검증."""
+    from backend.api_share import _resolve_share
+    from backend.api import _cbx_decode_rel
+    from backend.catchbox import safe_resolve as _safe
+
+    result = _resolve_share(request, token)
+    if not result:
+        return None
+    share, src = result
+
+    source_root = Path(src.path)
+    share_root = _safe(source_root, share.rel)
+
+    dec_rel = _cbx_decode_rel(rel)
+    try:
+        abs_path = _safe(source_root, dec_rel)
+        abs_path.resolve().relative_to(share_root.resolve())
+    except ValueError:
+        return None
+    if not abs_path.is_file():
+        return None
+    return share, src, abs_path
+
+
+# ── Endpoints ───────────────────────────────────────────────
+
+@router.get("/share/{token}/video-probe")
+async def video_probe(token: str, request: Request, rel: str = ""):
+    """ffprobe 메타 — 클라이언트가 codec/duration/해상도 파악."""
+    resolved = _resolve_share_path(request, token, rel)
+    if not resolved:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    _, _, src = resolved
+    ffmpeg, ffprobe = _ffmpeg_paths()
+    if not ffprobe:
+        return JSONResponse({"ok": False, "error": "ffprobe_unavailable"}, status_code=503)
+    meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
+    if not meta:
+        return JSONResponse({"ok": False, "error": "probe_failed"}, status_code=500)
+    return {
+        "ok": True,
+        "codec": meta.get("codec", ""),
+        "width": meta.get("width", 0),
+        "height": meta.get("height", 0),
+        "duration": meta.get("duration", 0.0),
+        "compatible": _is_h264_compatible(meta.get("codec", "")),
+    }
+
+
+@router.get("/share/{token}/video")
+async def video_stream(token: str, request: Request, rel: str = ""):
+    """HEVC 자동 변환 후 H.264 스트리밍.
+
+    h264 / vp8 / vp9 = 패스스루 (원본 그대로)
+    hevc / 그 외 = 변환 캐시 → 캐시 stream
+    캐시 생성 중엔 단일 lock — 두 번째 요청자는 캐시 대기.
+    """
+    resolved = _resolve_share_path(request, token, rel)
+    if not resolved:
+        return Response(content="not_found", status_code=404)
+    share, _, src = resolved
+
+    if not bool(getattr(share, "allow_download", True)):
+        return Response(content="download disabled", status_code=403)
+
+    ffmpeg, ffprobe = _ffmpeg_paths()
+    if not ffmpeg or not ffprobe:
+        # ffmpeg 없으면 원본 stream 시도 (브라우저가 알아서 분기)
+        from backend.api_share import share_stream_api
+        return await share_stream_api(token, request, rel)
+
+    meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
+    codec = meta.get("codec", "")
+    if _is_h264_compatible(codec):
+        # 패스스루 — share_stream_api 재사용
+        from backend.api_share import share_stream_api
+        return await share_stream_api(token, request, rel)
+
+    # 비호환 → 변환 캐시
+    dst = _transcoded_path(src)
+    cache_key = str(dst)
+    lock = _get_video_lock(cache_key)
+
+    def _do_transcode():
+        with lock:
+            if not (dst.is_file() and dst.stat().st_size > 0):
+                _transcode_to_h264(ffmpeg, src, dst)
+        return dst.is_file() and dst.stat().st_size > 0
+
+    ok = await asyncio.to_thread(_do_transcode)
+    if not ok:
+        # 변환 실패 — 원본 stream 폴백 (브라우저가 못 재생하면 media-player fallback)
+        from backend.api_share import share_stream_api
+        return await share_stream_api(token, request, rel)
+
+    # 변환 캐시 stream (Range 지원)
+    return FileResponse(
+        str(dst),
+        media_type="video/mp4",
+        headers={
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
+
+
+@router.get("/share/{token}/video-sprite")
+async def video_sprite(token: str, request: Request, rel: str = "", idx: int = 0):
+    """다중 프레임 sprite — idx (0-base) 번째 프레임.
+
+    Query:
+      rel  — 영상 path
+      idx  — 0..N (N = sprite_count - 1)
+    """
+    resolved = _resolve_share_path(request, token, rel)
+    if not resolved:
+        return Response(content="not_found", status_code=404)
+    _, _, src = resolved
+
+    ffmpeg, ffprobe = _ffmpeg_paths()
+    if not ffmpeg or not ffprobe:
+        return Response(content="ffmpeg_unavailable", status_code=503)
+
+    meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
+    duration = meta.get("duration", 0.0) or 0.0
+    count = _sprite_count_for_duration(duration)
+    idx = max(0, min(count - 1, int(idx or 0)))
+    # 각 sprite seek 시점 — 균등 분할 + 양쪽 패딩 1초
+    if count == 1:
+        seek = max(0.0, min(duration - 0.1, 1.0))
+    else:
+        step = max(0.5, (duration - 2.0) / (count - 1)) if duration > 2.0 else 0.5
+        seek = max(0.5, 1.0 + idx * step)
+
+    dst = _sprite_path(src, idx)
+    cache_key = str(dst)
+    lock = _get_video_lock(cache_key)
+
+    def _do_build():
+        with lock:
+            if not (dst.is_file() and dst.stat().st_size > 0):
+                _build_sprite(ffmpeg, src, dst, seek)
+        return dst.is_file() and dst.stat().st_size > 0
+
+    ok = await asyncio.to_thread(_do_build)
+    if not ok:
+        return Response(content="sprite_failed", status_code=500)
+
+    return FileResponse(
+        str(dst),
+        media_type="image/webp",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
