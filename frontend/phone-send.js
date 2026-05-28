@@ -17,9 +17,13 @@
       var DONE_VISIBLE_MS = 6000;  // (현재 미사용 — 자동 닫기 비활성)
 
       // ───── 묶음 업로드 (작은 파일 다수 multipart 오버헤드 감소) ─────
-      var BATCH_FILES      = 10;                 // 묶음당 최대 파일 수 (워커 수와 배수 일치)
+      var BATCH_FILES      = 10;                 // 묶음당 _최대_ 파일 수 (워커 수와 배수 일치)
       var BATCH_MAX_BYTES  = 80 * 1024 * 1024;   // 묶음 총 용량 80MB
       var SOLO_FILE_BYTES  = 50 * 1024 * 1024;   // 단독 묶음 임계 (>50MB)
+      // 2026-05-29: 워커 수 (lib/uploader.js 의 WORKERS=10 과 일치).
+      //   적응 chunk size 계산에 사용 — 사진 수가 워커 수보다 _적을 때_
+      //   각 워커가 1장씩 받도록 분배 → "10 Core Multi Uploader" 광고 정합.
+      var WORKER_SLOTS     = 10;
 
       document.addEventListener("DOMContentLoaded", function () {
         var chooserOv = document.getElementById("hero-chooser-overlay");
@@ -383,6 +387,23 @@
 
         // 파일 목록 → 묶음 (적응형: 작은 파일 묶음 + 큰 파일 단독)
         function buildBatches(files) {
+          // 2026-05-29 fix: 적응 chunk size — 모든 워커 활용 (사용자 보고).
+          //   증상: 사진 10장 이하 보내면 1 batch (≤10장) → 1 워커만 동작 → 9 워커 대기.
+          //         "10 Core Multi Uploader" 광고와 불일치 ("거짓말로 여겨질 수 있음").
+          //   공식: chunk_size = clamp(1, BATCH_FILES, ceil(small_file_count / WORKER_SLOTS))
+          //         1장 → chunk=1 (워커 1) / 5장 → chunk=1 (워커 5) / 10장 → chunk=1 (워커 10)
+          //         20장 → chunk=2 (워커 10) / 100장 → chunk=10 (워커 10, 기존과 동일)
+          //         1000장 → chunk=10 (cap, 10 워커 × 10 라운드)
+          //   상한 BATCH_FILES (10) 유지 → 1장 실패 시 최대 10장만 재전송.
+          var smallCount = 0;
+          for (var j = 0; j < files.length; j++) {
+            if ((files[j].size || 0) < SOLO_FILE_BYTES) smallCount++;
+          }
+          var adaptiveChunk = Math.min(
+            BATCH_FILES,
+            Math.max(1, Math.ceil(smallCount / WORKER_SLOTS))
+          );
+
           var batches = [];
           var current = [];
           var currentBytes = 0;
@@ -398,8 +419,8 @@
               batches.push([f]);
               continue;
             }
-            // 묶음 한도 도달 시 새 묶음 시작
-            if (current.length >= BATCH_FILES ||
+            // 적응 chunk 도달 시 새 묶음 시작
+            if (current.length >= adaptiveChunk ||
                 (current.length > 0 && currentBytes + size > BATCH_MAX_BYTES)) {
               batches.push(current);
               current = []; currentBytes = 0;
