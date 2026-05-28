@@ -1701,7 +1701,15 @@
     _updateUnreadTitle();
   }
   document.addEventListener("visibilitychange", function(){
-    if (document.visibilityState === "visible") _resetUnread();
+    if (document.visibilityState === "visible") {
+      _resetUnread();
+      // 2026-05-28 fix: 페이지 백그라운드 → 활성 전환 시 누락 메시지 sync.
+      //   증상: 채팅창 내려놓은 동안 PC 에서 공유링크 만들면 모바일에 안 보임,
+      //         새로고침해야 보임. 원인: 폰 OS 가 백그라운드 WS 끊고, 활성화
+      //         되어도 _그 사이 broadcast 된 catchlink_new_ 누락.
+      //   renderCatchlinkMessage 가 mid 중복 시 replaceWith → 재호출 안전.
+      try { loadChatHistory(); } catch(_) {}
+    }
   });
   // 사용자가 페이지 클릭/스크롤하면 _읽음_ 처리
   document.addEventListener("click", _resetUnread);
@@ -2728,7 +2736,12 @@
     ws.onopen=function(){clearTimeout(ot);wsRetry=0;_log("open");_updateConnUI("ok");
       try{ws.send(JSON.stringify({type:"mobile_join",device_id:DEVICE_ID,device_name:"mobile"}));}catch(e){_log("join fail:",e);}
       _flushPendingQueue();_startKeepalive();
-      _refreshAllRemoteDlAreas();};
+      _refreshAllRemoteDlAreas();
+      // 2026-05-28 fix: WS 재연결 후 누락 메시지 sync (최초 connectWS 는 별도 loadChatHistory 호출 흐름이 이미 있어서 _historyLoaded 로 구분).
+      //   WS 끊긴 동안 broadcast 된 catchlink_new 는 재연결 시 자동 복구되지 않으므로 timeline 재fetch 로 catch-up.
+      //   renderCatchlinkMessage 의 mid 중복 → replaceWith 가드로 안전.
+      if (_historyLoaded) { try { loadChatHistory(); } catch(_) {} }
+    };
     ws.onmessage=function(e){try{var d=JSON.parse(e.data);_log("msg:",d.type);handleWSMsg(d);}catch(err){_log("parse err:",err);}};
     ws.onclose=function(ev){clearTimeout(ot);_stopKeepalive();_log("close:",ev.code);ws=null;_updateConnUI("fail");_schedReconn();};
     ws.onerror=function(){clearTimeout(ot);_updateConnUI("fail");};
