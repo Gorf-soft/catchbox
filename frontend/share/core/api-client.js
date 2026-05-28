@@ -50,14 +50,24 @@ export const apiClient = {
   },
 
   // ── 사진 / 영상 URL ────────────────────────────────────
+  // 백엔드 endpoints (api_share.py):
+  //   /api/share/{token}/stream?k=&rel=             — 원본 (inline)
+  //   /api/share/{token}/stream?k=&rel=&download=1  — 원본 (attachment)
+  //   /api/share/{token}/thumb?k=&rel=&size=400     — 격자 썸네일
+  //   /api/share/{token}/thumb?k=&rel=&size=preview — 라이트박스용 1600px
   getPhotoUrl(token, key, photoPath) {
-    return `/share/${encodeURIComponent(token)}/raw?k=${encodeURIComponent(key)}&p=${encodeURIComponent(photoPath)}`;
+    return `/api/share/${encodeURIComponent(token)}/stream?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
+  },
+  getPhotoUrlOriginal(token, key, photoPath) {
+    return `/api/share/${encodeURIComponent(token)}/stream?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&download=1`;
   },
   getThumbUrl(token, key, photoPath, size = 400) {
-    return `/api/share/${encodeURIComponent(token)}/thumb?k=${encodeURIComponent(key)}&p=${encodeURIComponent(photoPath)}&s=${size}`;
+    const sizeParam = size === "preview" ? "preview" : String(size);
+    return `/api/share/${encodeURIComponent(token)}/thumb?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&size=${sizeParam}`;
   },
   getVideoUrl(token, key, photoPath) {
-    return `/share/${encodeURIComponent(token)}/video?k=${encodeURIComponent(key)}&p=${encodeURIComponent(photoPath)}`;
+    // Phase D: 별도 /video endpoint 까지는 stream 으로 폴백
+    return `/api/share/${encodeURIComponent(token)}/stream?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
   },
 
   // ── 소셜 (Phase C-4) ───────────────────────────────────

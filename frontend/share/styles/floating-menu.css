@@ -1,6 +1,95 @@
 /**
- * styles/floating-menu.css
- * Phase B stub. Phase C/D 에서 구현.
+ * styles/floating-menu.css — 격자 뷰 스크롤 ↑ 시 우하단 floating menu.
+ * INTERFACES.md §5.
+ *
+ * 3 버튼: ⬆ 사진추가 / ☑ 선택저장 / ❤ 댓글기록
+ * (⋯ 더보기는 fullscreen 에서만)
  */
 
-/* TODO: floating-menu styles */
+.floating-menu {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, calc(env(safe-area-inset-bottom) + 16px));
+  z-index: 80;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  pointer-events: none;
+}
+
+.floating-menu.fm-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.floating-menu[hidden] {
+  display: none !important;
+}
+
+.fm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.fm-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--cb-accent);
+  color: #0F172A;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 2px 4px rgba(0, 0, 0, 0.18);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fm-btn:hover {
+  background: #60D0FB;
+}
+.fm-btn:active {
+  transform: scale(0.96);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+}
+
+.fm-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.fm-label {
+  line-height: 1;
+}
+
+/* 모바일 — 1버튼만 표시할 정도로 좁아질 때 */
+@media (max-width: 360px) {
+  .fm-btn { height: 44px; padding: 0 14px 0 10px; font-size: 12px; }
+  .fm-icon { font-size: 14px; }
+}
+
+/* PC — 호버 표시 강조 */
+@media (min-width: 768px) {
+  .floating-menu {
+    right: 28px;
+    bottom: 28px;
+  }
+  .fm-btn {
+    height: 50px;
+    padding: 0 20px 0 16px;
+  }
+}
+
+/* 선택 모드 ON 일 때 floating menu 숨김 (선택 toolbar 가 차지) */
+.is-select-mode .floating-menu {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
