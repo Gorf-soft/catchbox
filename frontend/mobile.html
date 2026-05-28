@@ -1962,8 +1962,12 @@
       border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;
       max-width: 100%; cursor: pointer; background: #fff;
     }
-    .og-card-img { width: 100%; max-height: 160px; overflow: hidden; background: #f0f2f5; }
-    .og-card-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    /* 2026-05-28 fix: PC 트레이뷰 (app.css .og-card-img { height:152px }) 와 동일 layout.
+       옛 max-height 만 두면 부모 height auto + 자식 img height:100% 순환 →
+       정사각형 이미지가 자기 natural 크기 (~350px) 로 표시 = 카드 안 이미지가 너무 큼.
+       명시 height + object-fit:cover 로 _고정 박스 wide preview_ (얼굴 중앙 보존). */
+    .og-card-img { width: 100%; height: 160px; overflow: hidden; background: #f0f2f5; }
+    .og-card-img img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
     .og-card-body { padding: 10px 12px; }
     .og-card-domain { font-size: 11px; color: #8A95A5; margin-bottom: 3px; }
     .og-card-title {
@@ -2099,7 +2103,7 @@
       box-shadow: 0 2px 10px rgba(0,0,0,0.06);
       border: 1px solid #eef1f5;
     }
-    .msg-card .og-card-img { max-height: 180px; position: relative; }
+    .msg-card .og-card-img { height: 180px; position: relative; }  /* 2026-05-28 fix: max-height → height 명시 (위 .og-card-img 룰 참조) */
     .msg-card .og-card-title { font-weight: 700; font-size: 15px; color: #111; }
 
     /* v2.x: YouTube 화질 선택 배지 (OG 썸네일 우측 상단 플로팅) */
