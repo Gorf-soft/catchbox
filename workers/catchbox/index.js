@@ -170,15 +170,25 @@ function buildOgHtml(token, key, meta) {
 
   const sizeText = formatSize(sizeMB);
 
+  // 2026-05-28 v1: 5분기 동적 카피 풀 (api_share_v5.py 의 _pick_copy 가 PC 측 결정).
+  //   PC backend 가 share 발급 시 type/size 보고 5개 풀 중 랜덤 1개 픽 →
+  //   meta.copy 필드로 KV 에 저장 → Worker 는 그대로 사용 (단순 응답).
+  //   카피 풀 수정 = api_share_v5.py 만 손대면 됨 (Worker 재배포 불필요).
+  //   meta.copy 없으면 (옛 KV entry) _CB_FALLBACK 으로 안전 폴백.
+  const CB_FALLBACK = '캐치박스로 공유한 폴더입니다';
+  const copy = (meta && typeof meta.copy === 'string' && meta.copy.trim())
+    ? meta.copy.trim()
+    : CB_FALLBACK;
+
   let desc;
   if (count > 0 && sizeText) {
-    desc = `${type} ${count}${unit} · ${sizeText} · 캐치박스로 공유한 폴더입니다`;
+    desc = `${type} ${count}${unit} · ${sizeText} · ${copy}`;
   } else if (sizeText) {
-    desc = `${sizeText} · 캐치박스로 공유한 파일입니다`;
+    desc = `${sizeText} · ${copy}`;
   } else if (count > 0) {
-    desc = `${type} ${count}${unit} · 캐치박스로 공유한 폴더입니다`;
+    desc = `${type} ${count}${unit} · ${copy}`;
   } else {
-    desc = '캐치박스로 공유한 폴더입니다';
+    desc = copy;
   }
 
   const title = htmlEscape(folder);

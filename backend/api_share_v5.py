@@ -40,12 +40,181 @@ router = APIRouter()
 
 # ---------------------------------------------------------------------------
 # OG meta 헬퍼 (2026-05-28 v1)
-# 공유링크별 폴더 메타 (이름·개수·용량·종류) 를 Worker KV 에 동기화.
+# 공유링크별 폴더 메타 (이름·개수·용량·종류·카피) 를 Worker KV 에 동기화.
 # 카톡 미리보기 신뢰감 향상 (사진관 / 영상편집자 B2B 타겟).
 # ---------------------------------------------------------------------------
 
 _PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif", ".bmp", ".tiff"}
 _VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv", ".flv"}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🎨 OG 카드 카피 풀 — 자유 편집 영역
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# 카톡/텔레그램 등에 공유 링크 미리보기 카드가 뜰 때 사용되는 _후미 카피_.
+# 카드 형식: "{type} {count}{장|개} · {size} · {COPY}"
+#
+# 분기 5개 (type/size 자동 감지 → 랜덤 1개 픽):
+#   _COPY_HEAVY    — 폴더 ≥ 10 GB (일반 파일 + 대용량)
+#   _COPY_PHOTO    — 사진 > 80%
+#   _COPY_VIDEO    — 영상 > 80%
+#   _COPY_MIXED    — 사진+영상 > 50% 혼합
+#   _COPY_GENERAL  — 그 외 일반 파일
+#
+# 우선순위 (옵션 B):
+#   type 우선 → 사진관 80GB RAW 도 PHOTO 톤, 영상 156GB 도 VIDEO 톤.
+#   일반 파일 + 대용량만 HEAVY 톤.
+#
+# 편집 자유:
+#   - 추가/삭제/순서 변경 모두 자유.
+#   - 코드 재실행 없이 _PC backend 재시작_ 만으로 적용.
+#   - 카피 길이 권장 30~50자 (카드 2줄에 맞음).
+#   - 이모지·문장부호·영어 섞기 OK.
+#
+# 적용 시점:
+#   share 새로 발급 시 → random.choice() 로 1개 픽 → KV OG_META 에 저장.
+#   같은 share = 항상 같은 카피 (cache friendly).
+#   같은 폴더 재공유 시 = 새 카피 (덮어쓰기).
+# ═══════════════════════════════════════════════════════════════════════════
+
+_COPY_HEAVY = [
+    # 신뢰·팩트
+    "업로드 없이, 대용량 폴더를 바로 엽니다",
+    "100GB도 기다리지 않습니다. PC에서 바로 공유합니다",
+    # 역설·도발
+    "대용량 공유에서 가장 빠른 업로드는, 업로드하지 않는 것입니다",
+    "WeTransfer가 멈추는 곳에서, 내 PC가 시작합니다",
+    # 위트
+    "100기가짜리 폴더 시키신 분~ 🚀 0초 만에 배달 왔습니다!",
+    # 크리에이터
+    "RAW, 원본, 마스터. 무겁다고 줄일 필요 없습니다",
+    # 친근·파일키위 톤
+    "큰 폴더도 올리지 않고 바로 열 수 있어요",
+    # 시나리오 — 외장하드
+    "외장하드에 있던 폴더도 링크로 바로",
+    # 시나리오 — 이메일
+    "이메일 대용량 첨부 대신 링크만 툭",
+    # 시나리오 — 사진관/영상 스튜디오
+    "촬영 원본 100GB도 업로드 대기 없이 바로 전달",
+    # 컴맹 친화
+    "컴퓨터 잘 몰라도 괜찮습니다. 폴더를 0초 만에 링크로",
+]
+
+_COPY_PHOTO = [
+    # 신뢰·미니멀
+    "압축 없이, 그날의 사진을 원본 그대로",
+    "당신의 순간. 픽셀 하나까지 그대로.",
+    # 감성·인사이트
+    "사진은 줄이지 마세요. 그날도 줄어듭니다",
+    "5000장의 시간, 단 1초도 압축하지 않았습니다",
+    "아이의 오늘을, 줄어든 화질로 남기지 마세요",
+    # 위트
+    "카톡으로 보내기엔, 너무 아까운 사진들이니까",
+    # 친근·파일키위 톤
+    "사진은 줄이지 않고 원본 그대로 받아요",
+    # 가족 시나리오
+    "우리 가족 사진첩, 클라우드 용량 걱정 없이 원본 그대로",
+    # 컴맹·세대 친화
+    "부모님도 누르기만 하면 바로 열리는 사진 전송",
+    # 사진관 시나리오
+    "스튜디오 원본 사진도 편하게 전달",
+    # 전문가
+    "RAW 사진도 줄이지 않고 그대로",
+]
+
+_COPY_VIDEO = [
+    # 신뢰·USP
+    "영상은 줄이지 말고, 그대로 보내세요",
+    "4K를 보냈다면, 4K로 보여야 합니다",
+    # 도발·철학
+    "카톡이 줄인 영상, 캐치박스는 그대로 보냅니다",
+    "압축된 영상은, 이미 다른 영상입니다",
+    # 영상 작업자
+    "마스터 영상은 마스터 그대로 가야 하니까",
+    # 짧은 대비
+    "보내는 건 링크, 보는 건 원본",
+    # 친근·파일키위 톤
+    "영상 화질 줄이지 말고 그대로 보세요",
+    # 시나리오 — 차량/IPTV
+    "테슬라나 자동차 모니터 브라우저에서도 끊김 없이",
+    # 즉시 재생
+    "다운로드 대기 없이 누르면 바로 재생",
+    # 육아맘 시나리오
+    "아이의 성장 동영상, 화질 깨지는 메신저 대신",
+    # 사무실/교육
+    "회의 영상, 강의 영상도 링크 하나로",
+]
+
+_COPY_MIXED = [
+    # 안정 감성·인사이트
+    "추억은 압축하지 않고, 그대로 남겨야 하니까",
+    "추억은 폴더째 와야 합니다",
+    # 한국 정서
+    "결혼식도, 돌잔치도, 여행도. 원본 그대로.",
+    "결혼식은 하루지만, 원본은 오래 남습니다",
+    # 위트
+    "카톡으로 나누기엔 너무 큰 추억입니다",
+    # 가치·독립
+    "가족의 순간을, 클라우드 요금제에 가두지 마세요",
+    "월 구독료 없이, 우리 가족 사진·영상 평생 보관",
+    # 감각·스토리
+    "그날의 공기, 소리, 색감. 단 하나의 링크에.",
+    # 친근·파일키위 톤
+    "사진도 영상도 한 번에, 원본 그대로",
+    # 시나리오 — 웨딩
+    "결혼식 사진과 영상을 폴더째 공유",
+    # 컴맹+여행 시나리오
+    "이번 여행 추억, 컴맹인 지인도 1초 만에 확인",
+]
+
+_COPY_GENERAL = [
+    # 안정·명료
+    "클라우드에 올리지 않고, PC에서 바로 공유",
+    "파일을 올리지 않고, 폴더를 엽니다",
+    "파일 공유, 이제 업로드부터 하지 않아도 됩니다",
+    # 구조·인식 전환
+    "내 PC 폴더가 바로 공유 링크가 됩니다",
+    "공유 링크가 곧 내 PC의 문이 됩니다",
+    # 위트
+    "업로드 기다릴 시간에 빨리 퇴근합시다! 🚀",
+    "올린 적 없는데 공유 완료",
+    # 친근·파일키위 톤
+    "가입 없이 링크로 바로 확인하세요",
+    "광고 없이, 회원가입 없이 바로 열어요",
+    # 시나리오 — 이메일
+    "이메일 첨부 대신, 폴더째 공유해요",
+    # 시나리오 — LAN
+    "같은 와이파이라면 CDN보다 빠른 LAN 직결",
+]
+
+_COPY_FALLBACK = "캐치박스로 공유한 폴더입니다"
+
+
+def _pick_copy(type_: str, size_mb: float) -> str:
+    """type/size 기반 분기 → 해당 풀에서 랜덤 1개 픽 (옵션 B 우선순위).
+
+    우선순위:
+      1. type == "사진"     → _COPY_PHOTO   (사진관 80GB 도 PHOTO 톤)
+      2. type == "영상"     → _COPY_VIDEO   (156GB 영상도 VIDEO 톤)
+      3. type == "사진·영상" → _COPY_MIXED  (가족 추억)
+      4. size_mb >= 10240   → _COPY_HEAVY   (일반 파일 + 대용량)
+      5. else               → _COPY_GENERAL
+
+    빈 bucket 이면 _COPY_FALLBACK.
+    """
+    import random
+    if type_ == "사진":
+        bucket = _COPY_PHOTO
+    elif type_ == "영상":
+        bucket = _COPY_VIDEO
+    elif type_ == "사진·영상":
+        bucket = _COPY_MIXED
+    elif size_mb >= 10240:  # 10 GB
+        bucket = _COPY_HEAVY
+    else:
+        bucket = _COPY_GENERAL
+    return random.choice(bucket) if bucket else _COPY_FALLBACK
 
 
 def _scan_scope_for_og(scope_path: Path) -> dict:
@@ -66,11 +235,13 @@ def _scan_scope_for_og(scope_path: Path) -> dict:
                 size = 0
             ext = scope_path.suffix.lower()
             type_ = "사진" if ext in _PHOTO_EXTS else "영상" if ext in _VIDEO_EXTS else "파일"
+            size_mb = round(size / (1024 * 1024), 2)
             return {
                 "folder": scope_path.name,
                 "count": 1,
-                "size_mb": round(size / (1024 * 1024), 2),
+                "size_mb": size_mb,
                 "type": type_,
+                "copy": _pick_copy(type_, size_mb),
             }
 
         # 폴더 케이스 — recursive scan
@@ -105,11 +276,13 @@ def _scan_scope_for_og(scope_path: Path) -> dict:
         else:
             type_ = "파일"
 
+        size_mb = round(total_size / (1024 * 1024), 2)
         return {
             "folder": scope_path.name or "공유 폴더",
             "count": count,
-            "size_mb": round(total_size / (1024 * 1024), 2),
+            "size_mb": size_mb,
             "type": type_,
+            "copy": _pick_copy(type_, size_mb),
         }
     except Exception:
         logger.debug("[og_meta] scope scan failed for %s", scope_path, exc_info=True)
@@ -196,14 +369,19 @@ def _og_meta_to_catchlink_dict(og_meta: Optional[dict], share_url: str) -> Optio
     unit = "장" if type_ in ("사진", "영상") else "개"
     size_text = _format_size_smart(size_mb)
 
+    # 2026-05-28 v1: 5분기 동적 카피 우선 사용 (og_meta.copy).
+    #   _scan_scope_for_og 가 _pick_copy() 로 랜덤 1개 픽 → 그대로 사용.
+    #   copy 필드 없으면 (옛 KV entry 등) _COPY_FALLBACK 으로 폴백.
+    copy = (og_meta.get("copy") or "").strip() or _COPY_FALLBACK
+
     if count > 0 and size_text:
-        desc = f"{type_} {count}{unit} · {size_text} · 캐치박스로 공유한 폴더입니다"
+        desc = f"{type_} {count}{unit} · {size_text} · {copy}"
     elif size_text:
-        desc = f"{size_text} · 캐치박스로 공유한 파일입니다"
+        desc = f"{size_text} · {copy}"
     elif count > 0:
-        desc = f"{type_} {count}{unit} · 캐치박스로 공유한 폴더입니다"
+        desc = f"{type_} {count}{unit} · {copy}"
     else:
-        desc = "캐치박스로 공유한 폴더입니다"
+        desc = copy
 
     return {
         "title": folder,
