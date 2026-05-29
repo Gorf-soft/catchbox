@@ -162,27 +162,22 @@
             } catch (_) {}
           }
         }
-        // 2026-05-29 fix: adaptive batchMaxFiles — 모든 워커 활용 (사용자 보고).
-        //   증상: 사진 10장 이하 보내면 _진행 막대 1개만 움직임_ → "10 Core
-        //         Multi Uploader" 광고와 불일치 ("거짓말로 여겨질 수 있음").
-        //   원인: _flushBatchIfReady(force=true) 가 누적된 _모든 작은 파일_ 을
-        //         1 batch task 로 묶음 → 1 워커만 받음 → 9 워커 대기.
-        //   공식: chunk = clamp(1, BATCH_FILES_MAX, ceil(small_count / WORKERS))
-        //         enqueue 전에 _작은 파일 수_ 세서 batchMaxFiles 동적 조정.
-        //         flush 임계가 작아지면 _enqueueFile 가 적은 수 도달 시 즉시 flush_.
-        //   매트릭스 (작은 파일):
-        //     1장 → chunk=1 (워커 1) / 5장 → chunk=1 (워커 5) / 10장 → chunk=1 (워커 10) ⭐
-        //     20장 → chunk=2 (워커 10) / 100장 → chunk=10 (워커 10, 기존)
-        //     1000장 → chunk=10 (cap, 100 batch → 워커 10 × 10 라운드)
-        //   상한 BATCH_FILES_MAX (10) 유지 → 재시도 부담 제한.
-        if (this.batchFormBuilder) {
-          let smallCount = 0;
-          for (const item of this.queue) {
-            if ((item.file.size || 0) < THRESHOLD_CHUNKED) smallCount++;
-          }
-          const idealBatch = Math.max(1, Math.ceil(smallCount / WORKERS));
-          this.batchMaxFiles = Math.min(BATCH_FILES_MAX, idealBatch);
-        }
+        // 2026-05-29 final: adaptive batchMaxFiles _재폐기_ (사용자 분석 정확).
+        //   사용자 가설: "1MB×10장=10MB multipart → 1 워커, 10 워커 동시 = 100MB/s.
+        //                500장도 5초만에 보내졌던거고. 지금 10개 묶음이 빠져있네."
+        //   진단: adaptive=ceil(smallCount/10) 이 _100장 미만_ 일 때 묶음 _1~9_ 로 줄임.
+        //         5장 → batchMaxFiles=1 → 5 batches × 1file = _묶음 효과 없음_.
+        //         사용자 "10개 묶음 빠짐" 정확히 이것.
+        //   결정: batchMaxFiles _항상_ BATCH_FILES_MAX (10) — 10 묶음 보장.
+        //         "10 Core 광고 정합" (5장 = 5 슬롯) 은 _별도 UI 트릭_ 으로 후속.
+        //         실제 throughput 우선 — multipart 10 files = 1 connection 효율 최대.
+        //   매트릭스 (사용자 의도):
+        //     5장   → 1 batch × 5 files (1 워커, multipart 5MB)
+        //     10장  → 1 batch × 10 files (1 워커, multipart 10MB)
+        //     50장  → 5 batches × 10 files (5 워커 동시)
+        //     100장 → 10 batches × 10 files (10 워커 동시 = 100MB/s)
+        //     500장 → 50 batches × 10 files (10 워커 × 5 라운드)
+        // → batchMaxFiles 동적 조정 제거. 기본값 (BATCH_FILES_MAX=10) 유지.
         // 큐의 모든 파일 → tasks 로 풀어 등록 (lazy chunk)
         for (const item of this.queue) {
           this._fileTotal.set(item.file, item.file.size || 0);

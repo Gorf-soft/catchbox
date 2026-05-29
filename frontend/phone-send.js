@@ -385,25 +385,11 @@
           });
         }
 
-        // 파일 목록 → 묶음 (적응형: 작은 파일 묶음 + 큰 파일 단독)
+        // 파일 목록 → 묶음 (작은 파일 묶음 + 큰 파일 단독).
+        // 2026-05-29 final: adaptive chunk 재폐기 (사용자 분석 정확).
+        //   실제 동작은 lib/uploader.js — 이 함수는 호출 없는 legacy 잔재.
+        //   사용자 의도 "10개씩 묶음" 통일.
         function buildBatches(files) {
-          // 2026-05-29 fix: 적응 chunk size — 모든 워커 활용 (사용자 보고).
-          //   증상: 사진 10장 이하 보내면 1 batch (≤10장) → 1 워커만 동작 → 9 워커 대기.
-          //         "10 Core Multi Uploader" 광고와 불일치 ("거짓말로 여겨질 수 있음").
-          //   공식: chunk_size = clamp(1, BATCH_FILES, ceil(small_file_count / WORKER_SLOTS))
-          //         1장 → chunk=1 (워커 1) / 5장 → chunk=1 (워커 5) / 10장 → chunk=1 (워커 10)
-          //         20장 → chunk=2 (워커 10) / 100장 → chunk=10 (워커 10, 기존과 동일)
-          //         1000장 → chunk=10 (cap, 10 워커 × 10 라운드)
-          //   상한 BATCH_FILES (10) 유지 → 1장 실패 시 최대 10장만 재전송.
-          var smallCount = 0;
-          for (var j = 0; j < files.length; j++) {
-            if ((files[j].size || 0) < SOLO_FILE_BYTES) smallCount++;
-          }
-          var adaptiveChunk = Math.min(
-            BATCH_FILES,
-            Math.max(1, Math.ceil(smallCount / WORKER_SLOTS))
-          );
-
           var batches = [];
           var current = [];
           var currentBytes = 0;
@@ -419,8 +405,8 @@
               batches.push([f]);
               continue;
             }
-            // 적응 chunk 도달 시 새 묶음 시작
-            if (current.length >= adaptiveChunk ||
+            // BATCH_FILES (10) 또는 BATCH_MAX_BYTES (80MB) 도달 시 새 묶음
+            if (current.length >= BATCH_FILES ||
                 (current.length > 0 && currentBytes + size > BATCH_MAX_BYTES)) {
               batches.push(current);
               current = []; currentBytes = 0;
