@@ -51,7 +51,7 @@ from typing import Any, Dict
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import Response, StreamingResponse, JSONResponse
+from fastapi.responses import Response, StreamingResponse, JSONResponse, FileResponse
 
 logger = logging.getLogger("catchbox.api.share")
 
@@ -1067,20 +1067,15 @@ async def share_thumb_api(token: str, request: Request, rel: str = "", size: str
 
 
 def _serve_thumb_file(thumb_path: Path):
-    """캐시된 썸네일 파일을 스트리밍 응답으로 반환."""
+    """캐시된 썸네일 파일 — Fix 2026-05-29 (ChatGPT × 2 권장):
+       옛 StreamingResponse + 64KB chunk loop → FileResponse (OS sendfile).
+       Python generator / 수동 chunk 폐기. cache hit 시 PIL/uvicorn 모두 0 호출.
+       Phase G-5 P1-4: 공유 사진은 개인 콘텐츠 — private 캐시 유지.
+    """
     from backend.api import _vault_guess_mime
-    mime = _vault_guess_mime(thumb_path)
-    def _iter():
-        with open(thumb_path, "rb") as f:
-            while True:
-                chunk = f.read(65536)
-                if not chunk:
-                    break
-                yield chunk
-    # Phase G-5 P1-4 (2026-05-29): 공유 사진은 _개인 콘텐츠_ — public 캐시 금지
-    #   중간 프록시 캐시에 남으면 다른 사용자가 받을 수 있음. private 로 변경.
-    return StreamingResponse(
-        _iter(), media_type=mime,
+    return FileResponse(
+        str(thumb_path),
+        media_type=_vault_guess_mime(thumb_path),
         headers={"Cache-Control": "private, max-age=86400"},
     )
 

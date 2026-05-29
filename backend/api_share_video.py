@@ -315,35 +315,64 @@ def _transcode_to_h264(ffmpeg: str, src: Path, dst: Path) -> bool:
 
 
 def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float) -> bool:
-    """단일 프레임 sprite (WebP Q85, 640px 가로)."""
+    """단일 프레임 sprite (WebP Q85, 640px 가로).
+
+    Fix 2026-05-29 (ChatGPT Codex 발견 — video-sprite 500 의 진짜 원인):
+      1. tmp 파일명: xxx.webp.tmp → xxx.{uuid}.tmp.webp
+         ffmpeg 는 출력 확장자로 포맷 추론. .tmp 로 끝나면 tmp 포맷 인식 실패.
+      2. scale=640:-1 → scale=640:-2 (높이 짝수 강제)
+         libwebp / H.264 등은 홀수 높이 거부. -1 은 자유 비례, -2 는 짝수 강제.
+      3. -f webp 명시 (확장자 의존 없이 명시적 포맷 지정)
+      4. 실패 시 stderr 로그 남김 (옛 코드는 진단 정보 폐기)
+      5. -map 0:v:0 -an -sn -dn (첫 video 만, audio/subtitle/data 제거)
+    """
     if dst.is_file() and dst.stat().st_size > 0:
         return True
-    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    # Fix #1: tmp 이름이 _.webp_ 로 끝나야 ffmpeg 가 포맷 인식
+    import uuid as _uuid
+    tmp = dst.with_name(dst.name + f".{_uuid.uuid4().hex[:8]}.tmp.webp")
     cmd = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-ss", f"{seek_sec:.2f}",
+        "-ss", f"{max(0.1, seek_sec):.2f}",
         "-i", str(src),
-        "-vframes", "1",
-        "-vf", "scale=640:-1",
+        "-map", "0:v:0",                              # 첫 video stream
+        "-an", "-sn", "-dn",                          # audio/sub/data 제거
+        "-frames:v", "1",
+        "-vf", "scale=640:-2:flags=lanczos",          # Fix #2: 짝수 높이 + lanczos
         "-c:v", "libwebp", "-quality", "85",
+        "-f", "webp",                                 # Fix #3: 포맷 명시
         str(tmp),
     ]
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
-            timeout=20, creationflags=_creation_flags(),
+            timeout=15, creationflags=_creation_flags(),
         )
         if proc.returncode != 0:
+            # Fix #4: 실패 시 stderr 로그 (진단 가능)
+            logger.warning(
+                "[video-sprite] rc=%s src=%s seek=%.2f err=%s",
+                proc.returncode, src.name, seek_sec, (proc.stderr or "")[:400],
+            )
             try: tmp.unlink(missing_ok=True)
             except Exception: pass
             return False
-        tmp.replace(dst)
-        return True
-    except subprocess.TimeoutExpired:
+        if tmp.is_file() and tmp.stat().st_size > 500:
+            tmp.replace(dst)
+            return True
+        # 너무 작은 출력 — 손상
         try: tmp.unlink(missing_ok=True)
         except Exception: pass
         return False
-    except Exception:
+    except subprocess.TimeoutExpired:
+        logger.warning("[video-sprite] timeout src=%s seek=%.2f", src.name, seek_sec)
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return False
+    except Exception as e:
+        logger.warning("[video-sprite] exception src=%s err=%s", src.name, e)
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
         return False
 
 
@@ -518,7 +547,9 @@ async def video_sprite(token: str, request: Request, rel: str = "", idx: int = 0
 
     ok = await asyncio.to_thread(_do_build)
     if not ok:
-        return Response(content="sprite_failed", status_code=500)
+        # Fix #5 (ChatGPT): 500 금지. sprite 는 본질 기능 X — 실패해도 앨범 열림.
+        #   204 No Content → 프론트 img.onerror 가 영상 카드 fallback 표시.
+        return Response(status_code=204)
 
     return FileResponse(
         str(dst),

@@ -135,11 +135,14 @@ function _applyJustifiedLayout(gridEl) {
   const containerWidth = gridEl.clientWidth || 1200;
   const isMobile = containerWidth < 600;
   const isTablet = containerWidth >= 600 && containerWidth < 1200;
-  // Phase G-4 (2026-05-29 ChatGPT Codex 권장값):
-  //   모바일 — 큰 사진 + maxItemsPerRow: 2 강제 (사용자 "한 줄 최대 2장")
-  //   PC     — 너무 커지지 않게 cap 320px (containerWidth*0.30 = 1440 에서 432 너무 큼)
+  // Fix 2026-05-29 (사용자 발견 + ChatGPT/Codex 2차 자문):
+  //   "한줄에 2개나 3개 고정 시키지말고 화면크기에 맞게 조절하는게 나은것 같습니다"
+  //   maxItemsPerRow 제거 → 자연 justified row 알고리즘.
+  //
+  // ChatGPT Codex 권장값 (414px 폰 기준):
+  //   targetRowHeight ≈ width*0.55 = 228px → 풍경 1장, 정사각 2장, 세로 2~3장 자연 혼합
   const targetRowHeight = isMobile
-    ? Math.min(340, Math.max(280, Math.round(containerWidth * 0.82)))
+    ? Math.min(250, Math.max(210, Math.round(containerWidth * 0.55)))
     : isTablet ? 280
     : Math.min(320, Math.max(240, Math.round(containerWidth * 0.22)));
   const gap = isMobile ? 3 : isTablet ? 4 : 5;
@@ -162,11 +165,11 @@ function _applyJustifiedLayout(gridEl) {
     containerWidth,
     targetRowHeight,
     gap,
-    // 모바일 maxItemsPerRow: 2 — 사용자 명시 "한 줄 최대 2장" 강제
-    maxItemsPerRow: isMobile ? 2 : 0,
-    // landscape 단독 row 가 너무 크지 않게 컨테이너의 72~85%
-    maxRowHeight: Math.round(containerWidth * (isMobile ? 0.85 : 0.72)),
-    minRowHeight: Math.round(targetRowHeight * 0.6),
+    // Fix 2026-05-29: maxItemsPerRow 제거 — 자연 알고리즘 (사용자 발견 + ChatGPT/Codex)
+    maxItemsPerRow: 0,
+    // landscape 단독 row cap — 모바일 78% (옛 85% 폐기, 너무 큼)
+    maxRowHeight: Math.round(containerWidth * (isMobile ? 0.78 : 0.62)),
+    minRowHeight: Math.round(targetRowHeight * 0.68),
   });
 
   for (let i = 0; i < cells.length; i++) {

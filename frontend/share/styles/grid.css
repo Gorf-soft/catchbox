@@ -112,6 +112,20 @@
 
 .gv-cell:active { opacity: 0.85; }
 
+/* 영상 sprite 실패 cell — img 숨김, 검정 배경 + ▶ 만 (2026-05-29 fix) */
+.gv-cell.is-video.is-sprite-fail {
+  background: #0B1424;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gv-cell.is-video.is-sprite-fail::after {
+  content: "🎬";
+  font-size: 32px;
+  opacity: 0.4;
+}
+
 /* 영상 — 우상단 ▶ 배지 + 우하단 길이 */
 .gv-cell.is-video::after {
   /* 영상 살짝 어둡게 (텍스트 가독성) */
