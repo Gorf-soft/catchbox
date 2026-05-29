@@ -77,8 +77,12 @@ function _appendCells(container, token, key, photos, state) {
   const selectMode = !!state.get("selectMode");
   const selected = state.get("selected") || new Set();
 
+  // 2026-05-29: 모바일 1열 = 사진 크게 → preview (1600px) 사용 (DPR 2x retina 선명)
+  //   PC 다열 = 400px (충분)
+  const isMobile = window.innerWidth < 600;
+  const thumbSize = isMobile ? "preview" : 400;
   const html = photos.map(p => {
-    const thumbUrl = apiClient.getThumbUrl(token, key, p.path, 400);
+    const thumbUrl = apiClient.getThumbUrl(token, key, p.path, thumbSize);
     return thumbGridCell.render({
       photo: p,
       thumbUrl,

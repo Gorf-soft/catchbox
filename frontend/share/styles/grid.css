@@ -76,39 +76,42 @@
   .gv-date { font-size: 14px; }
 }
 
+/* 2026-05-29 구글 포토 정합:
+ *   모바일 = 1열 풀너비 / 사진 자연 비율 (옛 3열 정사각 폐기)
+ *   태블릿 = 2열
+ *   PC     = 3~4열
+ *   aspect-ratio 1:1 강제 _제거_ — 사진 비율 그대로 (인물 세로, 풍경 가로)
+ */
 .gv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 2px;
-  padding: 2px;
+  grid-template-columns: 1fr;       /* 모바일: 1열 */
+  gap: 4px;
+  padding: 4px;
 }
-
-/* 화면 좁아질수록 1줄 4장 → 3장 → 2장 */
-@media (min-width: 480px) {
-  .gv-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media (min-width: 600px) {
+  .gv-grid { grid-template-columns: repeat(2, 1fr); }
 }
-@media (min-width: 768px) {
-  .gv-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 3px; padding: 3px; }
+@media (min-width: 1000px) {
+  .gv-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; }
 }
-@media (min-width: 1200px) {
-  .gv-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px; padding: 4px; }
+@media (min-width: 1400px) {
+  .gv-grid { grid-template-columns: repeat(4, 1fr); }
 }
 
 .gv-cell {
   position: relative;
-  aspect-ratio: 1 / 1;
   overflow: hidden;
   background: #0B1424;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.18s ease;
+  /* aspect-ratio 제거 — 사진 자연 비율 */
 }
 
 .gv-cell img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;          /* 사진 자연 비율 */
   display: block;
   pointer-events: none;
 }
