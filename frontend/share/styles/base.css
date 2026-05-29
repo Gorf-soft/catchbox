@@ -13,17 +13,36 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; height: 100%; background: var(--cb-bg); color: var(--cb-ink); }
+/* Phase G-6 (2026-05-29): body scroll _살리기_ — 옛 share_files.html 패턴.
+   카톡 인앱 웹뷰는 vertical scroll gesture 감지 시 frame 자동 접음. body 가
+   overflow:hidden 이면 카톡이 접을 계기 X. 100dvh 로 모바일 주소창 동적 대응.
+   reference: memory/reference_kakao_webview_frame_collapse.md */
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  height: auto;            /* 옛 height: 100% 폐기 */
+  background: var(--cb-bg);
+  color: var(--cb-ink);
+  overflow-x: hidden;
+  overflow-y: auto;         /* 옛 overflow: hidden 폐기 — 카톡 frame 접힘 트리거 */
+}
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo",
                "Pretendard", "Malgun Gothic", sans-serif;
   letter-spacing: -0.2px;
   -webkit-tap-highlight-color: transparent;
-  overflow: hidden;
 }
 button { font-family: inherit; }
 
-#app { height: 100vh; display: flex; flex-direction: column; }
+/* 100dvh = 모바일 주소창/카톡 frame 동적 대응 */
+#app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: auto;            /* 옛 height: 100vh 폐기 */
+  display: flex;
+  flex-direction: column;
+}
 
 .header-bar {
   display: flex; align-items: center; gap: 12px;
@@ -50,7 +69,8 @@ button { font-family: inherit; }
   font-size: 22px; cursor: pointer; padding: 4px 8px;
 }
 
-.view-container { flex: 1; overflow: auto; position: relative; }
+/* Phase G-6: 격자 등 일반 뷰는 body scroll 활용. overflow: visible 로 풀어줌. */
+.view-container { flex: 1; position: relative; overflow: visible; }
 .loading, .placeholder {
   display: flex; align-items: center; justify-content: center;
   height: 100%; color: var(--cb-sub); font-size: 14px;

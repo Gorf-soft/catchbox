@@ -390,6 +390,23 @@ export const fullscreenView = {
     const fm = document.getElementById("floatingMenu");
     if (fm) fm.hidden = true;
 
+    // Phase G-6 (2026-05-29): 카톡 한정 nudge — frame 자연 접힘 유도
+    //   카톡 인앱 웹뷰는 vertical scroll gesture 시 frame 자동 접음.
+    //   풀스크린 진입 직후 살짝 scroll → 카톡이 "user scrolling" 감지 → frame 접힘.
+    const env = state.get("env") || {};
+    if (env.isKakaoWebview) {
+      requestAnimationFrame(() => {
+        try {
+          const docEl = document.documentElement;
+          const maxY = Math.max(0, docEl.scrollHeight - window.innerHeight - 1);
+          if (maxY > 0) {
+            window.scrollTo(0, Math.min(64, maxY));
+            setTimeout(() => { try { window.scrollBy(0, 1); } catch {} }, 80);
+          }
+        } catch {}
+      });
+    }
+
     _imgEl = container.querySelector("#fs-photo");
     _videoEl = container.querySelector("#fs-video");
     _preloadHost = container.querySelector("#fs-preload");

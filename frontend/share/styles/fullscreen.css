@@ -16,16 +16,24 @@
  *   - 좌/우 floating 화살표 (PC + 모바일 공통)
  */
 
+/* Phase G-6 (2026-05-29): 풀스크린 = _진짜 viewport overlay_ (옛 share_files.html 패턴).
+   옛 v6: .view-container.is-fullscreen { position: relative } → SPA 안에 갇혀 카톡이
+   frame 접지 못함. 새: position: fixed + inset: 0 + 100dvh.
+   reference: memory/reference_kakao_webview_frame_collapse.md */
 .view-container.is-fullscreen {
   padding: 0;
   background: #000;
-  position: relative;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100dvh;
   overflow: hidden;
 }
 
 .fs-root {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  height: 100dvh;
   /* 사용자 명시 (2026-05-29): 하단 푸터 제거. 헤더만. */
   display: grid;
   grid-template-rows: auto 1fr;
@@ -104,6 +112,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Phase G-6: 세로 제스처 = 카톡 frame 접기 (양보), 가로 = 우리 이전/다음.
+     줌 상태에선 JS 가 직접 preventDefault 로 pan 처리. */
+  touch-action: pan-y;
 }
 
 /* 사진 — _브라우저 안에서 최대화_, 원본 비율 보존 */
