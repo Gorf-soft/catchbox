@@ -220,7 +220,8 @@ async def social_reaction(
     if link is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     gid = (x_guest_id or "").strip()
-    gname = (x_guest_name or "").strip() or "익명"
+    # Phase G-5 P1-5 (2026-05-29): guestName 32자 컷 (저장소 오염 방지)
+    gname = ((x_guest_name or "").strip() or "익명")[:32]
     if not gid:
         return JSONResponse({"ok": False, "error": "guest_id_required"}, status_code=400)
     store = _get_social_store(request)
@@ -254,7 +255,8 @@ async def social_comment(
     if link is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     gid = (x_guest_id or "").strip()
-    gname = (x_guest_name or "").strip() or "익명"
+    # Phase G-5 P1-5 (2026-05-29): guestName 32자 컷 (저장소 오염 방지)
+    gname = ((x_guest_name or "").strip() or "익명")[:32]
     if not gid:
         return JSONResponse({"ok": False, "error": "guest_id_required"}, status_code=400)
     text = (body.text or "").strip()

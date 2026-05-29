@@ -195,7 +195,9 @@ class ShareSocialStore:
                 if gid == guest_id:
                     rx_by_photo[pid]["mine"] = True
 
-        # comment 순서대로 정리 + deleted soft mark
+        # Phase G-5 P1-1 (2026-05-29): feed 에 _다른 게스트의 guestId_ 노출 금지.
+        #   옛 코드: comment.guestId 그대로 응답 → 다른 게스트가 X-Guest-Id 헤더 변조로
+        #            남의 댓글 삭제 가능했음. feed 에는 `mine: true/false` 만.
         comments_out: dict[str, list] = {}
         for pid, cids in cm_order.items():
             arr = []
@@ -206,7 +208,7 @@ class ShareSocialStore:
                 arr.append({
                     "id": rec["id"],
                     "ts": rec["ts"],
-                    "guestId": rec["guestId"],
+                    "mine": (rec.get("guestId") == guest_id),
                     "guestName": rec.get("guestName", "익명"),
                     "text": "" if cid in deleted_cm else rec.get("text", ""),
                     "parentId": rec.get("parentId"),

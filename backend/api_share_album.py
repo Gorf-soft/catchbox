@@ -289,6 +289,12 @@ def _list_subfolders(scope_path: Path, max_folders: int = 30) -> list:
 
 _DIM_CACHE_MEMORY: dict = {}   # path str → {w, h, d}  (현재 프로세스 메모리)
 
+# Phase G-5 P1-2 (2026-05-29): per-request ThreadPoolExecutor → 모듈 레벨.
+#   옛 코드: 요청마다 ThreadPoolExecutor(8) 생성 → 동접 3명 = 24 worker, CPU bound.
+#   새 코드: 모듈 레벨 4 worker 고정 — 4코어 가정용 PC 에서도 안정.
+from concurrent.futures import ThreadPoolExecutor as _TPE
+_ALBUM_DIM_EXECUTOR = _TPE(max_workers=4, thread_name_prefix="cb-album-dim")
+
 
 def _dim_cache_path(src: Path) -> Path:
     cache_dir = src.parent / ".cb_cache"
@@ -402,8 +408,7 @@ def _list_photos(
     start = (page - 1) * limit
     chunk = items[start:start + limit]
 
-    # 병렬로 dimensions 계산 (사진 PIL ~5ms, 영상 ffmpeg ~150ms — IO bound)
-    from concurrent.futures import ThreadPoolExecutor
+    # Phase G-5 P1-2: 모듈 레벨 _ALBUM_DIM_EXECUTOR 사용 (per-request 생성 X)
     def _build_photo(item):
         f, type_, mtime = item
         try:
@@ -429,8 +434,7 @@ def _list_photos(
                 photo["duration"] = dim["d"]
         return photo
 
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        photos = list(executor.map(_build_photo, chunk))
+    photos = list(_ALBUM_DIM_EXECUTOR.map(_build_photo, chunk))
 
     return {
         "photos": photos,

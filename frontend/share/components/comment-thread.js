@@ -46,7 +46,9 @@ function _buildTree(comments) {
 
 function _renderNode(node, depth, myGuestId) {
   const indent = Math.min(depth, 6) * 16;
-  const mine = node.guestId === myGuestId;
+  // Phase G-5 P1-1: feed 가 mine: bool 만 응답 (guestId 노출 X).
+  // 옛 fallback 호환: myGuestId 가 있으면 그걸로도 비교 (옛 record 보유 게스트)
+  const mine = !!(node.mine || (node.guestId && myGuestId && node.guestId === myGuestId));
   const deleted = node.deleted;
   return `
     <div class="ct-node ${deleted ? 'is-deleted' : ''} ${mine ? 'is-mine' : ''}"

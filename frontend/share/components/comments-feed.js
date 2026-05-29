@@ -54,13 +54,15 @@ function _renderItem(photo, items, token, key) {
       <div class="cf-detail">
         <div class="cf-time">${_fmtTime(newestTs)}</div>
         ${items.map(it => {
+          // Phase G-5 P1-1: feed 가 mine: bool 만 응답
+          const itMine = !!(it.mine || (it.guestId && it.guestId === myGid));
           if (it.kind === "reaction") {
-            return `<div class="cf-row cf-row-react ${it.guestId === myGid ? 'is-mine' : ''}">
+            return `<div class="cf-row cf-row-react ${itMine ? 'is-mine' : ''}">
               <span class="cf-name">${_esc(it.guestName)}</span>
               <span class="cf-text">❤ 좋아요를 눌렀어요</span>
             </div>`;
           }
-          return `<div class="cf-row cf-row-cm ${it.guestId === myGid ? 'is-mine' : ''}">
+          return `<div class="cf-row cf-row-cm ${itMine ? 'is-mine' : ''}">
             <span class="cf-name">${_esc(it.guestName)}</span>
             <span class="cf-text">${_esc(it.text)}</span>
           </div>`;

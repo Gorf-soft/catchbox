@@ -1059,9 +1059,11 @@ def _serve_thumb_file(thumb_path: Path):
                 if not chunk:
                     break
                 yield chunk
+    # Phase G-5 P1-4 (2026-05-29): 공유 사진은 _개인 콘텐츠_ — public 캐시 금지
+    #   중간 프록시 캐시에 남으면 다른 사용자가 받을 수 있음. private 로 변경.
     return StreamingResponse(
         _iter(), media_type=mime,
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 
