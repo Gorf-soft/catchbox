@@ -184,11 +184,69 @@ function _updatePreloadWindow() {
 //   "Ctrl+wheel 첫 1회부터", "더블탭", "pinch scale > 1.03", "원본 버튼" 4 트리거.
 //   임계 1.8 폐기 → reason 으로 들어오면 _즉시_ 원본 로딩.
 //
+// ChatGPT 자문 (2026-05-29 추가) — PC vs 모바일 이원화:
+//   "모바일은 빠른 4K급 프리뷰, PC는 원본 감상 우선"
+//   PC eligible → 300ms 뒤 current 원본 자동 swap + 방향성 next/prev 1장 prefetch.
+//   LRU 최대 3장 (DSLR 4K decoded = 96MB, 무제한 캐시 금지).
+
 // sequence id: 다음 사진으로 넘어가면 _origSeq 증가 → 이전 사진의 늦은 load 무시.
 let _origSeq = 0;
 let _origPath = null;
 let _origLoading = false;
 let _origLoaded = false;
+
+// PC 원본 LRU: path → Promise<HTMLImageElement (decoded)>
+const _origLru = new Map();
+const _ORIG_LRU_MAX = 3;     // 현재 + next + prev (DSLR 메모리 부담 차단)
+const _PC_AUTO_DELAY = 300;  // ms — preview 표시 후 원본 자동 시작 지연
+let _pcAutoTimer = null;
+let _lastDir = null;          // 'next' / 'prev' / null
+
+// ChatGPT 권장 환경 판별
+function _isDesktopOriginalEligible() {
+  try {
+    const fine = window.matchMedia("(pointer: fine) and (hover: hover)").matches;
+    const wide = window.innerWidth >= 900;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && conn.saveData) return false;
+    if (conn && conn.effectiveType && /2g|3g/.test(conn.effectiveType)) return false;
+    return fine && wide;
+  } catch {
+    return false;
+  }
+}
+
+// LRU 에 entry 추가 (oldest 제거)
+function _lruSet(key, value) {
+  if (_origLru.has(key)) _origLru.delete(key);
+  _origLru.set(key, value);
+  while (_origLru.size > _ORIG_LRU_MAX) {
+    const oldestKey = _origLru.keys().next().value;
+    _origLru.delete(oldestKey);
+  }
+}
+
+// 특정 사진의 원본 백그라운드 fetch + LRU 저장 (현재 표시와 무관)
+function _prefetchOriginalForPhoto(photo) {
+  if (!photo || photo.type === "video") return null;
+  const key = photo.path;
+  if (_origLru.has(key)) {
+    // LRU 갱신
+    const cached = _origLru.get(key);
+    _origLru.delete(key);
+    _origLru.set(key, cached);
+    return cached;
+  }
+  const url = apiClient.getPhotoUrl(_state.get("token"), _state.get("key"), photo.path);
+  const img = new Image();
+  img.decoding = "async";
+  try { img.fetchPriority = "low"; } catch {}  // 방향성 prefetch 는 낮은 우선순위
+  const p = (img.decode ? (img.src = url, img.decode()) : new Promise((res, rej) => {
+    img.onload = res; img.onerror = rej; img.src = url;
+  })).then(() => img).catch(() => img);
+  _lruSet(key, p);
+  return p;
+}
 
 function _resetOriginalState() {
   _origSeq++;
@@ -208,21 +266,39 @@ function _ensureOriginalLoaded(reason) {
   const seq = _origSeq;
   const url = _photoOriginalUrl(p);
 
+  // LRU hit — 즉시 swap (방향성 prefetch 로 미리 받아둔 경우 ~0ms)
+  if (_origLru.has(p.path)) {
+    const cached = _origLru.get(p.path);
+    // LRU 갱신
+    _origLru.delete(p.path);
+    _origLru.set(p.path, cached);
+    cached.finally(() => {
+      if (seq !== _origSeq) return;
+      const cur = _photos[_idx];
+      if (!cur || cur.path !== p.path) return;
+      _origLoaded = true;
+      _origLoading = false;
+      if (_imgEl) _imgEl.src = url;
+    });
+    return;
+  }
+
   const hi = new Image();
   hi.decoding = "async";
-  // Chrome 의 fetchPriority — 사용자가 원본 의도 표시했으니 high 우선
-  try { hi.fetchPriority = "high"; } catch {}
+  // 사용자 의도 명시 (button/ctrl-wheel/double-tap) 면 high, auto-pc 면 medium
+  try { hi.fetchPriority = (reason === "auto-pc") ? "auto" : "high"; } catch {}
   const done = (hi.decode ? (hi.src = url, hi.decode()) : new Promise((res, rej) => {
     hi.onload = res; hi.onerror = rej; hi.src = url;
   }));
+  // LRU 에도 저장 (다음에 prev 로 돌아왔을 때 hit)
+  _lruSet(p.path, done.then(() => hi).catch(() => hi));
   done.then(() => {
-    if (seq !== _origSeq) return;           // 다른 사진으로 넘어감
+    if (seq !== _origSeq) return;
     const cur = _photos[_idx];
-    if (!cur || cur.path !== p.path) return; // 인덱스 바뀜
+    if (!cur || cur.path !== p.path) return;
     _origLoaded = true;
     _origLoading = false;
     if (_imgEl) _imgEl.src = url;
-    // _showToast(`원본 화질 (${reason})`);   // 디버그 시
   }).catch(() => {
     if (seq !== _origSeq) return;
     _origLoading = false;
@@ -391,10 +467,34 @@ function _goTo(newIdx) {
     origBtn.style.display = (p.type !== "video") ? "" : "none";
     origBtn.classList.remove("is-loading");
   }
+
+  // ChatGPT 자문 (2026-05-29): PC eligible 면 자동 원본 swap + 방향성 prefetch
+  //   "PC는 원본 감동을 선제적으로". 모바일은 보수적 (기존 정책 유지).
+  if (_pcAutoTimer) { clearTimeout(_pcAutoTimer); _pcAutoTimer = null; }
+  if (p.type !== "video" && _isDesktopOriginalEligible()) {
+    // 1. 현재 사진 원본 — 300ms 후 자동 swap (preview 표시 인지 후)
+    _pcAutoTimer = setTimeout(() => {
+      // _ensureOriginalLoaded 안의 sequence/idx 가드로 자동 안전
+      _ensureOriginalLoaded("auto-pc");
+    }, _PC_AUTO_DELAY);
+
+    // 2. 방향성 prefetch — 사용자가 next 로 이동 중이면 다음 1장, prev 면 이전 1장
+    const dir = _lastDir;
+    let nextIdx = -1;
+    if (dir === "next" && _idx + 1 < _photos.length) nextIdx = _idx + 1;
+    else if (dir === "prev" && _idx - 1 >= 0) nextIdx = _idx - 1;
+    if (nextIdx >= 0) {
+      // idle 시간에 백그라운드 fetch (방해 최소)
+      const schedule = window.requestIdleCallback || ((cb) => setTimeout(cb, 600));
+      schedule(() => {
+        if (_state) _prefetchOriginalForPhoto(_photos[nextIdx]);
+      }, { timeout: 1500 });
+    }
+  }
 }
 
-function _goNext() { _goTo(_idx + 1); }
-function _goPrev() { _goTo(_idx - 1); }
+function _goNext() { _lastDir = "next"; _goTo(_idx + 1); }
+function _goPrev() { _lastDir = "prev"; _goTo(_idx - 1); }
 
 // 액션 dispatch
 async function _onAction(act) {
@@ -701,7 +801,11 @@ export const fullscreenView = {
   unmount() {
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     clearTimeout(_hideTimer);
+    if (_pcAutoTimer) { clearTimeout(_pcAutoTimer); _pcAutoTimer = null; }
     if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
+    // PC 원본 LRU 정리 (GC 유도)
+    _origLru.clear();
+    _lastDir = null;
     if (_videoCardEl) {
       try { _videoCardEl.remove(); } catch {}
       _videoCardEl = null;
