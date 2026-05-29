@@ -1482,11 +1482,10 @@ def create_app():
     # Serve assets (logo images, sounds, etc.)
     app.mount("/assets", StaticFiles(directory=str(BUNDLE_DIR / "assets")), name="assets")
 
-    # 이미지 사이즈/품질 비교 sample 페이지 (2026-05-29) — PC + 모바일에서 접근.
-    #   middleware 외부 IP 화이트리스트에도 추가됨.
-    _sample_dir = FRONTEND_DIR / "sample"
-    if _sample_dir.is_dir():
-        app.mount("/sample", StaticFiles(directory=str(_sample_dir), html=True), name="sample")
+    # 2026-05-29: 이미지 사이즈/품질 비교 sample 페이지 — 테스트 완료 후 폐기.
+    #   외부 LAN 모두 열려있어 보안 우려로 mount + middleware whitelist 모두 제거.
+    #   frontend/sample/ 파일 자체는 보존 (사용자 파일 절대 삭제 금지 규칙).
+    #   재가동 필요 시 mount 한 줄만 다시 추가 + middleware regex 도 복원.
 
     @app.get("/")
     async def serve_index():
