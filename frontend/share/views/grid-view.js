@@ -91,14 +91,9 @@ function _appendCells(container, token, key, photos, state) {
     const thumbUrl = p.type === "video"
       ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
       : apiClient.getThumbUrl(token, key, p.path, thumbSize);
-    // 2026-05-30: 영상 cell 은 hover-anim URL 도 data 속성으로 보관.
-    const animUrl = p.type === "video"
-      ? apiClient.getVideoPreviewAnimUrl(token, key, p.path)
-      : "";
     return thumbGridCell.render({
       photo: p,
       thumbUrl,
-      animUrl,
       selected: selected.has(p.id),
       selectMode,
     });
@@ -110,27 +105,6 @@ function _appendCells(container, token, key, photos, state) {
 
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
-    // 2026-05-30 (사용자 요청): 유튜브식 hover 휘리릭 미리보기.
-    //   PC 만 (모바일 hover 없음). animated WebP 자동 loop.
-    //   hover 진입 → img.src = anim URL (첫 hover 만 1-2초 wait, 두 번째부터 즉시).
-    //   hover 종료 → 원래 정적 sprite 복귀.
-    if (el.classList.contains("is-video")) {
-      const animUrl = el.dataset.animUrl;
-      const img = el.querySelector("img");
-      if (img && animUrl) {
-        const staticUrl = img.getAttribute("src");
-        el.addEventListener("mouseenter", () => {
-          if (img.dataset.hoverActive === "1") return;
-          img.dataset.hoverActive = "1";
-          img.src = animUrl;
-        });
-        el.addEventListener("mouseleave", () => {
-          if (img.dataset.hoverActive !== "1") return;
-          img.dataset.hoverActive = "0";
-          img.src = staticUrl;
-        });
-      }
-    }
     el.addEventListener("click", async (e) => {
       const photoId = e.currentTarget.dataset.photoId;
       if (state.get("selectMode")) {
