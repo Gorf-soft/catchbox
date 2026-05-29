@@ -617,10 +617,13 @@ async function _onAction(act) {
 //   _tryNativeFullscreen / _exitNativeFullscreen 함수 _완전 폐기_.
 
 // ── UI 토글 (클릭 = 보임 ↔ 숨김) + 3초 무동작 자동 숨김 ──
-function _showUi() {
+// 2026-05-30 (사용자 명시): _showUi 두 가지 모드 분리.
+//   _showUiAutoHide(): 화살표 영역 click 시 — 메뉴 잠시 보였다 3초 후 자동 사라짐
+//   _toggleUiPersistent(): 중앙 영역 click 시 — 메뉴 토글, 자동 hide 없음
+//     보임 상태에서 한 번 더 누르면 사라짐 (사용자 명시: "한번더 누르면 사라져")
+function _showUiAutoHide() {
   clearTimeout(_hideTimer);
   _container?.classList.add("is-ui-visible");
-  // 3초 무동작 후 자동 숨김 (사용자 명시)
   _hideTimer = setTimeout(() => {
     if (_container) _container.classList.remove("is-ui-visible");
   }, 3000);
@@ -629,13 +632,18 @@ function _hideUi() {
   clearTimeout(_hideTimer);
   _container?.classList.remove("is-ui-visible");
 }
-function _toggleUi() {
+function _toggleUiPersistent() {
   if (!_container) return;
-  if (_container.classList.contains("is-ui-visible")) _hideUi();
-  else _showUi();
+  clearTimeout(_hideTimer);  // 자동 hide timer 제거 (영구 상태)
+  if (_container.classList.contains("is-ui-visible")) {
+    _container.classList.remove("is-ui-visible");
+  } else {
+    _container.classList.add("is-ui-visible");
+  }
 }
-// 옛 _scheduleHideControls alias (마우스 이동 등) — _showUi 로
-const _scheduleHideControls = _showUi;
+// 옛 호출 호환 — _showUi / _toggleUi alias
+const _showUi = _showUiAutoHide;
+const _toggleUi = _toggleUiPersistent;
 
 export const fullscreenView = {
   async mount(container, state, params = {}) {
@@ -686,22 +694,27 @@ export const fullscreenView = {
         return;
       }
     });
-    // 화살표 클릭 → 이전/다음 (stage 클릭 토글보다 먼저 capture)
+    // 2026-05-30 (사용자 명시 새 인터랙션 모델):
+    //   카톡 앨범식 invisible navigation —
+    //     좌측 30% (.fs-arrow-prev) → prev + 메뉴 잠시 보였다 3초 후 사라짐
+    //     우측 30% (.fs-arrow-next) → next + 메뉴 잠시 보였다 3초 후 사라짐
+    //     중앙 40% → 메뉴 toggle (자동 hide 없음, 한 번 더 누르면 사라짐)
+    //     더블클릭/더블탭 → zoom 토글 (1 ↔ 2.5x) + 원본 4K 로딩
+    //   .fs-arrow 가 CSS 로 좌/우 30% width invisible 영역 (시각 X, click 받음).
+    //   PC mousemove 시 메뉴 자동 호출 X (사용자 명시: "마우스만 움직이면 toggle 버그").
+
+    // 화살표 영역 click — capture phase 에서 가로채기 (single click 즉시 처리)
     stage.addEventListener("click", (e) => {
       const arrowBtn = e.target.closest(".fs-arrow");
       if (arrowBtn) {
         e.stopPropagation();
-        _onAction(arrowBtn.dataset.act);
+        _onAction(arrowBtn.dataset.act);  // prev / next
+        _showUiAutoHide();  // 메뉴 잠시 보였다 3초 후 자동 사라짐
         return;
       }
     }, true);
 
-    // 2026-05-30 (3 AI 만장일치): pinch-zoom / pan / double-click zoom 모두 _MVP 폐기_.
-    //   옛 share_files.html 패턴 = swipe + 단순 contain 중앙 고정.
-    //   원본 4K 디테일은 [⬇ 원본 다운로드] 버튼으로 유도 — 캐치박스 본질 정합.
-    //   gesture 충돌 (swipe + pan + zoom 동시 발동) 영구 해결.
-
-    // PC 휠 = 이전/다음 사진 이동만 (Ctrl+wheel 줌 폐기)
+    // PC 휠 = 이전/다음 사진 이동
     _onWheel = (e) => {
       if (Math.abs(e.deltaY) < 6) return;
       e.preventDefault();
@@ -710,13 +723,35 @@ export const fullscreenView = {
     };
     stage.addEventListener("wheel", _onWheel, { passive: false });
 
-    // 2026-05-30 (사용자 보고): 빈 화면 / 사진 어디든 터치 = 메뉴 toggle.
-    //   stage 한 곳에서 통일 — 화살표만 제외 (화살표는 prev/next 동작).
-    //   사진 위 / 영상 위 / letterbox 검정 영역 어디서든 click → _toggleUi.
+    // 중앙 영역 click + 더블클릭 zoom — bubble phase 에서 처리
+    let _clickTimer = null;
     stage.addEventListener("click", (e) => {
-      // 화살표 click 은 stage capture (위에 등록됨) 에서 처리 — 여기선 무시
-      if (e.target.closest(".fs-arrow")) return;
-      _toggleUi();
+      if (e.target.closest(".fs-arrow")) return;  // 화살표는 위 capture 에서 처리됨
+      const now = Date.now();
+      if (now - _lastClickTs < 280) {
+        // 더블클릭/더블탭 — single 예약 취소 + zoom 토글
+        _lastClickTs = 0;
+        if (_clickTimer) { clearTimeout(_clickTimer); _clickTimer = null; }
+        const p = _photos[_idx];
+        if (p && p.type !== "video" && _imgEl) {
+          if (_scale > 1.05) {
+            _scale = 1;
+          } else {
+            _scale = 2.5;
+            _ensureOriginalLoaded("double-tap");
+          }
+          _imgEl.style.transition = "transform 0.22s ease";
+          _imgEl.style.transform = `scale(${_scale})`;
+          setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
+        }
+        return;
+      }
+      _lastClickTs = now;
+      // 280ms 후 single click 확정 — 중앙 영역 메뉴 toggle (자동 hide 없음)
+      _clickTimer = setTimeout(() => {
+        _clickTimer = null;
+        _toggleUiPersistent();
+      }, 280);
     });
 
     // ── 모바일 스와이프 (유일한 gesture) ─────────────────
@@ -734,20 +769,13 @@ export const fullscreenView = {
       if (!t) return;
       const dx = t.clientX - _touchStartX;
       const dy = t.clientY - _touchStartY;
-      // 56px 임계 + 가로 1.6× (3 AI 권장값)
       if (Math.abs(dx) >= 56 && Math.abs(dx) >= Math.abs(dy) * 1.6) {
         if (dx < 0) _goNext(); else _goPrev();
       }
     }, { passive: true });
 
-    // 2026-05-30 (사용자 보고): 모바일 터치 시 메뉴 _깜빡이고 사라짐_ 버그 fix.
-    //   원인: stage.pointerdown 의 _showUi (3초 timer + class add) 가
-    //         같은 터치의 click → _toggleUi (이미 add 됐으니 hide) 와 충돌.
-    //         → 메뉴 등장 → 즉시 사라짐 → 사용자가 못 누름.
-    //   fix: pointerdown 의 _scheduleHideControls 제거.
-    //        모바일은 click 으로 _toggleUi 만 발동.
-    //        PC 는 mousemove 로 _scheduleHideControls (PC 마우스만 발동).
-    stage.addEventListener("mousemove", _scheduleHideControls);
+    // 2026-05-30 (사용자 명시): PC 마우스 hover 로 메뉴 자동 호출 X.
+    //   "PC에서 마우스만 움직이면 계속 메뉴가 toggle 버그" — mousemove handler 제거.
 
     // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {
@@ -767,7 +795,7 @@ export const fullscreenView = {
     if (origBtn) origBtn.style.display = (p0 && p0.type !== "video") ? "" : "none";
 
     _goTo(_idx);
-    _scheduleHideControls();
+    _showUiAutoHide();  // 진입 시 메뉴 잠시 보였다 3초 후 자동 사라짐
 
     // 소셜 feed lazy 로딩
     try {

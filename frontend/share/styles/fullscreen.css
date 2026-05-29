@@ -53,8 +53,9 @@
  * 옛 share_files.html 라이트박스 = fixed overlay 만으로 충분.
  * 카톡 자체 풀스크린 동작에 우리 코드 _안 끼어들기_. */
 
-/* ── 헤더 — floating overlay (사용자 명시 2026-05-30) ─────
- * 사진 위에 떠 있음. stage 가 viewport 가득이라 사진 _상하 꽉 차게_ 보임. */
+/* ── 헤더 — floating overlay, 배경 gradient 없음 ───────
+ * 사용자 명시 (2026-05-30): "투명 gradient 없애줘. PC 사진 위쪽 흐릿하게 보여서 너무 싫어. 그냥 버튼만"
+ * → 배경 없음 (버튼 자체만 보임). transition 만 유지. */
 .fs-header {
   position: absolute;
   top: 0;
@@ -66,7 +67,7 @@
   gap: 10px;
   padding: 10px 14px;
   padding-top: max(10px, env(safe-area-inset-top));
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+  background: transparent;
   transition: opacity 0.25s ease;
 }
 .fs-close {
@@ -162,46 +163,31 @@
 }
 .fs-video[hidden] { display: none; }
 
-/* ── 좌/우 floating 화살표 ───────────────────────── */
+/* ── 좌/우 invisible navigation area (사용자 명시 2026-05-30) ─────
+ * "안 보이는 화살표. 영역을 5배 정도 크게 카카오톡 앨범 공유처럼"
+ * → 좌/우 30% width, 100% height, _완전 투명_. 클릭/탭만 받음. */
 .fs-arrow {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 52px; height: 52px;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  height: 100%;
   border: 0;
-  border-radius: 50%;
-  background: rgba(15, 23, 42, 0.55);
-  color: #fff;
-  font-size: 32px;
-  line-height: 0.9;
+  background: transparent;
   cursor: pointer;
   z-index: 5;
-  display: flex; align-items: center; justify-content: center;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background 0.15s ease, transform 0.12s ease, opacity 0.25s ease;
   -webkit-tap-highlight-color: transparent;
-  font-family: -apple-system, "Segoe UI Symbol", sans-serif;
-  padding: 0 0 6px 0;
+  /* 아이콘 텍스트 완전 숨김 — element 자체는 살아있고 click 받음 */
+  font-size: 0;
+  color: transparent;
+  padding: 0;
+  transform: none;
 }
-.fs-arrow-prev { left: 16px; }
-.fs-arrow-next { right: 16px; }
-.fs-arrow:hover  { background: rgba(15, 23, 42, 0.75); }
-.fs-arrow:active { transform: translateY(-50%) scale(0.93); }
+.fs-arrow-prev { left: 0; }
+.fs-arrow-next { right: 0; }
+.fs-arrow:hover, .fs-arrow:active { background: transparent; transform: none; }
 
-/* 모바일 — 화살표 조금 작게 */
-@media (max-width: 480px) {
-  .fs-arrow {
-    width: 42px; height: 42px;
-    font-size: 26px;
-  }
-  .fs-arrow-prev { left: 8px; }
-  .fs-arrow-next { right: 8px; }
-}
-
-/* 2026-05-30 (3 AI 만장일치): 화살표는 _항상 클릭 가능_.
- *   옛: auto-hide 시 fs-arrow pointer-events:none → "왼쪽 누르려고 하면 숨어버려" 버그.
- *   새: 헤더만 fade, 화살표는 항상 보임 + 클릭 가능. z-index 30 으로 stage 위. */
+/* 헤더 자동 숨김. 화살표는 invisible 항상 클릭 가능 (영역만). */
 .view-container.is-fullscreen .fs-header {
   opacity: 0;
   pointer-events: none;
