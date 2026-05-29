@@ -162,27 +162,15 @@
             } catch (_) {}
           }
         }
-        // 2026-05-29 fix: adaptive batchMaxFiles — 모든 워커 활용 (사용자 보고).
-        //   증상: 사진 10장 이하 보내면 _진행 막대 1개만 움직임_ → "10 Core
-        //         Multi Uploader" 광고와 불일치 ("거짓말로 여겨질 수 있음").
-        //   원인: _flushBatchIfReady(force=true) 가 누적된 _모든 작은 파일_ 을
-        //         1 batch task 로 묶음 → 1 워커만 받음 → 9 워커 대기.
-        //   공식: chunk = clamp(1, BATCH_FILES_MAX, ceil(small_count / WORKERS))
-        //         enqueue 전에 _작은 파일 수_ 세서 batchMaxFiles 동적 조정.
-        //         flush 임계가 작아지면 _enqueueFile 가 적은 수 도달 시 즉시 flush_.
-        //   매트릭스 (작은 파일):
-        //     1장 → chunk=1 (워커 1) / 5장 → chunk=1 (워커 5) / 10장 → chunk=1 (워커 10) ⭐
-        //     20장 → chunk=2 (워커 10) / 100장 → chunk=10 (워커 10, 기존)
-        //     1000장 → chunk=10 (cap, 100 batch → 워커 10 × 10 라운드)
-        //   상한 BATCH_FILES_MAX (10) 유지 → 재시도 부담 제한.
-        if (this.batchFormBuilder) {
-          let smallCount = 0;
-          for (const item of this.queue) {
-            if ((item.file.size || 0) < THRESHOLD_CHUNKED) smallCount++;
-          }
-          const idealBatch = Math.max(1, Math.ceil(smallCount / WORKERS));
-          this.batchMaxFiles = Math.min(BATCH_FILES_MAX, idealBatch);
-        }
+        // 2026-05-29 revert: adaptive batchMaxFiles _폐기_ (사용자 regression 보고).
+        //   증상: 5초 걸리던 5장 전송 → 10초, 15초 → 30초 (2배 느려짐).
+        //   원인: 적응 chunk=1 → 5 multipart connection 동시 동작.
+        //         모바일 LTE 의 _업로드 대역폭은 고정_ → connection 5개로 split 하면
+        //         setup overhead × 5 + bandwidth split 분배 → 옛 1 connection 5files
+        //         multipart 보다 _throughput 떨어짐_.
+        //   결정: batchMaxFiles 동적 조정 폐기. BATCH_FILES_MAX (10) 유지.
+        //         "10 Core" 광고 정합 (1장씩 워커 분산 시각화) 은 별도 UI 트릭으로 후속.
+        //         실제 throughput 우선 — 모바일 무선 환경에선 큰 multipart batch 가 빠름.
         // 큐의 모든 파일 → tasks 로 풀어 등록 (lazy chunk)
         for (const item of this.queue) {
           this._fileTotal.set(item.file, item.file.size || 0);
