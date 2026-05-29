@@ -29,7 +29,7 @@ export const thumbGridCell = {
    * }} props
    * @returns {string} HTML
    */
-  render({ photo, thumbUrl, selected = false, selectMode = false }) {
+  render({ photo, thumbUrl, animUrl = "", selected = false, selectMode = false }) {
     const p = photo;
     const isVideo = p.type === "video";
     // 2026-05-30 (라이트 회귀): thumbUrl=null 이면 img 생략 — 영상 sprite 폐기 케이스.
@@ -38,10 +38,12 @@ export const thumbGridCell = {
       ? `<img loading="lazy" src="${_esc(thumbUrl)}" alt="" onerror="this.style.display='none';">`
       : '';
     const videoFailClass = (isVideo && !thumbUrl) ? 'is-sprite-fail' : '';
+    // 2026-05-30: hover 휘리릭 미리보기 URL — grid-view.js 의 mouseenter 핸들러가 사용.
+    const animAttr = (isVideo && animUrl) ? ` data-anim-url="${_esc(animUrl)}"` : '';
     return `
       <div class="gv-cell ${isVideo ? 'is-video' : ''} ${videoFailClass} ${selected ? 'is-selected' : ''}"
            data-photo-id="${_esc(p.id)}"
-           data-path="${_esc(p.path)}">
+           data-path="${_esc(p.path)}"${animAttr}>
         ${imgTag}
         ${isVideo ? `<div class="gv-video-badge">▶</div>` : ''}
         ${isVideo && p.duration ? `<div class="gv-duration">${_fmtDuration(p.duration)}</div>` : ''}

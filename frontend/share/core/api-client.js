@@ -80,6 +80,10 @@ export const apiClient = {
   getVideoSpriteUrl(token, key, photoPath, idx = 0) {
     return `/api/share/${encodeURIComponent(token)}/video-sprite?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&idx=${idx}`;
   },
+  // 2026-05-30 (사용자 요청): 유튜브식 hover 휘리릭 미리보기 (animated WebP).
+  getVideoPreviewAnimUrl(token, key, photoPath) {
+    return `/api/share/${encodeURIComponent(token)}/video-preview-anim?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
+  },
   async getVideoProbe(token, key, photoPath) {
     return _get(`/api/share/${encodeURIComponent(token)}/video-probe`, { k: key, rel: photoPath });
   },

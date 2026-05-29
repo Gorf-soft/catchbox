@@ -385,6 +385,89 @@ def _sprite_count_for_duration(duration: float) -> int:
     return 4
 
 
+def _preview_anim_path(src: Path) -> Path:
+    """유튜브식 hover 미리보기 — animated WebP 경로."""
+    cache = _cache_dir_for(src)
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache / f"{_hash_path(src)}.preview-anim.webp"
+
+
+def _build_preview_anim(ffmpeg: str, src: Path, dst: Path, duration: float = 0.0) -> bool:
+    """유튜브식 휘리릭 미리보기 — animated WebP (5 frame loop).
+
+    2026-05-30 (사용자 요청): "유튜브처럼 마우스 fetch 하면 휘리릭 미리보기".
+
+    전략 — duration 알면 전체 영상 균일 5 frame, 모르면 첫 5초 1fps:
+      duration > 0  → fps = 5 / duration → 영상 전체 흐름 5 frame
+      duration == 0 → 첫 5초 1 fps × 5 frame
+
+    출력: WebP 320px wide animated, loop=0 (무한 반복), q=60 (~30-50KB)
+    각 frame 0.5초 노출 → 2.5초 1회 loop.
+    """
+    if dst.is_file() and dst.stat().st_size > 0:
+        return True
+    import uuid as _uuid
+    tmp = dst.with_name(dst.name + f".{_uuid.uuid4().hex[:8]}.tmp.webp")
+
+    # frame 시간 간격 결정
+    if duration > 0.1:
+        # 영상 균일 분포 5 frame
+        fps = 5.0 / max(duration, 1.0)
+        vf = f"fps={fps:.4f},scale=320:-2:flags=lanczos"
+        time_args = []
+    else:
+        # 첫 5초 1 fps 5 frame
+        vf = "fps=1,scale=320:-2:flags=lanczos"
+        time_args = ["-t", "5"]
+
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src),
+        *time_args,
+        "-map", "0:v:0",
+        "-an", "-sn", "-dn",
+        "-vf", vf,
+        "-vframes", "5",                # 최대 5 frame
+        "-c:v", "libwebp",
+        "-lossless", "0",
+        "-compression_level", "6",
+        "-q:v", "60",
+        "-loop", "0",                   # 무한 반복
+        "-preset", "picture",
+        "-f", "webp",
+        str(tmp),
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
+            timeout=20, creationflags=_creation_flags(),
+        )
+        if proc.returncode != 0:
+            logger.warning(
+                "[video-preview-anim] rc=%s src=%s dur=%.1f err=%s",
+                proc.returncode, src.name, duration, (proc.stderr or "")[:400],
+            )
+            try: tmp.unlink(missing_ok=True)
+            except Exception: pass
+            return False
+        if tmp.is_file() and tmp.stat().st_size > 1000:
+            tmp.replace(dst)
+            return True
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return False
+    except subprocess.TimeoutExpired:
+        logger.warning("[video-preview-anim] timeout src=%s", src.name)
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return False
+    except Exception as e:
+        logger.warning("[video-preview-anim] exception src=%s err=%s", src.name, e)
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return False
+
+
 def _resolve_share_path(request: Request, token: str, rel: str):
     """token + ?k= → (link, source_path, abs_path) 안전 검증."""
     from backend.api_share import _resolve_share
@@ -549,6 +632,50 @@ async def video_sprite(token: str, request: Request, rel: str = "", idx: int = 0
     if not ok:
         # Fix #5 (ChatGPT): 500 금지. sprite 는 본질 기능 X — 실패해도 앨범 열림.
         #   204 No Content → 프론트 img.onerror 가 영상 카드 fallback 표시.
+        return Response(status_code=204)
+
+    return FileResponse(
+        str(dst),
+        media_type="image/webp",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
+
+
+@router.get("/share/{token}/video-preview-anim")
+async def video_preview_anim(token: str, request: Request, rel: str = ""):
+    """유튜브식 hover 휘리릭 미리보기 — animated WebP (5 frame loop).
+
+    2026-05-30 (사용자 요청): 그리드 영상 cell 에 마우스 hover 시 휘리릭 미리보기.
+    on-demand 캐시 — 첫 요청 1-2초 ffmpeg, 두 번째부터 즉시 hit.
+    """
+    resolved = _resolve_share_path(request, token, rel)
+    if not resolved:
+        return Response(content="not_found", status_code=404)
+    share, _, src = resolved
+
+    if not bool(getattr(share, "allow_download", True)):
+        return Response(content="download disabled", status_code=403)
+
+    ffmpeg, ffprobe = _ffmpeg_paths()
+    if not ffmpeg:
+        return Response(content="ffmpeg_unavailable", status_code=503)
+
+    # ffprobe 로 duration 추출 (정확한 균일 분포 위해)
+    meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
+    duration = meta.get("duration", 0.0) or 0.0
+
+    dst = _preview_anim_path(src)
+    cache_key = str(dst) + ".anim"
+    lock = _get_video_lock(cache_key)
+
+    def _do_build():
+        with lock:
+            if not (dst.is_file() and dst.stat().st_size > 0):
+                _build_preview_anim(ffmpeg, src, dst, duration)
+        return dst.is_file() and dst.stat().st_size > 0
+
+    ok = await asyncio.to_thread(_do_build)
+    if not ok:
         return Response(status_code=204)
 
     return FileResponse(
