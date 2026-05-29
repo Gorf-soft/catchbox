@@ -850,7 +850,10 @@ async def share_stream_api(token: str, request: Request, rel: str = ""):
 
 _IMAGE_THUMB_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".heif"}
 _IMAGE_THUMB_MAX_W = 400   # 그리드 썸네일 최대 가로 px
-_IMAGE_PREVIEW_MAX_W = 1600  # 2026-05-17: 라이트박스용 preview 최대 가로 px (~200~400KB)
+# ChatGPT 2차 자문 (2026-05-29): preview 1600 → 2048, ICC 보존 + UnsharpMask.
+#   "모바일은 빠른 4K급 프리뷰" — 414×DPR2 = 828, retina 화면에 1600px 부족.
+#   2048px Q85 ~500 KB / LTE 200ms — 4K 원본앨범 정체성 적합.
+_IMAGE_PREVIEW_MAX_W = 2048
 
 # 2026-05-23: sprite 시스템 폐기. PC HTTP 직결 25 MB/s 확보 후 단순 WebP thumb 으로 회귀.
 # 옛 sprite 상수/함수/endpoint 모두 제거.
@@ -889,9 +892,10 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache_path.with_name(cache_path.name + f".{uuid.uuid4().hex[:8]}.tmp.webp")
 
-        # WebP 품질: 그리드 thumb 은 q=75, preview (1600) 는 q=82.
-        # (sprite tile 은 별도 q=70, _generate_sprite_tile 사용)
-        qual = 82 if target > 600 else 75
+        # ChatGPT 2차 자문 (2026-05-29):
+        #   thumb (≤600px) = Q78 (옛 Q75 → "캐치박스 4K 원본앨범" 정체성 위해 ↑)
+        #   preview (>600) = Q85 (옛 Q82 → ICC + UnsharpMask 와 조합 시 안정)
+        qual = 85 if target > 600 else 78
 
         # Strategy 1: EXIF 내장 썸네일 (DSLR 카메라는 거의 항상 포함, 매우 빠름).
         if target <= 600:
@@ -917,14 +921,28 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                 pass
 
         # Strategy 2: 안전한 풀 디코딩 + thumbnail.
+        # ChatGPT 2차 자문 (2026-05-29):
+        #   - ICC 보존 (DCI-P3 wide gamut 디스플레이에서 색감 차이 명확)
+        #   - UnsharpMask (radius 0.6, percent 45, threshold 2) — Lanczos 후 약한 sharpen
+        #   - preview (target > 600) 만 적용 — grid 는 작아서 sharpen 무의미
         with Image.open(str(abs_path)) as img:
+            icc_profile = img.info.get("icc_profile")
             try:
                 img = ImageOps.exif_transpose(img)
             except Exception:
                 pass
             img = _flatten_to_rgb(img)
             img.thumbnail((target, target), Image.LANCZOS)
-            img.save(str(tmp), "WEBP", quality=qual, method=4)
+            if target > 600:
+                try:
+                    from PIL import ImageFilter
+                    img = img.filter(ImageFilter.UnsharpMask(radius=0.6, percent=45, threshold=2))
+                except Exception:
+                    pass
+            save_kwargs = {"quality": qual, "method": 4}
+            if icc_profile:
+                save_kwargs["icc_profile"] = icc_profile
+            img.save(str(tmp), "WEBP", **save_kwargs)
         os.replace(str(tmp), str(cache_path))
         return cache_path.is_file() and cache_path.stat().st_size > 0
     except Exception as e:

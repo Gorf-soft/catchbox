@@ -196,11 +196,18 @@ let _origLoading = false;
 let _origLoaded = false;
 
 // PC 원본 LRU: path → Promise<HTMLImageElement (decoded)>
+// ChatGPT 2차 자문 (2026-05-29): "PC 는 더 공격적으로". 옛 3 → 7 (deviceMemory 분기).
+//   DSLR 4K decoded ~96 MB × 7 = 670 MB. 8GB+ PC 안전, 4GB 폰/저사양 PC 는 3 유지.
 const _origLru = new Map();
-const _ORIG_LRU_MAX = 3;     // 현재 + next + prev (DSLR 메모리 부담 차단)
-const _PC_AUTO_DELAY = 300;  // ms — preview 표시 후 원본 자동 시작 지연
+const _ORIG_LRU_MAX = (() => {
+  try { return (navigator.deviceMemory || 8) >= 8 ? 7 : 3; }
+  catch { return 7; }
+})();
+const _PC_PREFETCH_AHEAD = 3;   // 진행 방향 앞 3장
+const _PC_PREFETCH_BEHIND = 1;  // 뒤 1장 (휴 되돌리기)
+const _PC_AUTO_DELAY = 300;     // ms — preview 표시 후 원본 자동 시작 지연
 let _pcAutoTimer = null;
-let _lastDir = null;          // 'next' / 'prev' / null
+let _lastDir = null;            // 'next' / 'prev' / null
 
 // ChatGPT 권장 환경 판별
 function _isDesktopOriginalEligible() {
@@ -441,17 +448,36 @@ function _goTo(newIdx) {
     if (_imgEl) {
       _imgEl.hidden = false;
       _imgEl.decoding = "async";
-      // Phase G-2 + 2026-05-29: 1600px preview 먼저, 원본 sequence id 리셋
       _resetOriginalState();
       const previewUrl = _photoPreviewUrl(p);
-      const cached = _decoded.get(previewUrl);
-      if (cached) {
-        cached.finally(() => {
-          if (_imgEl && _photos[_idx]?.id === p.id) _imgEl.src = previewUrl;
+      const originalUrl = _photoOriginalUrl(p);
+
+      // ChatGPT 2차 자문 (2026-05-29): LRU 에 원본 이미 있으면 preview 건너뛰고 즉시 원본.
+      //   PC 휠/키보드 빠른 넘김 시 prefetch 된 원본 = preview flash 없이 바로 표시.
+      const lruHit = _origLru.get(p.path);
+      if (lruHit) {
+        // 인지: LRU 갱신
+        _origLru.delete(p.path);
+        _origLru.set(p.path, lruHit);
+        // 즉시 원본 src — preview 단계 X (체감: "이미 원본")
+        lruHit.finally(() => {
+          if (_imgEl && _photos[_idx]?.id === p.id) {
+            _imgEl.src = originalUrl;
+            _origLoaded = true;
+          }
         });
-        _imgEl.src = previewUrl;
+        _imgEl.src = originalUrl;
       } else {
-        _imgEl.src = previewUrl;
+        // LRU miss — 옛 정책: preview 먼저 표시
+        const cached = _decoded.get(previewUrl);
+        if (cached) {
+          cached.finally(() => {
+            if (_imgEl && _photos[_idx]?.id === p.id) _imgEl.src = previewUrl;
+          });
+          _imgEl.src = previewUrl;
+        } else {
+          _imgEl.src = previewUrl;
+        }
       }
     }
   }
@@ -468,28 +494,54 @@ function _goTo(newIdx) {
     origBtn.classList.remove("is-loading");
   }
 
-  // ChatGPT 자문 (2026-05-29): PC eligible 면 자동 원본 swap + 방향성 prefetch
-  //   "PC는 원본 감동을 선제적으로". 모바일은 보수적 (기존 정책 유지).
+  // ChatGPT 2차 자문 (2026-05-29): PC eligible 면 자동 원본 swap + 방향성 prefetch
+  //   "PC는 원본 감동을 선제적으로 — 다음 3장 ahead + 1장 behind"
+  //   stagger 300ms 분산으로 네트워크 burst 방지.
   if (_pcAutoTimer) { clearTimeout(_pcAutoTimer); _pcAutoTimer = null; }
   if (p.type !== "video" && _isDesktopOriginalEligible()) {
-    // 1. 현재 사진 원본 — 300ms 후 자동 swap (preview 표시 인지 후)
-    _pcAutoTimer = setTimeout(() => {
-      // _ensureOriginalLoaded 안의 sequence/idx 가드로 자동 안전
-      _ensureOriginalLoaded("auto-pc");
-    }, _PC_AUTO_DELAY);
-
-    // 2. 방향성 prefetch — 사용자가 next 로 이동 중이면 다음 1장, prev 면 이전 1장
-    const dir = _lastDir;
-    let nextIdx = -1;
-    if (dir === "next" && _idx + 1 < _photos.length) nextIdx = _idx + 1;
-    else if (dir === "prev" && _idx - 1 >= 0) nextIdx = _idx - 1;
-    if (nextIdx >= 0) {
-      // idle 시간에 백그라운드 fetch (방해 최소)
-      const schedule = window.requestIdleCallback || ((cb) => setTimeout(cb, 600));
-      schedule(() => {
-        if (_state) _prefetchOriginalForPhoto(_photos[nextIdx]);
-      }, { timeout: 1500 });
+    // 1. 현재 사진 원본 — 이미 LRU hit 되어 표시 중이면 timer 불필요
+    if (!_origLoaded && !_origLru.has(p.path)) {
+      _pcAutoTimer = setTimeout(() => {
+        _ensureOriginalLoaded("auto-pc");
+      }, _PC_AUTO_DELAY);
+    } else if (_origLru.has(p.path) && !_origLoaded) {
+      // LRU hit but not yet displayed — 즉시 ensure (sequence id 가드)
+      _ensureOriginalLoaded("lru-hit");
     }
+
+    // 2. 방향성 prefetch — next 3장 + prev 1장 (또는 양쪽 1장씩 — 방향 미정 시)
+    const dir = _lastDir;
+    const indices = [];
+    if (dir === "next") {
+      for (let i = 1; i <= _PC_PREFETCH_AHEAD; i++) {
+        if (_idx + i < _photos.length) indices.push(_idx + i);
+      }
+      for (let i = 1; i <= _PC_PREFETCH_BEHIND; i++) {
+        if (_idx - i >= 0) indices.push(_idx - i);
+      }
+    } else if (dir === "prev") {
+      for (let i = 1; i <= _PC_PREFETCH_AHEAD; i++) {
+        if (_idx - i >= 0) indices.push(_idx - i);
+      }
+      for (let i = 1; i <= _PC_PREFETCH_BEHIND; i++) {
+        if (_idx + i < _photos.length) indices.push(_idx + i);
+      }
+    } else {
+      // 첫 진입 — 양쪽 1장씩만
+      if (_idx + 1 < _photos.length) indices.push(_idx + 1);
+      if (_idx - 1 >= 0) indices.push(_idx - 1);
+    }
+
+    // stagger 300ms — burst 방지
+    const schedule = window.requestIdleCallback || ((cb) => setTimeout(cb, 600));
+    indices.forEach((idx, i) => {
+      const target = _photos[idx];
+      if (!target) return;
+      setTimeout(() => {
+        // 다른 사진으로 넘어갔어도 LRU 에 미리 채워두는 건 OK (방향성)
+        if (_state) schedule(() => _prefetchOriginalForPhoto(target), { timeout: 2000 });
+      }, i * 300);
+    });
   }
 }
 
@@ -674,26 +726,62 @@ export const fullscreenView = {
     };
     stage.addEventListener("wheel", _onWheel, { passive: false });
 
-    // ── 줌 상태 좌클릭 드래그 = pan ────────────────────────
+    // ── 줌 pan + 모바일 pinch (멀티터치) ─────────────────
+    // ChatGPT 2차 자문 (2026-05-29): pinch scale > 1.03 시 _ensureOriginalLoaded("pinch")
+    //   모바일 와우포인트 = "쨍한 프리뷰 → 확대 순간 원본 디테일 등장"
+    const _pointers = new Map();   // pointerId → {x, y}
+    let _pinchStartDist = 0, _pinchStartScale = 1;
+
     _imgEl.addEventListener("pointerdown", (e) => {
-      if (_scale <= 1.05) return;
-      _isPanning = true;
-      _panSx = e.clientX; _panSy = e.clientY;
-      _panTx0 = _tx; _panTy0 = _ty;
+      _pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { _imgEl.setPointerCapture(e.pointerId); } catch {}
-      _imgEl.style.cursor = "grabbing";
+
+      if (_pointers.size === 2) {
+        // 핀치 시작
+        const pts = Array.from(_pointers.values());
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        _pinchStartDist = Math.hypot(dx, dy) || 1;
+        _pinchStartScale = _scale;
+        _isPanning = false;
+      } else if (_pointers.size === 1 && _scale > 1.05) {
+        // 줌 상태 단일 드래그 = pan
+        _isPanning = true;
+        _panSx = e.clientX; _panSy = e.clientY;
+        _panTx0 = _tx; _panTy0 = _ty;
+        _imgEl.style.cursor = "grabbing";
+      }
     });
     _imgEl.addEventListener("pointermove", (e) => {
-      if (!_isPanning) return;
-      _tx = _panTx0 + (e.clientX - _panSx);
-      _ty = _panTy0 + (e.clientY - _panSy);
-      _applyTransform();
+      if (!_pointers.has(e.pointerId)) return;
+      _pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (_pointers.size === 2) {
+        // 핀치
+        const pts = Array.from(_pointers.values());
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const newScale = Math.max(1, Math.min(8, _pinchStartScale * (dist / _pinchStartDist)));
+        _scale = newScale;
+        _applyTransform();
+        // ChatGPT 권장: scale > 1.03 첫 순간 원본 로딩 시작
+        if (newScale > 1.03) {
+          _ensureOriginalLoaded("pinch");
+        }
+      } else if (_isPanning && _pointers.size === 1) {
+        _tx = _panTx0 + (e.clientX - _panSx);
+        _ty = _panTy0 + (e.clientY - _panSy);
+        _applyTransform();
+      }
     });
     const endPan = (e) => {
-      if (!_isPanning) return;
-      _isPanning = false;
+      _pointers.delete(e.pointerId);
       try { _imgEl.releasePointerCapture(e.pointerId); } catch {}
-      _imgEl.style.cursor = "";
+      if (_isPanning) {
+        _isPanning = false;
+        _imgEl.style.cursor = "";
+      }
     };
     _imgEl.addEventListener("pointerup", endPan);
     _imgEl.addEventListener("pointercancel", endPan);
