@@ -439,26 +439,38 @@ export default {
       catch { origin = kvRaw; }
       if (!origin) return new Response('Origin missing', { status: 500 });
 
-      // 2026-05-28 v1: KV stale 방어 — PC alive probe (nip.io 우회 + 1.5초 timeout).
+      // 2026-05-28 v1 + Fix 2 (2026-05-29): KV stale 방어 — PC alive probe (nip.io 우회).
       //   증상: PC 가 정상 종료 안 됨 (강제 꺼짐 / 네트워크 단절) → KV origin 남음 →
       //         Worker 가 PC IP 로 redirect → 폰이 TCP 연결 실패 → 브라우저 빈 검은 화면.
-      //   해결: redirect 전에 PC 의 /healthz 1.5초 probe. ON 이면 정상 redirect.
+      //   해결: redirect 전에 PC 의 /healthz probe. ON 이면 정상 redirect.
       //         OFF/timeout 이면 /offline 안내 페이지로 redirect.
-      //   비용: PC ON 시 +1.5초 미만 (대기 무료), PC OFF 시 사용자 UX 개선.
+      //
+      // Fix 2 (2026-05-29): 1.5초 → 3초 + 1회 retry.
+      //   한국 통신사 LTE/5G RTT 100~300ms, 부팅 직후 PC CPU 부하 (PIL/ffmpeg/sprite 생성) 시
+      //   /healthz 응답 지연 → 1.5초 초과 false alarm → /offline 잘못 보이는 버그 fix.
+      //   첫 시도 실패 시 200ms 대기 후 1회 retry — 일시 패킷 손실 / SYN drop 방어.
+      //   비용: PC ON 정상 case = 추가 0~50ms (probe 빠름), PC OFF case = 최대 6.2초 (3+0.2+3).
       const [probeHost, probePort] = origin.split(':');
       const safeHost = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(probeHost)
         ? probeHost.replace(/\./g, '-') + '.nip.io'
         : probeHost;
       const probeUrl = `http://${safeHost}:${probePort}/healthz`;
-      let alive = false;
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 1500);
-        const r = await fetch(probeUrl, { method: 'GET', signal: controller.signal });
-        clearTimeout(timeoutId);
-        alive = r.ok;
-      } catch {
-        alive = false;
+      async function _probeOnce(timeoutMs) {
+        try {
+          const controller = new AbortController();
+          const tid = setTimeout(() => controller.abort(), timeoutMs);
+          const r = await fetch(probeUrl, { method: 'GET', signal: controller.signal });
+          clearTimeout(tid);
+          return r.ok;
+        } catch {
+          return false;
+        }
+      }
+      let alive = await _probeOnce(3000);
+      if (!alive) {
+        // 일시 패킷 손실 / 부팅 부하 — 200ms 대기 후 1회 더
+        await new Promise(res => setTimeout(res, 200));
+        alive = await _probeOnce(3000);
       }
       if (!alive) {
         console.log(`[probe] PC unreachable: ${token} origin=${origin} → /offline`);

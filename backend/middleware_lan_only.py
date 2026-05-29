@@ -172,9 +172,37 @@ async def lan_only_middleware(request: Request, call_next):
         return await call_next(request)
 
     # Phase 5-R18: 외부 IP — 마스터 스위치 enabled=False 면 화이트리스트 무시하고 일체 차단
+    # Fix 1 (2026-05-29): config 키 미존재 시 _자동 마이그레이션_ (트레이뷰 status 호출 대기 X).
+    #   증상: 부팅 직후 ~5초 동안 트레이뷰가 status 호출 _전_ 외부 게스트가 들어오면
+    #         config = None → middleware default False → /expired 페이지로 redirect.
+    #         사용자 보고 "캐치박스 켜져있는데 만료 페이지 보임" 의 가장 큰 원인.
+    #   해결: middleware 가 첫 외부 진입 시 V5 store 보고 자동 결정 + config 저장.
+    #         V5 링크 ≥ 1 → master_on = True (마이그레이션)
+    #         V5 링크 0  → master_on = False (옛 동작 유지)
+    #   사용자 확정 (2026-05-29): 캐치박스 종료 시 master OFF _안 시킴_ (옛 폐기 동작).
+    #         shutdown / startup 어디서도 enabled 변경 코드 _없음_ 확인.
     try:
-        cfg = request.app.state.app_state.config
-        master_on = bool(cfg.get("external_share_enabled", False))
+        state = request.app.state.app_state
+        cfg = state.config
+        raw = cfg.get("external_share_enabled")
+        if raw is None:
+            # 첫 외부 진입 — 자동 마이그레이션
+            try:
+                store = getattr(state, "_share_v5", None)
+                has_links = store is not None and len(store.list_links()) > 0
+            except Exception:
+                has_links = False
+            try:
+                cfg.set("external_share_enabled", has_links)
+            except Exception:
+                pass
+            master_on = has_links
+            logger.info(
+                "[lan_only] auto-migrated external_share_enabled=%s (V5 links=%s)",
+                has_links, "yes" if has_links else "no",
+            )
+        else:
+            master_on = bool(raw)
     except Exception:
         master_on = False  # state 접근 실패 시 안전 측 (차단)
 
