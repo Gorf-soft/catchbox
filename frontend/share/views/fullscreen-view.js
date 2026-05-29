@@ -741,9 +741,14 @@ export const fullscreenView = {
       }
     }, { passive: true });
 
-    // 마우스 이동 → 컨트롤 노출 (UI auto-hide)
+    // 2026-05-30 (사용자 보고): 모바일 터치 시 메뉴 _깜빡이고 사라짐_ 버그 fix.
+    //   원인: stage.pointerdown 의 _showUi (3초 timer + class add) 가
+    //         같은 터치의 click → _toggleUi (이미 add 됐으니 hide) 와 충돌.
+    //         → 메뉴 등장 → 즉시 사라짐 → 사용자가 못 누름.
+    //   fix: pointerdown 의 _scheduleHideControls 제거.
+    //        모바일은 click 으로 _toggleUi 만 발동.
+    //        PC 는 mousemove 로 _scheduleHideControls (PC 마우스만 발동).
     stage.addEventListener("mousemove", _scheduleHideControls);
-    stage.addEventListener("pointerdown", _scheduleHideControls);
 
     // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {

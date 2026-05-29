@@ -25,19 +25,25 @@
    일반 환경 = fixed (기존), 카톡 = sticky (body scroll 살림 → 카톡 frame 접힘 트리거). */
 .view-container.is-fullscreen {
   padding: 0;
+  margin: 0;
   background: #000;
   position: fixed;
   inset: 0;
   z-index: 1000;
+  width: 100vw;
+  height: 100vh;
   height: 100dvh;
   overflow: hidden;
 }
 
+/* 2026-05-30 (사용자 보고): 사진 _위에 검정 큰 여백_ 보고 fix.
+ *   옛: fs-root 가 position:fixed 중첩 → 일부 viewport 에서 stage 1fr 영역 비대칭.
+ *   새: position:absolute + inset:0 + width/height 100% → 부모 가득. */
 .fs-root {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  height: 100dvh;
-  /* 사용자 명시 (2026-05-29): 하단 푸터 제거. 헤더만. */
+  width: 100%;
+  height: 100%;
   display: grid;
   grid-template-rows: auto 1fr;
   grid-template-columns: 1fr;
@@ -110,17 +116,18 @@
 .rb-label { line-height: 1; }
 .rb-i { font-size: 11px; opacity: 0.85; font-style: italic; }
 
-/* ── stage — 사진/영상 + 화살표 ───────────────────── */
+/* ── stage — 사진/영상 + 화살표 ─────────────────────
+ * 2026-05-30 (3 AI 자문): grid place-items:center = 사진 정확히 정중앙.
+ *   flex align-items:center 와 동일 효과지만 1줄 더 단순. min-height:0 자동.
+ *   touch-action: pan-y 유지 → 세로 swipe = 카톡 frame 접기. */
 .fs-stage {
   position: relative;
   overflow: hidden;
   background: #000;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* Phase G-6: 세로 제스처 = 카톡 frame 접기 (양보), 가로 = 우리 이전/다음.
-     줌 상태에선 JS 가 직접 preventDefault 로 pan 처리. */
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
   touch-action: pan-y;
 }
 
