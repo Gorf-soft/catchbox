@@ -206,9 +206,41 @@ def _is_h264_compatible(codec: str) -> bool:
     return codec in ("h264", "avc1", "vp8", "vp9")
 
 
+# Fix 2026-05-29: 캐시 위치를 _원본 옆_ → _data 디렉토리_ 로 이동.
+#   사용자 보고: 공유 폴더에 .cb_cache 폴더 노출돼서 격자/표지에 보임.
+#   새 위치: data_dir / share_cache / <hash>.<ext>  (충돌 없음 — sha256[:16])
+_DATA_CACHE_DIR: Optional[Path] = None
+
+def _resolve_data_cache_dir() -> Path:
+    """data_dir / share_cache 보장 + 캐시. 모듈 lifetime 동안 1회 set."""
+    global _DATA_CACHE_DIR
+    if _DATA_CACHE_DIR is not None:
+        return _DATA_CACHE_DIR
+    # data_dir 가 app_state 에 있을 때 가져옴 (없으면 cwd/data 폴백)
+    base = None
+    try:
+        # 모듈 전역에서 app_state 직접 접근 불가 → backend.catchbox 에서 export
+        from backend.catchbox import _CATCHBOX_THUMB_DIR_LATEST as _thumb_dir
+        if _thumb_dir is not None:
+            base = Path(_thumb_dir).parent
+    except Exception:
+        pass
+    if base is None:
+        base = Path("data")
+    d = base / "share_cache"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    _DATA_CACHE_DIR = d
+    return d
+
+
 def _cache_dir_for(src: Path) -> Path:
-    """원본 옆 .cb_cache/ 폴더 (안 보이는 캐시)."""
-    return src.parent / ".cb_cache"
+    """캐시 dir 반환. 2026-05-29 fix: 옛 src.parent / .cb_cache 폐기.
+    영상/sprite 캐시 모두 data_dir / share_cache 로 통일.
+    """
+    return _resolve_data_cache_dir()
 
 
 def _hash_path(src: Path) -> str:

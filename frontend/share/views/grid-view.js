@@ -120,9 +120,8 @@ function _appendCells(container, token, key, photos, state) {
       viewRouter.switch("fullscreen", { startIdx: Math.max(0, idx) });
     });
   });
-
-  // 영상 cell: hover (PC) / viewport (모바일) → sprite idx 순환 (유튜브식)
-  _wireVideoSpriteRotation(gridEl, token, key);
+  // Fix 2026-05-29: 영상 hover 순환 폐기 (사용자 명시 "1장 스틸만").
+  //   sprite idx=0 한 장만 표시 — getVideoSpriteUrl(...,0) 가 이미 cell src.
 }
 
 // ── justified-layout 적용 ─────────────────────────────────────
@@ -193,73 +192,9 @@ function _scheduleRelayout(gridEl) {
   });
 }
 
-// ── 영상 sprite 순환 (유튜브 hover 미리보기) ─────────────────
-const _spriteProbeCache = new Map();   // path → { count }
-function _wireVideoSpriteRotation(gridEl, token, key) {
-  const cells = gridEl.querySelectorAll(".gv-cell.is-video:not([data-vsprite])");
-  cells.forEach(cell => {
-    cell.setAttribute("data-vsprite", "1");
-    const img = cell.querySelector("img");
-    const path = cell.dataset.path;
-    if (!img || !path) return;
-
-    let intervalId = null;
-    let curIdx = 0;
-    let probed = false;
-
-    async function probe() {
-      if (probed) return _spriteProbeCache.get(path) || { count: 1 };
-      probed = true;
-      let count = 1;
-      try {
-        const r = await apiClient.getVideoProbe(token, key, path);
-        if (r && r.ok) {
-          const d = r.duration || 0;
-          if (d <= 30) count = 1;
-          else if (d <= 180) count = 2;
-          else count = 4;
-        }
-      } catch {}
-      const entry = { count };
-      _spriteProbeCache.set(path, entry);
-      return entry;
-    }
-
-    async function start() {
-      const { count } = await probe();
-      if (count <= 1) return;
-      if (intervalId) return;
-      curIdx = 0;
-      intervalId = setInterval(() => {
-        curIdx = (curIdx + 1) % count;
-        img.src = apiClient.getVideoSpriteUrl(token, key, path, curIdx);
-      }, 900);
-    }
-    function stop() {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-      curIdx = 0;
-      img.src = apiClient.getVideoSpriteUrl(token, key, path, 0);
-    }
-
-    // PC hover
-    cell.addEventListener("mouseenter", start);
-    cell.addEventListener("mouseleave", stop);
-
-    // 모바일 viewport
-    if ("IntersectionObserver" in window) {
-      const io = new IntersectionObserver(entries => {
-        for (const e of entries) {
-          if (e.isIntersecting) start();
-          else stop();
-        }
-      }, { threshold: 0.6 });
-      io.observe(cell);
-    }
-  });
-}
+// Fix 2026-05-29: _wireVideoSpriteRotation 함수 _전면 폐기_.
+//   사용자 명시: "유튜브처럼 하려고 하지말고 그냥 1장만 스틸 이미지로 썸네일 보여주세요"
+//   영상 cell 의 첫 sprite (idx=0) 만 표시 — _appendCells 가 이미 그렇게 설정.
 
 export const gridView = {
   async mount(container, state, params = {}) {

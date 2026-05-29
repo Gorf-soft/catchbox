@@ -14,6 +14,11 @@
   flex-direction: column;
   min-height: 100%;
   background: var(--cb-bg);
+  /* Fix 2026-05-29 사용자 명시: PC 가로폭 제한 + 중앙 정렬 (구글 포토식).
+     모바일은 풀너비, PC 는 max 1280px (와이드 모니터에서 사진이 너무 작아지지 않게) */
+  max-width: 1280px;
+  margin: 0 auto;
+  width: 100%;
 }
 
 /* 격자 헤더 — 구글 포토식: 앨범명 / 날짜 / 배지 / 하위 폴더 chip */

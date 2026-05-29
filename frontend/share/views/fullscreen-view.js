@@ -224,6 +224,78 @@ function _updateCounters(photoId) {
   if (likeBtn) likeBtn.classList.toggle("is-mine", !!(reactions[photoId] && reactions[photoId].mine));
 }
 
+// ── Fix 2026-05-29: HEVC 영상 변환 상태 인지 + 카드 표시 + 재시도 ──
+let _videoRetryTimer = null;
+let _videoCardEl = null;
+
+function _showVideoCard(message) {
+  const stage = _container?.querySelector("#fs-stage");
+  if (!stage) return;
+  if (!_videoCardEl) {
+    _videoCardEl = document.createElement("div");
+    _videoCardEl.className = "fs-video-card";
+    stage.appendChild(_videoCardEl);
+  }
+  _videoCardEl.innerHTML = `
+    <div class="fs-video-card-inner">
+      <div class="fs-video-card-icon">🎬</div>
+      <div class="fs-video-card-text">${message}</div>
+    </div>
+  `;
+  _videoCardEl.hidden = false;
+}
+function _hideVideoCard() {
+  if (_videoCardEl) _videoCardEl.hidden = true;
+}
+
+async function _loadVideoWithStatus(p) {
+  if (!_videoEl || !p) return;
+  if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
+
+  // 우선 video element 숨기고 카드로 안내 (status 확인 동안)
+  try { _videoEl.pause(); } catch {}
+  _videoEl.removeAttribute("src");
+  _videoEl.hidden = true;
+  _showVideoCard("영상 준비 중…");
+
+  const url = _photoOriginalUrl(p);
+  let status = 0;
+  try {
+    // Range 1바이트만 — body 거의 없음. 변환 endpoint 의 분기 status 만 확인
+    const r = await fetch(url, {
+      method: "GET",
+      headers: { Range: "bytes=0-0" },
+      cache: "no-store",
+    });
+    status = r.status;
+    try { r.body?.cancel(); } catch {}
+  } catch {
+    status = 0;
+  }
+  // 현재 idx 가 바뀌었으면 중단
+  if (_photos[_idx]?.id !== p.id) return;
+
+  if (status === 200 || status === 206) {
+    _hideVideoCard();
+    _videoEl.hidden = false;
+    _videoEl.src = url;
+    _videoEl.muted = true;
+    _videoEl.load();
+    const playP = _videoEl.play();
+    if (playP && typeof playP.catch === "function") playP.catch(() => {});
+    return;
+  }
+  if (status === 202) {
+    _showVideoCard("영상을 브라우저용으로 변환 중이에요.<br>잠시 후 자동 재생됩니다…");
+    _videoRetryTimer = setTimeout(() => {
+      if (_photos[_idx]?.id === p.id) _loadVideoWithStatus(p);
+    }, 5000);
+    return;
+  }
+  // 기타 (변환 실패 / endpoint 오류)
+  _showVideoCard("이 영상은 브라우저에서 바로 재생할 수 없어요.<br>⬇ 버튼으로 원본을 받아보세요.");
+}
+
 function _updateArrows() {
   const prev = _container?.querySelector(".fs-arrow-prev");
   const next = _container?.querySelector(".fs-arrow-next");
@@ -247,14 +319,12 @@ function _goTo(newIdx) {
   // photo vs video swap
   if (p.type === "video") {
     if (_imgEl) _imgEl.hidden = true;
-    if (_videoEl) {
-      _videoEl.hidden = false;
-      _videoEl.src = _photoOriginalUrl(p);  // 영상은 항상 변환 endpoint
-      _videoEl.muted = true;
-      _videoEl.load();
-      const playP = _videoEl.play();
-      if (playP && typeof playP.catch === "function") playP.catch(() => {});
-    }
+    // Fix 2026-05-29 사용자 보고: 갤럭시 HEVC 영상 PC Chrome 에서 소리만 나옴.
+    //   원인: video tag 가 변환 endpoint /video 에 직접 src 설정.
+    //   변환 중 (202) 또는 ffprobe 결과 미도착이면 video 가 못 읽음 → 검정 화면.
+    //   해결: probe + fetch HEAD-like 로 변환 상태 확인 → 200 이면 attach,
+    //         202 면 "변환 중" 카드 + 5초 후 재시도.
+    _loadVideoWithStatus(p);
   } else {
     if (_videoEl) {
       try { _videoEl.pause(); } catch {}
@@ -576,6 +646,11 @@ export const fullscreenView = {
   unmount() {
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     clearTimeout(_hideTimer);
+    if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
+    if (_videoCardEl) {
+      try { _videoCardEl.remove(); } catch {}
+      _videoCardEl = null;
+    }
     if (_videoEl) {
       try { _videoEl.pause(); _videoEl.removeAttribute("src"); _videoEl.load(); } catch {}
     }

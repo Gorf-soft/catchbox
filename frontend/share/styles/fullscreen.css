@@ -217,3 +217,30 @@
 .fs-act-count { font-size: 11px; font-weight: 600; line-height: 1; color: rgba(255, 255, 255, 0.85); }
 .fs-act[data-act="like"].is-mine .fs-act-icon  { color: #F87171; }
 .fs-act[data-act="like"].is-mine .fs-act-count { color: #F87171; }
+
+/* ── HEVC 변환 안내 카드 (Fix 2026-05-29) ─────────── */
+.fs-video-card {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.92);
+  color: rgba(255, 255, 255, 0.95);
+  text-align: center;
+}
+.fs-video-card[hidden] { display: none; }
+.fs-video-card-inner {
+  padding: 28px;
+  max-width: 340px;
+}
+.fs-video-card-icon {
+  font-size: 42px;
+  margin-bottom: 14px;
+}
+.fs-video-card-text {
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+}

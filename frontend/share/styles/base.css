@@ -3,8 +3,9 @@
  */
 
 :root {
-  --cb-bg: #0F172A;
-  --cb-surface: #1E293B;
+  /* Fix 2026-05-29 사용자 명시: "뒷배경 구글포토 처럼 블랙으로" */
+  --cb-bg: #000;          /* 옛 #0F172A 폐기 — 격자/풀스크린 검정 */
+  --cb-surface: #1E293B;  /* 카드/배지 surface 만 다크 네이비 유지 */
   --cb-ink: #F1F5F9;
   --cb-sub: #94A3B8;
   --cb-accent: #38BDF8;

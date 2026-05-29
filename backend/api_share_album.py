@@ -240,6 +240,9 @@ def _list_subfolders(scope_path: Path, max_folders: int = 30) -> list:
         for entry in scope_path.iterdir():
             if not entry.is_dir():
                 continue
+            # Fix 2026-05-29: dot-prefix 폴더 숨김 (.cb_cache 옛 잔재 + 사용자 .git 등)
+            if entry.name.startswith("."):
+                continue
             # 첫 4장 사진 미리보기
             preview = []
             try:
@@ -297,13 +300,17 @@ _ALBUM_DIM_EXECUTOR = _TPE(max_workers=4, thread_name_prefix="cb-album-dim")
 
 
 def _dim_cache_path(src: Path) -> Path:
-    cache_dir = src.parent / ".cb_cache"
+    """Fix 2026-05-29: data_dir/share_cache 로 통일 (옛 src.parent/.cb_cache 폐기).
+    공유 폴더 안 .cb_cache 폴더 노출 버그 fix.
+    """
     try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        pass
+        from backend.api_share_video import _resolve_data_cache_dir
+        cache_dir = _resolve_data_cache_dir()
+    except Exception:
+        cache_dir = src.parent / ".cb_cache"
+        try: cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError: pass
     import hashlib
-    rel = src.name
     try:
         st = src.stat()
         sig = f"{src.as_posix()}|{st.st_size}|{int(st.st_mtime)}"
