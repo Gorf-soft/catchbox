@@ -16,13 +16,21 @@ const MENU_ITEMS = [
   { id: "more",          label: "더보기",        icon: "⋯" },
 ];
 
+// Phase G-1 P0-4 (2026-05-29): folderName XSS 방지 — escape 필수
+function _esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
 function _render() {
   if (!_root) return;
   const env = stateStore.get("env") || {};
   const view = stateStore.get("view");
   const useHamburger = env.isMini === true;
+  const folderName = stateStore.get("folderName") || "";
   const title = (view === "fullscreen")
-    ? `← ${stateStore.get("folderName") || ""}`
+    ? `← ${_esc(folderName)}`
     : "캐치박스 4K 원본앨범";
 
   _root.innerHTML = `

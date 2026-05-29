@@ -26,7 +26,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -77,30 +77,100 @@ def _resolve_share_for_social(request: Request, token: str, key: str):
     return link
 
 
+def _resolve_share_for_ws(websocket: WebSocket, token: str, key: str):
+    """Phase G-1 P0-3 (2026-05-29): WebSocket 용 게이트 검증.
+    외부 게스트가 댓글/좋아요 실시간 받을 수 있게 share 방 구독 권한 확인.
+    """
+    state = websocket.app.state.app_state
+    store = getattr(state, "_share_v5", None)
+    if store is None:
+        return None
+    if token.lower() != (store.user_token or "").lower():
+        return None
+    link = store.get_link(key)
+    if link is None or not link.is_valid():
+        return None
+    if not link.allow_download and not link.allow_upload:
+        return None
+    if link.password:
+        cookie_val = (websocket.cookies.get(f"cm_v5_pwd_{key}") or "").strip()
+        if cookie_val != link.password:
+            return None
+    if getattr(link, "require_otp", False):
+        knock_cookie = (websocket.cookies.get(f"cm_v5_knock_{key}") or "").strip()
+        if knock_cookie != "ok":
+            return None
+    return link
+
+
+# ── Phase G-1 P0-3: share 방 구독자 관리 ────────────────────────────
+# (token, key) → set of WebSocket
+import asyncio as _aio
+_share_rooms: dict = {}
+_share_rooms_lock = _aio.Lock()
+
+
+async def _share_room_join(websocket: WebSocket, token: str, key: str):
+    async with _share_rooms_lock:
+        _share_rooms.setdefault((token, key), set()).add(websocket)
+
+
+async def _share_room_leave(websocket: WebSocket, token: str, key: str):
+    async with _share_rooms_lock:
+        room = _share_rooms.get((token, key))
+        if room:
+            room.discard(websocket)
+            if not room:
+                _share_rooms.pop((token, key), None)
+
+
+async def _broadcast_to_share_room(token: str, key: str, payload: dict):
+    """share 방 구독자 (외부 게스트들) 에게 broadcast."""
+    async with _share_rooms_lock:
+        room = list(_share_rooms.get((token, key), set()))
+    if not room:
+        return
+    dead = []
+    for ws in room:
+        try:
+            await ws.send_json(payload)
+        except Exception:
+            dead.append(ws)
+    if dead:
+        async with _share_rooms_lock:
+            r = _share_rooms.get((token, key))
+            if r:
+                for ws in dead:
+                    r.discard(ws)
+                if not r:
+                    _share_rooms.pop((token, key), None)
+
+
 async def _broadcast_social(request: Request, event_type: str, message: dict):
     """catchlink_new 채널로 WS broadcast.
 
-    backend.api_catchlink.broadcast_new() 재사용 — PC + 모바일 chat 양방향.
-    실패해도 본 작업 OK (메인 응답 영향 없음).
-
-    Phase F (2026-05-29): notification-manager 가 share_reaction / share_comment 청취.
+    Phase F: PC + 모바일 chat 양방향
+    Phase G-1 P0-3 (2026-05-29): share 방 (외부 게스트) 추가 — 카톡 게스트 실시간 반영
     """
+    wrapped = {"type": event_type, "message": message}
     try:
-        # broadcast_new 는 catchlink_new 타입을 강제하므로 직접 broadcast 호출.
-        # message 객체에 type 을 박아 전달 — frontend notification-manager 가 분기.
-        wrapped = {"type": event_type, "message": message}
-        try:
-            from backend.api_catchlink import manager as _cl_manager
-            await _cl_manager.broadcast(wrapped)
-        except Exception:
-            logger.debug("[social] catchlink manager broadcast failed", exc_info=True)
-        try:
-            from backend.api_catchlink import mobile_chat_mgr as _mc_manager
-            await _mc_manager.broadcast(wrapped)
-        except Exception:
-            logger.debug("[social] mobile_chat broadcast failed", exc_info=True)
+        from backend.api_catchlink import manager as _cl_manager
+        await _cl_manager.broadcast(wrapped)
     except Exception:
-        logger.debug("[social] ws broadcast outer failed", exc_info=True)
+        logger.debug("[social] catchlink manager broadcast failed", exc_info=True)
+    try:
+        from backend.api_catchlink import mobile_chat_mgr as _mc_manager
+        await _mc_manager.broadcast(wrapped)
+    except Exception:
+        logger.debug("[social] mobile_chat broadcast failed", exc_info=True)
+    # Phase G-1 P0-3: 외부 게스트 share 방
+    token = message.get("token")
+    key = message.get("key")
+    if token and key:
+        try:
+            await _broadcast_to_share_room(token, key, wrapped)
+        except Exception:
+            logger.debug("[social] share room broadcast failed", exc_info=True)
 
 
 # ── pydantic ────────────────────────────────────────────
@@ -223,3 +293,34 @@ async def social_comment_delete(
     if not ok:
         return JSONResponse({"ok": False, "error": "forbidden_or_not_found"}, status_code=403)
     return {"ok": True}
+
+
+# ── Phase G-1 P0-3 (2026-05-29): 외부 게스트 share 방 WebSocket ──────
+@router.websocket("/v5/share/social/ws")
+async def share_social_ws(websocket: WebSocket, token: str = "", key: str = ""):
+    """게스트가 share 방 구독 — 실시간 share_reaction / share_comment 받음.
+
+    옛 /api/ws/progress 는 LAN Token Gate 로 외부 IP 차단 (PC 작업 전용).
+    외부 게스트도 댓글/좋아요 실시간 반영 받으려면 이 endpoint 사용.
+    토큰/키/비번/노크 모두 검증 후 share 방 (token, key) 에 join.
+    """
+    if not token or not key:
+        await websocket.close(code=1008)
+        return
+    link = _resolve_share_for_ws(websocket, token, key)
+    if link is None:
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    await _share_room_join(websocket, token, key)
+    try:
+        while True:
+            # keep-alive — 클라이언트가 ping 보내거나 그냥 받기만
+            try:
+                await websocket.receive_text()
+            except WebSocketDisconnect:
+                break
+    except Exception:
+        logger.debug("[social ws] handler error", exc_info=True)
+    finally:
+        await _share_room_leave(websocket, token, key)

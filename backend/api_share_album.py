@@ -103,7 +103,12 @@ def _format_date_range(scope_path: Path) -> str:
 
 
 def _resolve_album_scope(request: Request, token: str, key: str) -> Optional[dict]:
-    """token + key → link + scope path 결정 (V5 share_store)."""
+    """token + key → link + scope path 결정 (V5 share_store).
+
+    Phase G-1 P0-2 (2026-05-29): password + require_otp cookie 검증 추가.
+    옛 버전은 검증 누락 → /api/v5/share/album/* 직접 호출 시 비밀번호 우회 가능했음.
+    api_share.py 의 _resolve_share 와 동일 게이트 패턴.
+    """
     state = request.app.state.app_state
     store = getattr(state, "_share_v5", None)
     if store is None:
@@ -117,23 +122,71 @@ def _resolve_album_scope(request: Request, token: str, key: str) -> Optional[dic
         return None
     if not link.allow_download and not link.allow_upload:
         return None
+    # Phase G-1 P0-2: 비밀번호 게이팅 — cookie 검증
+    if link.password:
+        cookie_val = (request.cookies.get(f"cm_v5_pwd_{key}") or "").strip()
+        if cookie_val != link.password:
+            return None
+    # Phase G-1 P0-2: 노크 (OTP) 게이팅 — cookie 검증
+    if getattr(link, "require_otp", False):
+        knock_cookie = (request.cookies.get(f"cm_v5_knock_{key}") or "").strip()
+        if knock_cookie != "ok":
+            return None
     # source path
     try:
         from backend.api import _get_catchbox
+        from backend.catchbox import safe_resolve as _safe
         mgr = _get_catchbox(state)
         src = mgr.sources.get(link.source_id)
         if src is None:
             return None
-        scope_path = Path(src.path)
-        if link.rel:
-            for part in str(link.rel).replace("\\", "/").split("/"):
-                if part and part != "..":
-                    scope_path = scope_path / part
+        # Phase G-1 P0-1: link.rel 도 safe_resolve 로 통일 (옛 ".." 만 거르는 방식 → 안전한 path 처리)
+        source_root = Path(src.path)
+        scope_path = _safe(source_root, link.rel) if link.rel else source_root
+        # scope 가 source_root 밖이면 거부
+        try:
+            scope_path.resolve().relative_to(source_root.resolve())
+        except ValueError:
+            return None
         if not scope_path.exists() or not scope_path.is_dir():
             return None
-        return {"link": link, "scope_path": scope_path, "store": store}
+        return {"link": link, "scope_path": scope_path, "store": store,
+                "source_root": source_root}
     except Exception:
         logger.debug("[album] resolve failed", exc_info=True)
+        return None
+
+
+def _resolve_subfolder_scope(scope_path: Path, subfolder: Optional[str]) -> Optional[Path]:
+    """Phase G-1 P0-1 (2026-05-29): subfolder path traversal 차단.
+
+    허용:
+      - subfolder None 또는 빈 문자열 → scope_path 자체
+      - subfolder = "여행사진" 같은 단일 _직속 폴더명_ → scope_path / "여행사진"
+
+    거부 (None 반환):
+      - subfolder = ".." 또는 "."
+      - subfolder = "a/b/c" (계층 path)
+      - subfolder 가 \\ 또는 / 포함
+      - resolve() 결과가 scope_path 밖
+    """
+    if not subfolder:
+        return scope_path
+    raw = str(subfolder).strip().replace("\\", "/")
+    if not raw:
+        return scope_path
+    # 단일 폴더명만 허용 — 계층 path / 이스케이프 제거
+    if "/" in raw or raw in (".", ".."):
+        return None
+    try:
+        candidate = (scope_path / raw).resolve()
+        # scope_path 직속이어야 함 (parent == scope_path.resolve())
+        if candidate.parent != scope_path.resolve():
+            return None
+        if not candidate.is_dir():
+            return None
+        return candidate
+    except (OSError, ValueError):
         return None
 
 
@@ -321,12 +374,11 @@ def _list_photos(
     INTERFACES.md §1: PhotoMeta { id, path, type, width, height, duration?, bytes, taken_at? }.
     2026-05-29: width/height 채워서 반환 (justified-layout 용).
     """
-    if subfolder:
-        base = scope_path / subfolder
-        if not base.is_dir():
-            base = scope_path
-    else:
-        base = scope_path
+    # Phase G-1 P0-1: subfolder path traversal 차단 — safe_resolve + 직속 폴더만 허용
+    base = _resolve_subfolder_scope(scope_path, subfolder)
+    if base is None:
+        # 잘못된 subfolder 면 빈 응답 (404 대신 — 안전한 fail)
+        return {"photos": [], "page": page, "limit": limit, "total": 0, "hasMore": False}
 
     # 모든 사진/영상 수집 (정렬: mtime 내림차순)
     items = []

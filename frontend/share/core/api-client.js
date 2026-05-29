@@ -113,15 +113,26 @@ export const apiClient = {
   },
 
   // ── WS ─────────────────────────────────────────────────
+  // Phase G-1 P0-3 (2026-05-29): 옛 /api/ws/progress 는 LAN Token Gate 로 외부 차단.
+  //   외부 게스트도 share_reaction / share_comment 실시간 받으려면
+  //   /api/v5/share/social/ws?token=&key= 로 share 방 구독.
   subscribeWS(token, key, onMessage) {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${proto}//${location.host}/api/ws/progress`;
-    let ws = null, stopped = false, retryTimer = null;
+    const wsUrl = `${proto}//${location.host}/api/v5/share/social/ws`
+      + `?token=${encodeURIComponent(token)}`
+      + `&key=${encodeURIComponent(key)}`;
+    let ws = null, stopped = false, retryTimer = null, pingTimer = null;
     function connect() {
       if (stopped) return;
       try { ws = new WebSocket(wsUrl); } catch { schedReconn(); return; }
       ws.onmessage = (ev) => { try { onMessage(JSON.parse(ev.data)); } catch {} };
-      ws.onclose = () => { ws = null; schedReconn(); };
+      ws.onclose = () => { ws = null; clearInterval(pingTimer); schedReconn(); };
+      ws.onopen = () => {
+        // keep-alive ping (서버는 receive_text 만 함)
+        pingTimer = setInterval(() => {
+          try { ws && ws.readyState === 1 && ws.send("ping"); } catch {}
+        }, 25000);
+      };
     }
     function schedReconn() {
       if (stopped) return;
@@ -129,6 +140,11 @@ export const apiClient = {
       retryTimer = setTimeout(connect, 2000);
     }
     connect();
-    return () => { stopped = true; clearTimeout(retryTimer); try { ws && ws.close(); } catch {} };
+    return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      clearInterval(pingTimer);
+      try { ws && ws.close(); } catch {}
+    };
   },
 };
