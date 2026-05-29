@@ -160,6 +160,9 @@ def _build_og_sprite(scope_path: Path) -> Optional[str]:
 
     # ── 사진 1~6장 수집 ────────────────────────────────────
     photos: list[Path] = []
+    # 2026-05-29 (사용자 보고): "OG 이미지가 안 만들어졌고" — 영상만 있는 폴더.
+    #   사진 0장이면 영상 첫 프레임 sprite (ffmpeg 으로 추출 → JPEG) 를 cell 소스로 사용.
+    video_frames: list[Path] = []
     if scope_path.is_file():
         if scope_path.suffix.lower() in _PHOTO_EXTS:
             photos.append(scope_path)
@@ -169,17 +172,46 @@ def _build_og_sprite(scope_path: Path) -> Optional[str]:
                 try:
                     if not f.is_file():
                         continue
-                    if f.suffix.lower() not in _PHOTO_EXTS:
-                        continue
-                    photos.append(f)
-                    if len(photos) >= _SPRITE_MAX_PHOTOS:
-                        break
+                    ext = f.suffix.lower()
+                    if ext in _PHOTO_EXTS:
+                        photos.append(f)
+                        if len(photos) >= _SPRITE_MAX_PHOTOS:
+                            break
                 except OSError:
                     continue
         except OSError:
             return None
+
+    # 사진 0장이면 영상 첫 프레임 fallback
     if not photos:
-        return None
+        try:
+            from backend.api_share_video import _ffmpeg_paths, _build_sprite, _sprite_path
+            ffmpeg, _ = _ffmpeg_paths()
+            if ffmpeg:
+                videos_collected = []
+                for f in scope_path.rglob("*"):
+                    try:
+                        if f.is_file() and f.suffix.lower() in _VIDEO_EXTS:
+                            videos_collected.append(f)
+                            if len(videos_collected) >= _SPRITE_MAX_PHOTOS:
+                                break
+                    except OSError:
+                        continue
+                for v in videos_collected:
+                    # 기존 sprite 캐시 (idx=0) 가 있으면 재사용
+                    sprite_p = _sprite_path(v, 0)
+                    if sprite_p.is_file() and sprite_p.stat().st_size > 0:
+                        video_frames.append(sprite_p)
+                        continue
+                    # 없으면 1초 지점 추출
+                    if _build_sprite(ffmpeg, v, sprite_p, seek_sec=1.0):
+                        video_frames.append(sprite_p)
+        except Exception:
+            logger.debug("[og_meta] video sprite fallback failed", exc_info=True)
+        if video_frames:
+            photos = video_frames
+        else:
+            return None
 
     n = len(photos)
     # grid: N=1→1×1, 2→2×1, 3→3×1, 4→2×2, 5/6→3×2
