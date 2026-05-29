@@ -611,32 +611,10 @@ async function _onAction(act) {
   }
 }
 
-// ── Fix F (2026-05-29): Chrome 모바일 Fullscreen API 보조 ──
-//   카톡 웹뷰는 무시당하므로 카톡 _아닐 때만_ 시도.
-//   transient user activation 필요 — 사진 _클릭_ 직후 mount 흐름에서 호출.
-//   실패해도 CSS overlay 가 fallback 으로 동작.
-async function _tryNativeFullscreen(el) {
-  try {
-    if (document.fullscreenElement || document.webkitFullscreenElement) return true;
-    if (!el) return false;
-    const req = el.requestFullscreen || el.webkitRequestFullscreen
-              || el.msRequestFullscreen;
-    if (!req) return false;
-    await req.call(el, { navigationUI: "hide" });
-    return true;
-  } catch {
-    return false;
-  }
-}
-function _exitNativeFullscreen() {
-  try {
-    if (document.fullscreenElement || document.webkitFullscreenElement) {
-      const exit = document.exitFullscreen || document.webkitExitFullscreen
-                || document.msExitFullscreen;
-      if (exit) exit.call(document);
-    }
-  } catch {}
-}
+// 2026-05-30 (3 AI 만장일치): Fullscreen API 호출 폐기.
+//   PC 에서 강제 화면 전체 전환 = 사용자 제어권 침해 (브라우저 창 통제권 박탈).
+//   카톡/모바일도 자체 UI 가 알아서 처리. 우리 코드 끼어들지 않음.
+//   _tryNativeFullscreen / _exitNativeFullscreen 함수 _완전 폐기_.
 
 // ── UI 토글 (클릭 = 보임 ↔ 숨김) + 3초 무동작 자동 숨김 ──
 function _showUi() {
@@ -685,28 +663,10 @@ export const fullscreenView = {
     const fm = document.getElementById("floatingMenu");
     if (fm) fm.hidden = true;
 
-    // Fix 2026-05-29 (사용자 보고 + ChatGPT/Codex 합의):
-    //   카톡 풀스크린에서 frame 안 가려지는 문제 → sticky 패턴 + scroll spacer.
-    //   body.kakao-fs 클래스 시 css 가 fixed → sticky 로 전환.
-    const env = state.get("env") || {};
-    if (env.isKakaoWebview) {
-      document.body.classList.add("kakao-fs");
-      // nudge — 카톡이 vertical gesture 감지 → frame 접힘 유도
-      requestAnimationFrame(() => {
-        try {
-          const docEl = document.documentElement;
-          const maxY = Math.max(0, docEl.scrollHeight - window.innerHeight - 1);
-          if (maxY > 0) {
-            window.scrollTo(0, Math.min(64, maxY));
-            setTimeout(() => { try { window.scrollBy(0, 1); } catch {} }, 80);
-          }
-        } catch {}
-      });
-    } else {
-      // 카톡 아님 — Chrome 모바일 등에서 Fullscreen API 보조 시도
-      // (사용자 제스처 직후라 user activation 살아있음)
-      _tryNativeFullscreen(container);
-    }
+    // 2026-05-30 (3 AI 만장일치): kakao-fs sticky + Fullscreen API 모두 _폐기_.
+    //   카톡 / Chrome 모바일 / PC 모두 _옛 share_files.html lightbox 패턴 그대로_:
+    //   position:fixed; inset:0 로 overlay 띄우고 끝. browser/OS 자체 동작에 맡김.
+    //   body overflow 도 안 잠금 — 카톡 frame 접힘 동작 유지.
 
     _imgEl = container.querySelector("#fs-photo");
     _videoEl = container.querySelector("#fs-video");
@@ -736,123 +696,23 @@ export const fullscreenView = {
       }
     }, true);
 
-    // ── PC 휠: 일반 휠 = 이동, Ctrl/Meta+휠 = 줌 ───────────
+    // 2026-05-30 (3 AI 만장일치): pinch-zoom / pan / double-click zoom 모두 _MVP 폐기_.
+    //   옛 share_files.html 패턴 = swipe + 단순 contain 중앙 고정.
+    //   원본 4K 디테일은 [⬇ 원본 다운로드] 버튼으로 유도 — 캐치박스 본질 정합.
+    //   gesture 충돌 (swipe + pan + zoom 동시 발동) 영구 해결.
+
+    // PC 휠 = 이전/다음 사진 이동만 (Ctrl+wheel 줌 폐기)
     _onWheel = (e) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        // 사용자 명시 (2026-05-29): Ctrl+wheel 첫 1회부터 원본 로딩 시작 (임계 폐기)
-        _ensureOriginalLoaded("ctrl-wheel");
-        const factor = e.deltaY < 0 ? 1.15 : 0.87;
-        _scale = Math.max(1, Math.min(8, _scale * factor));
-        if (_scale <= 1.01) { _tx = 0; _ty = 0; }
-        _applyTransform();
-        _scheduleHideControls();
-        return;
-      }
-      // 줌 상태가 아니면 사진 이동 (휠 ↓ = 다음, 휠 ↑ = 이전)
-      if (_scale <= 1.05) {
-        if (Math.abs(e.deltaY) < 6) return; // 노이즈
-        e.preventDefault();
-        if (e.deltaY > 0) _goNext();
-        else _goPrev();
-      }
+      if (Math.abs(e.deltaY) < 6) return;
+      e.preventDefault();
+      if (e.deltaY > 0) _goNext();
+      else _goPrev();
     };
     stage.addEventListener("wheel", _onWheel, { passive: false });
 
-    // ── 줌 pan + 모바일 pinch (멀티터치) ─────────────────
-    // ChatGPT 2차 자문 (2026-05-29): pinch scale > 1.03 시 _ensureOriginalLoaded("pinch")
-    //   모바일 와우포인트 = "쨍한 프리뷰 → 확대 순간 원본 디테일 등장"
-    const _pointers = new Map();   // pointerId → {x, y}
-    let _pinchStartDist = 0, _pinchStartScale = 1;
-
-    _imgEl.addEventListener("pointerdown", (e) => {
-      _pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      try { _imgEl.setPointerCapture(e.pointerId); } catch {}
-
-      if (_pointers.size === 2) {
-        // 핀치 시작
-        const pts = Array.from(_pointers.values());
-        const dx = pts[1].x - pts[0].x;
-        const dy = pts[1].y - pts[0].y;
-        _pinchStartDist = Math.hypot(dx, dy) || 1;
-        _pinchStartScale = _scale;
-        _isPanning = false;
-      } else if (_pointers.size === 1 && _scale > 1.05) {
-        // 줌 상태 단일 드래그 = pan
-        _isPanning = true;
-        _panSx = e.clientX; _panSy = e.clientY;
-        _panTx0 = _tx; _panTy0 = _ty;
-        _imgEl.style.cursor = "grabbing";
-      }
-    });
-    _imgEl.addEventListener("pointermove", (e) => {
-      if (!_pointers.has(e.pointerId)) return;
-      _pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-      if (_pointers.size === 2) {
-        // 핀치
-        const pts = Array.from(_pointers.values());
-        const dx = pts[1].x - pts[0].x;
-        const dy = pts[1].y - pts[0].y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const newScale = Math.max(1, Math.min(8, _pinchStartScale * (dist / _pinchStartDist)));
-        _scale = newScale;
-        _applyTransform();
-        // ChatGPT 권장: scale > 1.03 첫 순간 원본 로딩 시작
-        if (newScale > 1.03) {
-          _ensureOriginalLoaded("pinch");
-        }
-      } else if (_isPanning && _pointers.size === 1) {
-        _tx = _panTx0 + (e.clientX - _panSx);
-        _ty = _panTy0 + (e.clientY - _panSy);
-        _applyTransform();
-      }
-    });
-    const endPan = (e) => {
-      _pointers.delete(e.pointerId);
-      try { _imgEl.releasePointerCapture(e.pointerId); } catch {}
-      if (_isPanning) {
-        _isPanning = false;
-        _imgEl.style.cursor = "";
-      }
-    };
-    _imgEl.addEventListener("pointerup", endPan);
-    _imgEl.addEventListener("pointercancel", endPan);
-
-    // ── 클릭 토글 (UI 보임 ↔ 숨김) + 더블클릭 (줌 토글) ────
-    // 사용자 명시 (2026-05-29):
-    //   "한번 클릭하면 다 사라지고 풀스크린 사진만, 한번더 클릭하면 메뉴 hover"
-    //   "사용자가 아무것도 안해도 3초뒤에 사라지라고"
-    // 동작:
-    //   single click → UI 토글 (보임↔숨김)
-    //   double click → 줌 1↔2.5 토글 (사진만)
-    let _clickTimer = null;
-    function _scheduleSingleClickAction() {
-      _clickTimer = setTimeout(() => {
-        _clickTimer = null;
-        _toggleUi();
-      }, 220);
-    }
+    // 이미지 클릭 → UI 토글 (더블클릭 zoom 폐기)
     _imgEl.addEventListener("click", () => {
-      const now = Date.now();
-      if (now - _lastClickTs < 280) {
-        // 더블클릭 — single 예약 취소 + 줌 토글
-        _lastClickTs = 0;
-        if (_clickTimer) { clearTimeout(_clickTimer); _clickTimer = null; }
-        if (_scale > 1.05) { _scale = 1; _tx = 0; _ty = 0; }
-        else {
-          _scale = 2.5;
-          // 사용자 명시: 더블탭 2x 확대 시 원본 즉시 로딩
-          _ensureOriginalLoaded("double-tap");
-        }
-        if (_imgEl) _imgEl.style.transition = "transform 0.22s ease";
-        _applyTransform();
-        setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
-      } else {
-        _lastClickTs = now;
-        // 220ms 뒤에 single click 으로 확정
-        _scheduleSingleClickAction();
-      }
+      _toggleUi();
     });
     // 비디오/배경 click → UI 토글
     stage.addEventListener("click", (e) => {
@@ -860,9 +720,8 @@ export const fullscreenView = {
       _toggleUi();
     });
 
-    // ── 모바일 스와이프 ────────────────────────────────────
+    // ── 모바일 스와이프 (유일한 gesture) ─────────────────
     stage.addEventListener("touchstart", (e) => {
-      if (_scale > 1.05) return;
       if (e.touches.length !== 1) return;
       _touchActive = true;
       _touchStartX = e.touches[0].clientX;
@@ -876,12 +735,13 @@ export const fullscreenView = {
       if (!t) return;
       const dx = t.clientX - _touchStartX;
       const dy = t.clientY - _touchStartY;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      // 56px 임계 + 가로 1.6× (3 AI 권장값)
+      if (Math.abs(dx) >= 56 && Math.abs(dx) >= Math.abs(dy) * 1.6) {
         if (dx < 0) _goNext(); else _goPrev();
       }
     }, { passive: true });
 
-    // 마우스 이동 → 컨트롤 노출
+    // 마우스 이동 → 컨트롤 노출 (UI auto-hide)
     stage.addEventListener("mousemove", _scheduleHideControls);
     stage.addEventListener("pointerdown", _scheduleHideControls);
 
@@ -934,10 +794,7 @@ export const fullscreenView = {
     if (_videoEl) {
       try { _videoEl.pause(); _videoEl.removeAttribute("src"); _videoEl.load(); } catch {}
     }
-    // Fix E (2026-05-29): 카톡 sticky 모드 해제
-    document.body.classList.remove("kakao-fs");
-    // Fix F: Chrome 모바일 Fullscreen API 해제
-    _exitNativeFullscreen();
+    // 2026-05-30 (3 AI 만장일치): kakao-fs / Fullscreen API 폐기됨 — unmount 정리 불필요.
     const hb = document.getElementById("headerBar");
     if (hb) hb.style.display = "";
     if (_container) {

@@ -127,6 +127,15 @@ function _appendCells(container, token, key, photos, state) {
   //   sprite idx=0 한 장만 표시 — getVideoSpriteUrl(...,0) 가 이미 cell src.
 }
 
+// 2026-05-30 (3 AI 만장일치): containerWidth 안정화.
+//   gridEl.clientWidth 는 scrollbar 유무/소수점/sub-pixel 에 따라 1-15px 흔들림.
+//   getBoundingClientRect + floor + 1px safety = scrollbar 출몰 무한 루프 차단.
+function _getStableGridWidth(gridEl) {
+  const rect = gridEl.getBoundingClientRect();
+  const w = Math.floor(rect.width || gridEl.clientWidth || 1200);
+  return Math.max(1, w - 1);
+}
+
 // ── justified-layout 적용 ─────────────────────────────────────
 // gridEl 의 모든 .gv-cell 에 대해 row-justified 위치/크기 계산
 // width/height (또는 aspectRatio) 가 사진 metadata 에 없으면 4:3 가정 (fallback)
@@ -135,7 +144,7 @@ function _applyJustifiedLayout(gridEl) {
   const cells = Array.from(gridEl.querySelectorAll(".gv-cell"));
   if (cells.length === 0) return;
   const photos = window._gridState || [];
-  const containerWidth = gridEl.clientWidth || 1200;
+  const containerWidth = _getStableGridWidth(gridEl);
   const isMobile = containerWidth < 600;
   const isTablet = containerWidth >= 600 && containerWidth < 1200;
   // Fix 2026-05-29 (사용자 발견 + ChatGPT/Codex 2차 자문):
@@ -170,13 +179,14 @@ function _applyJustifiedLayout(gridEl) {
     gap,
     // Fix 2026-05-29: maxItemsPerRow 제거 — 자연 알고리즘 (사용자 발견 + ChatGPT/Codex)
     maxItemsPerRow: 0,
-    // 2026-05-30 (사용자 보고): "30% 정도는 1줄에 1개씩 보여줬으면"
-    //   16:9 영상/풍경 사진은 단독 row → 큰 화면 + 잘림 없음.
-    //   세로 사진 (aspect < 1.4) 은 그대로 묶음.
-    wideRatioThreshold: 1.4,
-    // landscape 단독 row cap — 모바일은 widescreen 도 _크게_ (full width 까지)
-    //   wide cell 단독 시 height = width/ratio = width/1.78 ≈ 0.56*width
-    maxRowHeight: Math.round(containerWidth * (isMobile ? 0.95 : 0.62)),
+    // 2026-05-30 (3 AI 만장일치): wide cell 단독 row 는 _모바일 전용_.
+    //   PC 에서 16:9 영상 단독 = 1200×675px 너무 큼 + 800px sprite 흐림 부각.
+    //   PC 는 wideRatioThreshold=0 (비활성) → 자연 알고리즘 2-3열 자연 묶음.
+    //   모바일은 1.55 (16:9 영상만 단독, 4:3 풍경은 묶음).
+    wideRatioThreshold: isMobile ? 1.55 : 0,
+    maxRowHeight: isMobile
+      ? Math.round(containerWidth * 0.72)
+      : 360,
     minRowHeight: Math.round(targetRowHeight * 0.68),
   });
 

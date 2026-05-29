@@ -112,6 +112,17 @@
 
 .gv-cell:active { opacity: 0.85; }
 
+/* 2026-05-30 (3 AI 만장일치): 가로 떨림 차단 — overflow-x:clip + contain.
+ * gv-grid 가 container 보다 1~3px 초과해도 가로 스크롤 생성 X. */
+.gv-root, .gv-grid {
+  max-width: 100%;
+  overflow-x: clip;
+}
+.gv-grid {
+  position: relative;
+  contain: layout paint;
+}
+
 /* 영상 sprite 실패 cell — img 숨김, 검정 배경 + ▶ 만 (2026-05-29 fix) */
 .gv-cell.is-video.is-sprite-fail {
   background: #0B1424;

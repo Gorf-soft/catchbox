@@ -71,13 +71,22 @@ export function justifiedLayout(items, options = {}) {
       if (rowHeight < minRowHeight) rowHeight = minRowHeight;
     }
 
+    // 2026-05-30 (3 AI 만장일치): 마지막 cell 폭 clamp.
+    //   각 cell Math.round 가 누적되어 row 가 containerWidth 1~3px 초과 →
+    //   가로 스크롤바 출몰 → layout 떨림 무한 루프.
+    //   마지막 cell 만 containerWidth - x 로 강제 → 절대 초과 X.
     let x = 0;
-    for (const entry of row) {
-      const w = rowHeight * ratioOf(entry.item);
+    for (let idx = 0; idx < row.length; idx++) {
+      const entry = row[idx];
+      const isLastInRow = idx === row.length - 1;
+      const boxX = Math.round(x);
+      const w = isLastInRow
+        ? Math.max(1, containerWidth - boxX)
+        : Math.round(rowHeight * ratioOf(entry.item));
       boxes.push({
-        x: Math.round(x),
+        x: boxX,
         y: Math.round(y),
-        w: Math.round(w),
+        w,
         h: Math.round(rowHeight),
         index: entry.index,
       });

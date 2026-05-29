@@ -46,30 +46,9 @@
   font-size: 13px;
 }
 
-/* ── 카톡 전용 sticky 풀스크린 (Fix 2026-05-29) ────────
-   body.kakao-fs 클래스 시: position: fixed 폐기 + sticky.
-   body scroll 살아있음 → 사용자가 위로 swipe → 카톡이 frame 접음.
-   ChatGPT/Codex 만장일치 패턴.
-   ──────────────────────────────────────────────────── */
-body.kakao-fs {
-  overflow-y: auto !important;
-  min-height: calc(100dvh + 160px);   /* scroll spacer — 카톡 frame 접기 trigger */
-}
-body.kakao-fs .view-container.is-fullscreen {
-  position: absolute !important;
-  inset: auto 0 0 0 !important;
-  top: 0 !important;
-  height: auto !important;
-  min-height: calc(100dvh + 160px) !important;
-  overflow: visible !important;
-}
-body.kakao-fs .fs-root {
-  position: sticky !important;
-  top: 0 !important;
-  height: 100dvh !important;
-  min-height: 100dvh !important;
-  inset: auto !important;
-}
+/* 2026-05-30 (3 AI 만장일치): body.kakao-fs sticky 패턴 _완전 폐기_.
+ * 옛 share_files.html 라이트박스 = fixed overlay 만으로 충분.
+ * 카톡 자체 풀스크린 동작에 우리 코드 _안 끼어들기_. */
 
 /* ── 헤더 ─────────────────────────────────────────── */
 .fs-header {
@@ -145,7 +124,8 @@ body.kakao-fs .fs-root {
   touch-action: pan-y;
 }
 
-/* 사진 — _브라우저 안에서 최대화_, 원본 비율 보존 */
+/* 사진 — _브라우저 안에서 최대화_, 원본 비율 보존.
+ * 2026-05-30 (3 AI 만장일치): transform:none !important — pinch-zoom 폐기 후 누적 방지. */
 .fs-photo {
   max-width: 100%;
   max-height: 100%;
@@ -155,7 +135,7 @@ body.kakao-fs .fs-root {
   display: block;
   user-select: none;
   -webkit-user-drag: none;
-  will-change: transform;
+  transform: none !important;
   cursor: default;
 }
 .fs-photo[hidden] { display: none; }
@@ -208,16 +188,21 @@ body.kakao-fs .fs-root {
   .fs-arrow-next { right: 8px; }
 }
 
-/* 자동 숨김 — UI 비활성 시 화살표/헤더 fade out (푸터 제거됨 2026-05-29) */
-.view-container.is-fullscreen .fs-header,
-.view-container.is-fullscreen .fs-arrow {
+/* 2026-05-30 (3 AI 만장일치): 화살표는 _항상 클릭 가능_.
+ *   옛: auto-hide 시 fs-arrow pointer-events:none → "왼쪽 누르려고 하면 숨어버려" 버그.
+ *   새: 헤더만 fade, 화살표는 항상 보임 + 클릭 가능. z-index 30 으로 stage 위. */
+.view-container.is-fullscreen .fs-header {
   opacity: 0;
   pointer-events: none;
 }
-.view-container.is-fullscreen.is-ui-visible .fs-header,
-.view-container.is-fullscreen.is-ui-visible .fs-arrow {
+.view-container.is-fullscreen.is-ui-visible .fs-header {
   opacity: 1;
   pointer-events: auto;
+}
+.fs-arrow {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  z-index: 30 !important;
 }
 
 /* preload host — 화면 밖 hidden img 들 */

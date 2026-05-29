@@ -14,19 +14,23 @@
 }
 
 * { box-sizing: border-box; }
-/* Phase G-6 (2026-05-29): body scroll _살리기_ — 옛 share_files.html 패턴.
-   카톡 인앱 웹뷰는 vertical scroll gesture 감지 시 frame 자동 접음. body 가
-   overflow:hidden 이면 카톡이 접을 계기 X. 100dvh 로 모바일 주소창 동적 대응.
-   reference: memory/reference_kakao_webview_frame_collapse.md */
+/* 2026-05-30 (3 AI 만장일치 자문): 옛 share_files.html 라이트 패턴 회귀.
+ *   - scrollbar-gutter:stable → scrollbar 출몰로 인한 layout 떨림 차단
+ *   - overflow-x: clip → 가로 스크롤바 출몰 원천 차단 (1~3px 누적 overflow 대응)
+ *   - overflow-y: auto 유지 → 카톡 frame 접힘 동작 보존
+ */
+html {
+  scrollbar-gutter: stable;
+}
 html, body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  height: auto;            /* 옛 height: 100% 폐기 */
+  height: auto;
   background: var(--cb-bg);
   color: var(--cb-ink);
-  overflow-x: hidden;
-  overflow-y: auto;         /* 옛 overflow: hidden 폐기 — 카톡 frame 접힘 트리거 */
+  overflow-x: clip;
+  overflow-y: auto;
 }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo",
