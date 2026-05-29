@@ -32,6 +32,9 @@ export function justifiedLayout(items, options = {}) {
   const gap = options.gap ?? 4;
   const maxRowHeight = options.maxRowHeight || Math.round(targetRowHeight * 1.5);
   const minRowHeight = options.minRowHeight || Math.round(targetRowHeight * 0.7);
+  // Phase G-4 (2026-05-29 ChatGPT Codex 권장): 모바일 row 최대 N장 강제.
+  //   targetRowHeight 만으론 보장 불가. 모바일에서 maxItemsPerRow: 2 로 깔끔히 컷.
+  const maxItemsPerRow = options.maxItemsPerRow || 0;   // 0 = 무제한
 
   const boxes = [];
   let row = [];
@@ -84,7 +87,9 @@ export function justifiedLayout(items, options = {}) {
     row.push({ item: it, index: i });
     const ratioSum = row.reduce((s, r) => s + ratioOf(r.item), 0);
     const naturalWidth = ratioSum * targetRowHeight + gap * (row.length - 1);
-    if (naturalWidth >= containerWidth) {
+    // Phase G-4: maxItemsPerRow 도달 또는 naturalWidth 도달 → flush
+    const reachCount = maxItemsPerRow && row.length >= maxItemsPerRow;
+    if (naturalWidth >= containerWidth || reachCount) {
       flushRow(false);
     }
   }
