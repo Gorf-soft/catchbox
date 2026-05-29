@@ -153,6 +153,8 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
   <button class="tab" data-tab="fs">풀스크린</button>
   <button class="tab" data-tab="compare">side-by-side</button>
   <button class="tab" data-tab="zoom">100% crop</button>
+  <button class="tab" data-tab="icc">🎨 ICC 비교</button>
+  <button class="tab" data-tab="catchbox">⭐ 캐치박스 권장</button>
   <button class="tab" data-tab="meta">메타데이터</button>
 </div>
 
@@ -219,6 +221,69 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
   <div class="zoom-grid" id="zoom-grid"></div>
 </div>
 
+<!-- panel: icc — ICC 보존 vs 미보존 -->
+<div class="panel" data-panel="icc">
+  <h2>🎨 ICC 프로필 보존 vs 미보존</h2>
+  <p class="note">
+    원본 갤럭시 사진에 _DCI-P3 ICC 프로필 632 bytes_ 포함. 옛 우리 변환은 ICC 빠짐 → 색감 _물빠짐_ 가능.<br>
+    <strong>차이는 DCI-P3 wide gamut 디스플레이</strong> (최신 갤럭시 S22+ / Galaxy Tab S8+ / iPhone 11+ / MacBook 2016+ / iPad Pro / 최근 4K 모니터) 에서만 명확.
+    sRGB 모니터/구형 폰은 거의 차이 안 보임.
+  </p>
+  <p class="note" style="color: var(--warn);">
+    ⚠ 좌측 카드 = 옛 변환 (ICC X) / 우측 카드 = ChatGPT 권장 (ICC 보존 + UnsharpMask).
+    같은 사이즈/품질이라도 색감/디테일 차이 확인 가능.
+  </p>
+
+  <h3>960px Q82 — Grid 후보</h3>
+  <div class="compare-grid" id="icc-960"></div>
+
+  <h3>2048px Q85 — Preview 표준</h3>
+  <div class="compare-grid" id="icc-2048"></div>
+
+  <h3>2560px Q88 — 캐치박스 4K 권장</h3>
+  <div class="compare-grid" id="icc-2560"></div>
+</div>
+
+<!-- panel: catchbox — ChatGPT 권장 모드 -->
+<div class="panel" data-panel="catchbox">
+  <h2>⭐ ChatGPT 추천 캐치박스 모드</h2>
+  <p class="note">
+    <strong>960 grid (Q82, ICC, UnsharpMask) + 2560 preview (Q88, ICC, UnsharpMask) + 줌 시 원본 JPG</strong><br>
+    카톡의 _압축 공유 사진_ 대비 "이건 다른 앨범이다" 체감을 만드는 조합.
+    Lanczos resize + 약한 sharpen (radius 0.6, percent 45, threshold 2) — 얼굴 halo 없이 _쨍한_ 느낌.
+  </p>
+
+  <h3>1) 격자 — 960px Q82 (ICC + Sharp)</h3>
+  <div class="gv-label">
+    <div><span class="name">960px Q82 ICC+Sharp</span></div>
+    <div class="stat" id="stat-cb-960"></div>
+  </div>
+  <div class="gv-grid" id="cb-grid"></div>
+
+  <h3>2) 클릭 → 풀스크린 — 2560px Q88 (ICC + Sharp)</h3>
+  <div class="fs-wrap"><img id="cb-fs" src=""></div>
+  <div class="fs-info" id="cb-fs-info"></div>
+
+  <h3>3) 핀치 줌 → 원본 4000px JPG</h3>
+  <div class="fs-wrap"><img id="cb-orig" src=""></div>
+  <div class="fs-info" id="cb-orig-info"></div>
+
+  <h3>📊 LTE 망 누적 시간 (실제 변환 평균)</h3>
+  <div class="speed-card">
+    <div class="stitle" style="color: var(--acc);">⭐ 캐치박스 권장 = 960 ICC + 2560 ICC + 원본 JPG</div>
+    <div class="stat">
+      • 격자 50장 × 122 KB (ICC+Sharp 평균) = 6.1 MB · LTE 2.4초<br>
+      • 풀스크린 1장 = 911 KB · LTE 365 ms<br>
+      • 줌 1.8x+ 시 원본 1장 = 3.5 MB · LTE 1.4초<br>
+      <strong>첫 진입 ~2.4초, 풀스크린 진입 즉시, 줌 1.4초</strong>
+    </div>
+  </div>
+  <div class="speed-card">
+    <div class="stitle" style="color: var(--sub);">참고: 카톡 앨범</div>
+    <div class="stat">사진 _2048px JPG Q75_ 강제 압축. 색감 sRGB로 변환 (ICC 무시). 4K 원본 못 봄.</div>
+  </div>
+</div>
+
 <!-- panel: meta -->
 <div class="panel" data-panel="meta">
   <h2>변환 결과 + 예상 fetch 시간</h2>
@@ -275,6 +340,10 @@ const SIZE_META = [
   { id: '2048_q80', size: 2048, q: 80, kb: 373.7, note: '' },
   { id: '2048_q85', size: 2048, q: 85, kb: 481.7, note: '⭐ ChatGPT/Codex preview', acc: true },
   { id: '2560_q82', size: 2560, q: 82, kb: 594.7, note: '4K 모니터 권장' },
+  // ChatGPT 권장 ICC + Sharp 보존본
+  { id: '960_icc_q82_sharp',  size: 960,  q: 82, kb: 122.0, note: '⭐ 캐치박스 grid (ICC+Sharp)', acc: true },
+  { id: '2048_icc_q85_sharp', size: 2048, q: 85, kb: 526.3, note: '캐치박스 preview fallback (ICC+Sharp)', acc: true },
+  { id: '2560_icc_q88_sharp', size: 2560, q: 88, kb: 911.7, note: '⭐ 캐치박스 preview (ICC+Sharp)', acc: true },
 ];
 const ORIG_KB = { p1: 3306, p2: 4454, p3: 2826 };
 
@@ -407,6 +476,63 @@ function renderMeta() {
   `;
 }
 
+// ── ICC 비교 ──────────────────────────────────────────
+const ICC_PAIRS = [
+  // [size, q_normal, suffix_normal, q_icc, suffix_icc, container_id]
+  [960,  80, '960_q80',  82, '960_icc_q82_sharp',  'icc-960'],
+  [2048, 85, '2048_q85', 85, '2048_icc_q85_sharp', 'icc-2048'],
+  [2560, 82, '2560_q82', 88, '2560_icc_q88_sharp', 'icc-2560'],
+];
+function renderIcc() {
+  for (const [size, qN, sN, qI, sI, cid] of ICC_PAIRS) {
+    const el = document.getElementById(cid);
+    if (!el) continue;
+    el.innerHTML = `
+      <div class="compare-card">
+        <div class="clabel">
+          <div><span class="ctitle">${size}px Q${qN}</span> · <span style="color: var(--sub);">ICC ❌</span></div>
+          <div class="csub">옛 변환 (색감 sRGB 변환됨)</div>
+        </div>
+        <img loading="lazy" src="img/${curPhoto}_${sN}.webp">
+      </div>
+      <div class="compare-card is-pick">
+        <div class="clabel">
+          <div><span class="ctitle">${size}px Q${qI}</span> · <span style="color: var(--acc);">ICC ✅ + Sharp</span></div>
+          <div class="csub">ChatGPT 권장 (DCI-P3 그대로)</div>
+        </div>
+        <img loading="lazy" src="img/${curPhoto}_${sI}.webp">
+      </div>
+    `;
+  }
+}
+
+// ── 캐치박스 권장 모드 ────────────────────────────────
+const CB_KB_960  = { p1: 104, p2: 149, p3: 113 };
+const CB_KB_2560 = { p1: 671, p2: 1143, p3: 921 };
+function renderCatchbox() {
+  // grid
+  const g = document.getElementById('cb-grid');
+  if (g) {
+    g.innerHTML = Array.from({length: 8}, () =>
+      `<img loading="lazy" src="img/${curPhoto}_960_icc_q82_sharp.webp">`
+    ).join('');
+  }
+  const s1 = document.getElementById('stat-cb-960');
+  if (s1) s1.textContent = `${CB_KB_960[curPhoto]} KB · LTE ${fmtMs(CB_KB_960[curPhoto], 20)}`;
+
+  // preview
+  const fs = document.getElementById('cb-fs');
+  if (fs) fs.src = `img/${curPhoto}_2560_icc_q88_sharp.webp`;
+  const fsi = document.getElementById('cb-fs-info');
+  if (fsi) fsi.textContent = `2560px WebP Q88 + ICC + Sharp · ${CB_KB_2560[curPhoto]} KB · LTE ${fmtMs(CB_KB_2560[curPhoto], 20)}`;
+
+  // original
+  const og = document.getElementById('cb-orig');
+  if (og) og.src = `img/${curPhoto}_orig.jpg`;
+  const ogi = document.getElementById('cb-orig-info');
+  if (ogi) ogi.textContent = `원본 JPG 4000×3000 · ${ORIG_KB[curPhoto]} KB · LTE ${fmtMs(ORIG_KB[curPhoto], 20)}`;
+}
+
 function render() {
   const cur = document.querySelector('.panel.is-active').dataset.panel;
   if (cur === 'grid') renderGrid();
@@ -414,6 +540,8 @@ function render() {
   else if (cur === 'zoom') renderZoom();
   else if (cur === 'fs') renderFs();
   else if (cur === 'meta') renderMeta();
+  else if (cur === 'icc') renderIcc();
+  else if (cur === 'catchbox') renderCatchbox();
 }
 
 render();
