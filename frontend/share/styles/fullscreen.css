@@ -218,6 +218,41 @@
 .fs-act[data-act="like"].is-mine .fs-act-icon  { color: #F87171; }
 .fs-act[data-act="like"].is-mine .fs-act-count { color: #F87171; }
 
+/* 4K 원본 버튼 — 강조 (2026-05-29) */
+.fs-act-original {
+  background: rgba(56, 189, 248, 0.15) !important;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-radius: 999px;
+  padding: 4px 10px !important;
+  margin-right: 4px;
+}
+.fs-act-original .fs-act-icon {
+  font-size: 11px !important;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: var(--cb-accent);
+}
+.fs-act-original .fs-act-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cb-accent);
+  line-height: 1;
+}
+.fs-toolbar .fs-act-original {
+  flex-direction: row;
+  gap: 4px;
+}
+.fs-act-original:hover { background: rgba(56, 189, 248, 0.25) !important; }
+.fs-act-original.is-loading { opacity: 0.6; animation: fs-orig-pulse 1.2s ease-in-out infinite; }
+@keyframes fs-orig-pulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+@media (max-width: 600px) {
+  .fs-act-original { padding: 4px 8px !important; }
+  .fs-act-original .fs-act-label { display: inline; }
+}
+
 /* ── HEVC 변환 안내 카드 (Fix 2026-05-29) ─────────── */
 .fs-video-card {
   position: absolute;

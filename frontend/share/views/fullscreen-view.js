@@ -88,6 +88,10 @@ function _renderShell(folderName) {
         <div class="fs-title">${_esc(folderName || "캐치박스 4K 원본앨범")}</div>
         <div class="fs-meta" id="fs-meta"></div>
         <div class="fs-toolbar">
+          <button class="fs-act fs-act-original" data-act="original" aria-label="4K 원본" id="fs-act-original">
+            <span class="fs-act-icon">4K</span>
+            <span class="fs-act-label">원본</span>
+          </button>
           <button class="fs-act" data-act="like" aria-label="좋아요">
             <span class="fs-act-icon">❤</span>
             <span class="fs-act-count" id="fs-like-count">0</span>
@@ -175,26 +179,53 @@ function _updatePreloadWindow() {
   _trimDecodedCache(keep);
 }
 
-// Phase G-2: 줌이 임계치 넘으면 원본으로 백그라운드 upgrade
-function _maybeUpgradeToOriginal() {
+// 사용자 명시 (2026-05-29) — share_files.js 패턴을 v6 에 적용:
+//   "사용자가 '원본을 보고 싶다'는 의도를 보이는 첫 순간에 바로 원본 로딩 시작"
+//   "Ctrl+wheel 첫 1회부터", "더블탭", "pinch scale > 1.03", "원본 버튼" 4 트리거.
+//   임계 1.8 폐기 → reason 으로 들어오면 _즉시_ 원본 로딩.
+//
+// sequence id: 다음 사진으로 넘어가면 _origSeq 증가 → 이전 사진의 늦은 load 무시.
+let _origSeq = 0;
+let _origPath = null;
+let _origLoading = false;
+let _origLoaded = false;
+
+function _resetOriginalState() {
+  _origSeq++;
+  _origPath = null;
+  _origLoading = false;
+  _origLoaded = false;
+}
+
+function _ensureOriginalLoaded(reason) {
+  const p = _photos[_idx];
+  if (!p || p.type === "video") return;
+  if (_origLoaded || _origLoading) return;
   if (!_imgEl || _imgEl.hidden) return;
-  if (_scale < 1.8) return;
-  const url = _imgEl.dataset.originalSrc;
-  if (!url) return;
-  if (_imgEl.dataset.upgraded === "1") return;
-  _imgEl.dataset.upgraded = "1";
+
+  _origLoading = true;
+  _origPath = p.path;
+  const seq = _origSeq;
+  const url = _photoOriginalUrl(p);
+
   const hi = new Image();
   hi.decoding = "async";
-  hi.src = url;
-  const done = (hi.decode ? hi.decode() : new Promise((res, rej) => {
-    hi.onload = res; hi.onerror = rej;
+  // Chrome 의 fetchPriority — 사용자가 원본 의도 표시했으니 high 우선
+  try { hi.fetchPriority = "high"; } catch {}
+  const done = (hi.decode ? (hi.src = url, hi.decode()) : new Promise((res, rej) => {
+    hi.onload = res; hi.onerror = rej; hi.src = url;
   }));
   done.then(() => {
-    if (_imgEl && _imgEl.dataset.originalSrc === url) {
-      _imgEl.src = url;
-    }
+    if (seq !== _origSeq) return;           // 다른 사진으로 넘어감
+    const cur = _photos[_idx];
+    if (!cur || cur.path !== p.path) return; // 인덱스 바뀜
+    _origLoaded = true;
+    _origLoading = false;
+    if (_imgEl) _imgEl.src = url;
+    // _showToast(`원본 화질 (${reason})`);   // 디버그 시
   }).catch(() => {
-    if (_imgEl) _imgEl.dataset.upgraded = "";  // 다음 줌에서 재시도
+    if (seq !== _origSeq) return;
+    _origLoading = false;
   });
 }
 
@@ -334,18 +365,14 @@ function _goTo(newIdx) {
     if (_imgEl) {
       _imgEl.hidden = false;
       _imgEl.decoding = "async";
-      // Phase G-2: 1600px preview 먼저, 원본 URL 만 dataset 에 저장 (줌 시 swap)
+      // Phase G-2 + 2026-05-29: 1600px preview 먼저, 원본 sequence id 리셋
+      _resetOriginalState();
       const previewUrl = _photoPreviewUrl(p);
-      const originalUrl = _photoOriginalUrl(p);
-      _imgEl.dataset.originalSrc = originalUrl;
-      _imgEl.dataset.upgraded = "";
-      // 이미 decode 된 preview 가 있으면 즉시 swap (깜박임 0)
       const cached = _decoded.get(previewUrl);
       if (cached) {
         cached.finally(() => {
           if (_imgEl && _photos[_idx]?.id === p.id) _imgEl.src = previewUrl;
         });
-        // 동시에 새 src 도 fallback 으로 (cached 가 늦으면)
         _imgEl.src = previewUrl;
       } else {
         _imgEl.src = previewUrl;
@@ -357,6 +384,13 @@ function _goTo(newIdx) {
   _updateCounters(p.id);
   _updateArrows();
   _updatePreloadWindow();
+
+  // 4K 원본 버튼 — 영상이면 숨김, 사진이면 표시 + loading 상태 reset
+  const origBtn = document.getElementById("fs-act-original");
+  if (origBtn) {
+    origBtn.style.display = (p.type !== "video") ? "" : "none";
+    origBtn.classList.remove("is-loading");
+  }
 }
 
 function _goNext() { _goTo(_idx + 1); }
@@ -374,6 +408,18 @@ async function _onAction(act) {
   }
   if (act === "prev") { _goPrev(); return; }
   if (act === "next") { _goNext(); return; }
+  if (act === "original" && p && p.type !== "video") {
+    // 사용자 명시: "원본화질을 숨은 기능으로 만들지 않는 것" — 헤더 명시 버튼
+    _ensureOriginalLoaded("button");
+    // 토스트 — 토글 시각 피드백
+    const btn = document.getElementById("fs-act-original");
+    if (btn) {
+      btn.classList.add("is-loading");
+      // 1.5초 뒤 자동 해제 (load 끝나면 _ensureOriginalLoaded 가 src 교체)
+      setTimeout(() => btn && btn.classList.remove("is-loading"), 1500);
+    }
+    return;
+  }
   if (act === "like" && p) {
     try {
       const { reactionButton } = await import("../components/reaction-button.js");
@@ -509,12 +555,13 @@ export const fullscreenView = {
     _onWheel = (e) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
+        // 사용자 명시 (2026-05-29): Ctrl+wheel 첫 1회부터 원본 로딩 시작 (임계 폐기)
+        _ensureOriginalLoaded("ctrl-wheel");
         const factor = e.deltaY < 0 ? 1.15 : 0.87;
         _scale = Math.max(1, Math.min(8, _scale * factor));
         if (_scale <= 1.01) { _tx = 0; _ty = 0; }
         _applyTransform();
         _scheduleHideControls();
-        _maybeUpgradeToOriginal();   // Phase G-2: 줌 1.8x 이상 시 원본 swap
         return;
       }
       // 줌 상태가 아니면 사진 이동 (휠 ↓ = 다음, 휠 ↑ = 이전)
@@ -572,11 +619,14 @@ export const fullscreenView = {
         _lastClickTs = 0;
         if (_clickTimer) { clearTimeout(_clickTimer); _clickTimer = null; }
         if (_scale > 1.05) { _scale = 1; _tx = 0; _ty = 0; }
-        else { _scale = 2.5; }
+        else {
+          _scale = 2.5;
+          // 사용자 명시: 더블탭 2x 확대 시 원본 즉시 로딩
+          _ensureOriginalLoaded("double-tap");
+        }
         if (_imgEl) _imgEl.style.transition = "transform 0.22s ease";
         _applyTransform();
         setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
-        _maybeUpgradeToOriginal();   // Phase G-2
       } else {
         _lastClickTs = now;
         // 220ms 뒤에 single click 으로 확정
@@ -625,6 +675,11 @@ export const fullscreenView = {
     // ── 초기 진입 ─────────────────────────────────────────
     const upBtn = document.getElementById("fs-act-upload");
     if (upBtn) upBtn.style.display = state.get("allowUpload") ? "" : "none";
+
+    // 4K 원본 버튼 — 영상이면 숨김 (idx 변경 시 _goTo 가 다시 처리)
+    const origBtn = document.getElementById("fs-act-original");
+    const p0 = _photos[_idx];
+    if (origBtn) origBtn.style.display = (p0 && p0.type !== "video") ? "" : "none";
 
     _goTo(_idx);
     _scheduleHideControls();
