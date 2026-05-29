@@ -114,7 +114,7 @@ function _renderShell(folderName) {
 
       <div class="fs-stage" id="fs-stage">
         <img class="fs-photo" id="fs-photo" alt="" draggable="false" hidden>
-        <video class="fs-video" id="fs-video" controls autoplay muted playsinline preload="metadata" hidden></video>
+        <video class="fs-video" id="fs-video" controls autoplay playsinline preload="metadata" hidden></video>
         <button class="fs-arrow fs-arrow-prev" data-act="prev" aria-label="이전">‹</button>
         <button class="fs-arrow fs-arrow-next" data-act="next" aria-label="다음">›</button>
         <div class="fs-preload" id="fs-preload" hidden aria-hidden="true"></div>
@@ -377,12 +377,15 @@ async function _loadVideoWithStatus(p) {
   _hideVideoCard();
   _videoEl.hidden = false;
   // preload=metadata + playsinline 은 markup 에 이미 있음 — Safari/Chrome iOS 도 자동 인식
-  _videoEl.muted = true;
+  // 2026-05-29 (사용자 요청): muted=false 기본. 카톡/SNS 영상도 소리 켜져있는 게 자연.
+  //   Safari/Chrome 모바일 autoplay 정책: muted=false 면 첫 autoplay 차단될 수 있음.
+  //   → 사용자가 controls ▶ 한 번 누르면 site 권한 승인 → 이후 영상 자동 소리 재생.
+  _videoEl.muted = false;
   _videoEl.src = url;
   // load() 호출 안 함 — src 설정 즉시 자동 로드 시작 (load() 추가 호출 시 일부 모바일에서 reset 발생)
   const playP = _videoEl.play();
   if (playP && typeof playP.catch === "function") playP.catch(() => {
-    // autoplay 차단 (Safari 등) — 사용자가 controls 로 ▶ 누르면 재생됨
+    // autoplay 차단 (Safari/Chrome 첫 진입) — controls ▶ 한 번 누르면 됨
   });
 
   // 2) error 이벤트로 transcode 분기 (HEVC 같은 비호환 영상만)
