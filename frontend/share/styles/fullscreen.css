@@ -36,17 +36,14 @@
   overflow: hidden;
 }
 
-/* 2026-05-30 (사용자 보고): 사진 _위에 검정 큰 여백_ 보고 fix.
- *   옛: fs-root 가 position:fixed 중첩 → 일부 viewport 에서 stage 1fr 영역 비대칭.
- *   새: position:absolute + inset:0 + width/height 100% → 부모 가득. */
+/* 2026-05-30 (사용자 보고): 헤더가 grid row 차지해서 stage 작아짐 + 사진 상하 안 꽉.
+ *   해결: grid 폐기. stage 가 viewport 전체 가득. 헤더는 absolute overlay.
+ *   사용자 명시: "상단 메뉴바 사진위에 플로팅". */
 .fs-root {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  grid-template-columns: 1fr;
   background: #000;
   color: #F1F5F9;
   font-size: 13px;
@@ -56,16 +53,20 @@
  * 옛 share_files.html 라이트박스 = fixed overlay 만으로 충분.
  * 카톡 자체 풀스크린 동작에 우리 코드 _안 끼어들기_. */
 
-/* ── 헤더 ─────────────────────────────────────────── */
+/* ── 헤더 — floating overlay (사용자 명시 2026-05-30) ─────
+ * 사진 위에 떠 있음. stage 가 viewport 가득이라 사진 _상하 꽉 차게_ 보임. */
 .fs-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
   padding-top: max(10px, env(safe-area-inset-top));
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
-  position: relative;
-  z-index: 10;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
   transition: opacity 0.25s ease;
 }
 .fs-close {
@@ -116,43 +117,46 @@
 .rb-label { line-height: 1; }
 .rb-i { font-size: 11px; opacity: 0.85; font-style: italic; }
 
-/* ── stage — 사진/영상 + 화살표 ─────────────────────
- * 2026-05-30 (3 AI 자문): grid place-items:center = 사진 정확히 정중앙.
- *   flex align-items:center 와 동일 효과지만 1줄 더 단순. min-height:0 자동.
- *   touch-action: pan-y 유지 → 세로 swipe = 카톡 frame 접기. */
+/* ── stage — viewport 전체. 사진/영상 absolute fill ─────────────
+ * 2026-05-30: 사용자 보고 _확대 짤림_ 원인 = grid place-items + img max-w/h 조합.
+ *   해결: stage absolute fill + img 도 width/height 100% + object-fit:contain
+ *   = 옛 share_files.html 안정 패턴.
+ *   stage 가 viewport 전체 (헤더 위에 까지 깔림 → 헤더는 floating overlay). */
 .fs-stage {
-  position: relative;
-  overflow: hidden;
-  background: #000;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   touch-action: pan-y;
 }
 
-/* 사진 — _브라우저 안에서 최대화_, 원본 비율 보존.
- * 2026-05-30 (3 AI 만장일치): transform:none !important — pinch-zoom 폐기 후 누적 방지. */
+/* 사진 — viewport 전체 안에서 object-fit:contain (옛 share_files 패턴).
+ * 2026-05-30 (사용자 보고): 옛 max-w/h:100% + width:auto 조합이 확대 짤림 유발.
+ *   새: width:100% + height:100% + object-fit:contain → 비율 유지 + letterbox 자연.
+ *   stage 가 viewport 전체라 사진도 viewport 가득 (헤더 위까지).
+ *   transform:none !important — pinch-zoom 폐기 후 누적 방지. */
 .fs-photo {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   display: block;
   user-select: none;
   -webkit-user-drag: none;
   transform: none !important;
-  cursor: default;
+  cursor: pointer;  /* 사진 click = 메뉴 toggle */
 }
 .fs-photo[hidden] { display: none; }
 
-/* 영상 — 동일하게 최대화 */
+/* 영상 — viewport 전체 안에서 contain. */
 .fs-video {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   background: #000;
   display: block;
 }

@@ -710,13 +710,12 @@ export const fullscreenView = {
     };
     stage.addEventListener("wheel", _onWheel, { passive: false });
 
-    // 이미지 클릭 → UI 토글 (더블클릭 zoom 폐기)
-    _imgEl.addEventListener("click", () => {
-      _toggleUi();
-    });
-    // 비디오/배경 click → UI 토글
+    // 2026-05-30 (사용자 보고): 빈 화면 / 사진 어디든 터치 = 메뉴 toggle.
+    //   stage 한 곳에서 통일 — 화살표만 제외 (화살표는 prev/next 동작).
+    //   사진 위 / 영상 위 / letterbox 검정 영역 어디서든 click → _toggleUi.
     stage.addEventListener("click", (e) => {
-      if (e.target.closest(".fs-arrow") || e.target.closest(".fs-photo")) return;
+      // 화살표 click 은 stage capture (위에 등록됨) 에서 처리 — 여기선 무시
+      if (e.target.closest(".fs-arrow")) return;
       _toggleUi();
     });
 
