@@ -49,12 +49,64 @@ router = APIRouter()
 _VIDEO_LOCKS: dict[str, threading.Lock] = {}
 _VIDEO_LOCKS_LOCK = threading.Lock()
 
+# Phase G-3 (2026-05-29): 변환 진행 상태 (cache_key → bool)
+#   /video-probe 가 enqueue 하면 백그라운드 ThreadPool 이 변환 시작.
+#   /video 가 다시 호출되면 캐시 hit / 변환 중 / 완료 분기.
+_VIDEO_TRANSCODING: set[str] = set()
+_VIDEO_TRANSCODING_LOCK = threading.Lock()
+# 백그라운드 큐 worker
+from concurrent.futures import ThreadPoolExecutor as _TPE
+_VIDEO_QUEUE = _TPE(max_workers=2, thread_name_prefix="cb-video-bg")
+
 
 def _get_video_lock(cache_key: str) -> threading.Lock:
     with _VIDEO_LOCKS_LOCK:
         if cache_key not in _VIDEO_LOCKS:
             _VIDEO_LOCKS[cache_key] = threading.Lock()
         return _VIDEO_LOCKS[cache_key]
+
+
+def _is_transcoding(cache_key: str) -> bool:
+    with _VIDEO_TRANSCODING_LOCK:
+        return cache_key in _VIDEO_TRANSCODING
+
+
+def _enqueue_transcode(ffmpeg: str, src: Path, dst: Path) -> bool:
+    """백그라운드 변환 큐에 enqueue. 이미 변환 중 / 캐시 있으면 skip.
+
+    Returns True if newly enqueued, False if already running/cached.
+    """
+    if dst.is_file() and dst.stat().st_size > 0:
+        return False
+    cache_key = str(dst)
+    with _VIDEO_TRANSCODING_LOCK:
+        if cache_key in _VIDEO_TRANSCODING:
+            return False
+        _VIDEO_TRANSCODING.add(cache_key)
+
+    def _bg_run():
+        try:
+            lock = _get_video_lock(cache_key)
+            with lock:
+                if not (dst.is_file() and dst.stat().st_size > 0):
+                    _transcode_to_h264(ffmpeg, src, dst)
+        except Exception as e:
+            logger.warning("[video] bg transcode failed: %s", e)
+        finally:
+            with _VIDEO_TRANSCODING_LOCK:
+                _VIDEO_TRANSCODING.discard(cache_key)
+            # Phase G-5: video lock dict 누수 방지
+            with _VIDEO_LOCKS_LOCK:
+                _VIDEO_LOCKS.pop(cache_key, None)
+
+    try:
+        _VIDEO_QUEUE.submit(_bg_run)
+        return True
+    except Exception as e:
+        with _VIDEO_TRANSCODING_LOCK:
+            _VIDEO_TRANSCODING.discard(cache_key)
+        logger.warning("[video] queue submit failed: %s", e)
+        return False
 
 
 def _creation_flags() -> int:
@@ -182,15 +234,29 @@ def _sprite_path(src: Path, idx: int) -> Path:
 
 
 def _transcode_to_h264(ffmpeg: str, src: Path, dst: Path) -> bool:
-    """HEVC → H.264 (preset veryfast, crf 23). 1080p 1분 분량 ~30s 처리."""
+    """HEVC → H.264 (preset veryfast, crf 23). 1080p 1분 분량 ~30s 처리.
+
+    Phase G-3 (2026-05-29): 브라우저 호환성 옵션 강화 (ChatGPT/Codex 권장):
+      -map 0:v:0 -map 0:a:0?    : 첫 video + 첫 audio (있으면)
+      -pix_fmt yuv420p           : 모든 브라우저 호환
+      -profile:v high -level 4.1 : HD/4K 안전 프로파일
+      -tag:v avc1                : 컨테이너 안 codec tag 명시
+      -sn -dn                    : subtitle / data stream 제거 (재생 방해 방지)
+      -movflags +faststart       : moov atom 앞으로 (브라우저 즉시 재생 가능)
+    """
     if dst.is_file() and dst.stat().st_size > 0:
         return True
     tmp = dst.with_suffix(dst.suffix + ".tmp")
     cmd = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(src),
+        "-map", "0:v:0", "-map", "0:a:0?",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-profile:v", "high", "-level", "4.1",
+        "-tag:v", "avc1",
         "-c:a", "aac", "-b:a", "128k",
+        "-sn", "-dn",
         "-movflags", "+faststart",
         str(tmp),
     ]
@@ -299,13 +365,22 @@ async def video_probe(token: str, request: Request, rel: str = ""):
     meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
     if not meta:
         return JSONResponse({"ok": False, "error": "probe_failed"}, status_code=500)
+    codec = meta.get("codec", "")
+    compatible = _is_h264_compatible(codec)
+
+    # Phase G-3: 비호환 codec 면 백그라운드 변환 미리 시작 (사용자 재생 클릭 _전_)
+    if not compatible and ffmpeg:
+        dst = _transcoded_path(src)
+        if not (dst.is_file() and dst.stat().st_size > 0):
+            _enqueue_transcode(ffmpeg, src, dst)
+
     return {
         "ok": True,
-        "codec": meta.get("codec", ""),
+        "codec": codec,
         "width": meta.get("width", 0),
         "height": meta.get("height", 0),
         "duration": meta.get("duration", 0.0),
-        "compatible": _is_h264_compatible(meta.get("codec", "")),
+        "compatible": compatible,
     }
 
 
@@ -342,28 +417,31 @@ async def video_stream(token: str, request: Request, rel: str = ""):
     # 비호환 → 변환 캐시
     dst = _transcoded_path(src)
     cache_key = str(dst)
-    lock = _get_video_lock(cache_key)
 
-    def _do_transcode():
-        with lock:
-            if not (dst.is_file() and dst.stat().st_size > 0):
-                _transcode_to_h264(ffmpeg, src, dst)
-        return dst.is_file() and dst.stat().st_size > 0
+    # Phase G-3 (2026-05-29): 캐시 있으면 즉시, 변환 중이면 202, 없으면 큐 추가 + 202
+    if dst.is_file() and dst.stat().st_size > 0:
+        return FileResponse(
+            str(dst),
+            media_type="video/mp4",
+            headers={
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
 
-    ok = await asyncio.to_thread(_do_transcode)
-    if not ok:
-        # 변환 실패 — 원본 stream 폴백 (브라우저가 못 재생하면 media-player fallback)
-        from backend.api_share import share_stream_api
-        return await share_stream_api(token, request, rel)
+    if _is_transcoding(cache_key):
+        return JSONResponse(
+            {"ok": False, "status": "transcoding",
+             "message": "영상을 브라우저용으로 변환 중이에요. 잠시 후 다시 재생해주세요."},
+            status_code=202,
+        )
 
-    # 변환 캐시 stream (Range 지원)
-    return FileResponse(
-        str(dst),
-        media_type="video/mp4",
-        headers={
-            "Accept-Ranges": "bytes",
-            "Cache-Control": "private, max-age=3600",
-        },
+    # 큐에 enqueue + 즉시 202 반환
+    _enqueue_transcode(ffmpeg, src, dst)
+    return JSONResponse(
+        {"ok": False, "status": "queued",
+         "message": "영상을 브라우저용으로 변환 시작합니다. 잠시 후 다시 재생해주세요."},
+        status_code=202,
     )
 
 
