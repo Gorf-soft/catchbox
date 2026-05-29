@@ -1,10 +1,13 @@
 /**
- * views/grid-view.js — 2단계 격자.
- * INTERFACES.md §5 참고.
+ * views/grid-view.js — _랜딩 뷰_ (구글 포토식).
+ * INTERFACES.md §5.
  *
- * 사진 격자 (auto-fill columns, aspect-ratio 1:1) + 무한 스크롤.
- * 스크롤 ↑ → floating-menu (사진추가/선택저장/댓글기록 3개).
+ * 옛 cover-view 의 gate 제거 (2026-05-29 사용자 결정: "사진 전체보기를 눌러야
+ * 격자가 나오는게 어디있어"). 앨범명/날짜/배지/하위폴더를 헤더로, 그 아래에
+ * 사진 격자 — 한 페이지 안에 모두.
+ *
  * 사진 탭 → fullscreen-view.
+ * 스크롤 ↑ → floating-menu (사진추가/선택저장/댓글기록 3개).
  */
 
 import { apiClient }    from "../core/api-client.js";
@@ -17,6 +20,32 @@ let _loading = false;
 let _hasMore = true;
 let _scrollHandler = null;
 let _lastScrollTop = 0;
+
+function _esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function _renderHeader(state) {
+  const folderName = state.get("folderName") || "공유 앨범";
+  const dateRange = state.get("dateRange") || "";
+  const allowUpload = !!state.get("allowUpload");
+  const subs = state.get("subfolders") || [];
+  return `
+    <header class="gv-header">
+      <h1 class="gv-folder">${_esc(folderName)}</h1>
+      ${dateRange ? `<div class="gv-date">${_esc(dateRange)}</div>` : ''}
+      <div class="gv-badge">⊕ 캐치박스로 공유됨</div>
+      ${subs.length > 0 ? `
+        <div class="gv-subfolders-chip">
+          <button class="gv-chip is-active" data-sub="">전체</button>
+          ${subs.map(s => `<button class="gv-chip" data-sub="${_esc(s.name)}">📁 ${_esc(s.name)}</button>`).join("")}
+        </div>
+      ` : ''}
+    </header>
+  `;
+}
 
 async function _loadMore(state) {
   if (_loading || !_hasMore) return;
@@ -49,7 +78,6 @@ function _appendCells(container, token, key, photos, state) {
   const selected = state.get("selected") || new Set();
 
   const html = photos.map(p => {
-    // 백엔드 thumb endpoint 는 path 받음 (api-client.getThumbUrl signature)
     const thumbUrl = apiClient.getThumbUrl(token, key, p.path, 400);
     return thumbGridCell.render({
       photo: p,
@@ -64,7 +92,6 @@ function _appendCells(container, token, key, photos, state) {
     el.setAttribute("data-bound", "1");
     el.addEventListener("click", async (e) => {
       const photoId = e.currentTarget.dataset.photoId;
-      // 선택 모드 — toggle
       if (state.get("selectMode")) {
         const sel = new Set(state.get("selected") || []);
         if (sel.has(photoId)) sel.delete(photoId);
@@ -75,7 +102,6 @@ function _appendCells(container, token, key, photos, state) {
         if (check) check.textContent = sel.has(photoId) ? "✓" : "";
         return;
       }
-      // 일반 — fullscreen 진입
       const all = (window._gridState || []).map(p => p.id);
       const idx = all.indexOf(photoId);
       const { viewRouter } = await import("../core/view-router.js");
@@ -92,13 +118,42 @@ export const gridView = {
     _lastScrollTop = 0;
     state.set({ photos: [], scrollDirection: "idle" });
 
+    // 하위 폴더 메타가 아직 없으면 1회 fetch (cover-view 의 책임을 흡수)
+    if (!state.get("subfolders") || state.get("subfolders").length === 0) {
+      try {
+        const subs = await apiClient.getSubfolders(state.get("token"), state.get("key"));
+        state.set({ subfolders: subs });
+      } catch (e) {
+        console.warn("[grid] subfolders fetch failed", e);
+      }
+    }
+
     container.innerHTML = `
       <div class="gv-root">
+        ${_renderHeader(state)}
         <div class="gv-grid"></div>
         <div class="gv-loading" id="gv-loading" hidden>더 불러오는 중…</div>
         <div class="gv-end-of-list" id="gv-end" hidden>— 모두 봤어요 —</div>
       </div>
     `;
+
+    // 하위 폴더 chip 클릭 → 격자 필터
+    container.querySelectorAll(".gv-chip").forEach(chip => {
+      chip.addEventListener("click", async (e) => {
+        const sub = e.currentTarget.dataset.sub || null;
+        state.set({ currentSubfolder: sub, photos: [] });
+        _page = 1; _hasMore = true;
+        const gridEl = container.querySelector(".gv-grid");
+        if (gridEl) gridEl.innerHTML = "";
+        await _loadMore(state);
+        const photos = state.get("photos") || [];
+        window._gridState = photos;
+        _appendCells(container, state.get("token"), state.get("key"), photos, state);
+        // 활성 chip 토글
+        container.querySelectorAll(".gv-chip").forEach(c => c.classList.remove("is-active"));
+        e.currentTarget.classList.add("is-active");
+      });
+    });
 
     // 초기 50장 + 즉시 렌더
     await _loadMore(state);
@@ -111,7 +166,7 @@ export const gridView = {
       if (endEl && initial.length > 0) endEl.hidden = false;
     }
 
-    // floating menu 마운트 (3 버튼) — allowUpload 따라 ⬆ 자동 숨김
+    // floating menu
     const allowUpload = !!state.get("allowUpload");
     const fmRoot = document.getElementById("floatingMenu");
     floatingMenu.mount(fmRoot, async (act) => {
@@ -127,7 +182,6 @@ export const gridView = {
       }
     }, { allowUpload });
 
-    // 스크롤 → lazy load + 방향 감지 (플로팅 메뉴)
     _scrollHandler = async (e) => {
       const target = e.target === document
         ? (document.scrollingElement || document.documentElement)
@@ -136,7 +190,6 @@ export const gridView = {
       const scrollHeight = target.scrollHeight;
       const clientHeight = target.clientHeight;
 
-      // 방향 감지 (±2px threshold)
       let dir = state.get("scrollDirection") || "idle";
       if (scrollTop > _lastScrollTop + 2) dir = "down";
       else if (scrollTop < _lastScrollTop - 2) dir = "up";
@@ -144,15 +197,10 @@ export const gridView = {
 
       if (dir !== state.get("scrollDirection")) {
         state.set({ scrollDirection: dir });
-        // 플로팅 메뉴 보임/숨김 — ↑ 스크롤 + scrollTop > 200 일 때만
-        if (dir === "up" && scrollTop > 200) {
-          floatingMenu.show();
-        } else {
-          floatingMenu.hide();
-        }
+        if (dir === "up" && scrollTop > 200) floatingMenu.show();
+        else floatingMenu.hide();
       }
 
-      // 무한 스크롤 — 바닥에서 600px 이내
       if (scrollHeight - (scrollTop + clientHeight) < 600) {
         if (_hasMore && !_loading) {
           const loadingEl = container.querySelector("#gv-loading");
@@ -172,7 +220,6 @@ export const gridView = {
       }
     };
 
-    // viewContainer 와 window 양쪽 모두 청취 (실제 스크롤 컨테이너 환경 차이 대응)
     container.addEventListener("scroll", _scrollHandler, { passive: true });
     window.addEventListener("scroll", _scrollHandler, { passive: true });
   },

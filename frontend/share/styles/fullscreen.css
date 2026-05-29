@@ -1,20 +1,22 @@
 /**
- * styles/fullscreen.css — 3단계 풀스크린 뷰.
- * INTERFACES.md §5, §9 (화질 정책).
+ * styles/fullscreen.css — 풀스크린 (구글 포토식, 다이얼 폐기 2026-05-29).
  *
  * 레이아웃:
- *   ┌─ fs-header ────────────────────────────────────┐
- *   │  [←]  캐치박스 4K 원본앨범    [3000×4000 ℹ]    │
- *   ├─ fs-stage (1 fr) ──────────────────────────────┤
- *   │       원본 4K <img> (pinch-zoom)               │
- *   ├─ fs-dial-slot (108px 모바일 / 우측 세로 PC) ──┤
- *   ├─ fs-actions (footer) ──────────────────────────┤
- *   │  ❤ 💬 ⬆ ⬇ ⋯                                    │
- *   └────────────────────────────────────────────────┘
+ *   ┌─ fs-header  ─ [←]  앨범명           [메타 배지] ─┐
+ *   │                                                  │
+ *   ├─ fs-stage   ─ 사진 (object-fit: contain) ────────┤
+ *   │              [‹]              [›]                 │
+ *   ├─ fs-actions ─ ❤ 💬 ⬆ ⬇ ⋯ ────────────────────────┤
+ *   └──────────────────────────────────────────────────┘
+ *
+ * 핵심:
+ *   - 사진 = max-width 100% + max-height 100% + object-fit: contain
+ *     → _브라우저 안에서 최대화_ (검정 화면 X)
+ *   - transform-origin: center center (옛 0 0 = 왼쪽 위 잘림 버그 fix)
+ *   - 좌/우 floating 화살표 (PC + 모바일 공통)
  */
 
 .view-container.is-fullscreen {
-  /* 풀스크린 진입 시 외부 컨테이너의 padding/border 제거 */
   padding: 0;
   background: #000;
   position: relative;
@@ -25,7 +27,7 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: auto 1fr auto auto;
+  grid-template-rows: auto 1fr auto;
   grid-template-columns: 1fr;
   background: #000;
   color: #F1F5F9;
@@ -39,203 +41,133 @@
   gap: 10px;
   padding: 10px 14px;
   padding-top: max(10px, env(safe-area-inset-top));
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
   position: relative;
   z-index: 10;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.25s ease;
 }
-
 .fs-close {
-  background: transparent;
-  border: 0;
-  color: #fff;
-  font-size: 22px;
-  cursor: pointer;
-  padding: 4px 10px;
-  border-radius: 8px;
+  background: transparent; border: 0; color: #fff;
+  font-size: 22px; cursor: pointer; padding: 4px 10px; border-radius: 8px;
   line-height: 1;
 }
-.fs-close:active { background: rgba(255, 255, 255, 0.1); }
-
+.fs-close:hover { background: rgba(255, 255, 255, 0.08); }
+.fs-close:active { background: rgba(255, 255, 255, 0.16); }
 .fs-title {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 1; font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: rgba(255, 255, 255, 0.95);
 }
-
 .fs-meta { display: flex; align-items: center; }
 
 .rb-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  font-size: 11px;
-  font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; font-size: 11px; font-weight: 500;
   background: rgba(15, 23, 42, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   color: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  letter-spacing: 0.2px;
 }
 .rb-label { line-height: 1; }
-.rb-i {
-  font-size: 11px;
-  opacity: 0.85;
-  font-style: italic;
-}
+.rb-i { font-size: 11px; opacity: 0.85; font-style: italic; }
 
-/* ── stage (photo-strip) ──────────────────────────── */
+/* ── stage — 사진/영상 + 화살표 ───────────────────── */
 .fs-stage {
   position: relative;
   overflow: hidden;
   background: #000;
   min-height: 0;
-}
-
-.ps-strip {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.ps-strip::-webkit-scrollbar { display: none; }
-
-.ps-slide {
-  flex: 0 0 100%;
-  width: 100%;
-  height: 100%;
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.ps-media-wrap {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.ps-media {
+/* 사진 — _브라우저 안에서 최대화_, 원본 비율 보존 */
+.fs-photo {
   max-width: 100%;
   max-height: 100%;
   width: auto;
   height: auto;
   object-fit: contain;
   display: block;
+  user-select: none;
+  -webkit-user-drag: none;
   will-change: transform;
-  /* 원본 압축 X — image-rendering 기본 (smooth) */
+  cursor: default;
 }
+.fs-photo[hidden] { display: none; }
 
-video.ps-media {
-  background: #000;
+/* 영상 — 동일하게 최대화 */
+.fs-video {
   max-width: 100%;
   max-height: 100%;
+  width: auto;
+  height: auto;
+  background: #000;
+  display: block;
 }
+.fs-video[hidden] { display: none; }
 
-/* ── 다이얼 slot ──────────────────────────────────── */
-.fs-dial-slot {
-  position: relative;
-  height: 84px;
-  background: rgba(15, 23, 42, 0.5);
+/* ── 좌/우 floating 화살표 ───────────────────────── */
+.fs-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 52px; height: 52px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.55);
+  color: #fff;
+  font-size: 32px;
+  line-height: 0.9;
+  cursor: pointer;
+  z-index: 5;
+  display: flex; align-items: center; justify-content: center;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: background 0.15s ease, transform 0.12s ease, opacity 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+  font-family: -apple-system, "Segoe UI Symbol", sans-serif;
+  padding: 0 0 6px 0;
+}
+.fs-arrow-prev { left: 16px; }
+.fs-arrow-next { right: 16px; }
+.fs-arrow:hover  { background: rgba(15, 23, 42, 0.75); }
+.fs-arrow:active { transform: translateY(-50%) scale(0.93); }
+
+/* 모바일 — 화살표 조금 작게 */
+@media (max-width: 480px) {
+  .fs-arrow {
+    width: 42px; height: 42px;
+    font-size: 26px;
+  }
+  .fs-arrow-prev { left: 8px; }
+  .fs-arrow-next { right: 8px; }
 }
 
-.ds-rail {
-  display: flex;
-  overflow: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.ds-rail::-webkit-scrollbar { display: none; }
-
-.ds-rail.ds-horizontal {
-  flex-direction: row;
-  align-items: center;
-  height: 100%;
-  padding: 8px 10px;
-  gap: 6px;
-}
-
-.ds-thumb {
-  flex: 0 0 auto;
-  background: transparent;
-  border: 2px solid transparent;
-  border-radius: 6px;
-  padding: 0;
-  overflow: hidden;
-  cursor: pointer;
-  outline: none;
-  transition: border-color 0.12s ease, transform 0.12s ease;
-}
-.ds-thumb img {
-  display: block;
+/* 자동 숨김 — UI 비활성 시 화살표/헤더/푸터 모두 fade out */
+.view-container.is-fullscreen .fs-header,
+.view-container.is-fullscreen .fs-actions,
+.view-container.is-fullscreen .fs-arrow {
+  opacity: 0;
   pointer-events: none;
-  user-select: none;
 }
-.ds-rail.ds-horizontal .ds-thumb {
-  width: 100px;
-  height: 60px;
-}
-.ds-rail.ds-horizontal .ds-thumb img {
-  width: 100px;
-  height: 60px;
-  object-fit: cover;
-}
-.ds-thumb.is-active {
-  border-color: var(--cb-yellow);
-  transform: scale(1.05);
+.view-container.is-fullscreen.is-ui-visible .fs-header,
+.view-container.is-fullscreen.is-ui-visible .fs-actions,
+.view-container.is-fullscreen.is-ui-visible .fs-arrow {
+  opacity: 1;
+  pointer-events: auto;
 }
 
-/* PC = 우측 세로 */
-@media (min-width: 768px) {
-  .fs-root {
-    grid-template-rows: auto 1fr auto;
-    grid-template-columns: 1fr auto;
-  }
-  .fs-header     { grid-column: 1 / -1; }
-  .fs-stage      { grid-column: 1; grid-row: 2; }
-  .fs-dial-slot.ds-slot-vertical {
-    grid-column: 2; grid-row: 2;
-    height: auto;
-    width: 130px;
-    padding: 0;
-  }
-  .ds-slot-vertical .ds-rail.ds-vertical {
-    flex-direction: column;
-    align-items: center;
-    height: 100%;
-    width: 100%;
-    padding: 12px 8px;
-    gap: 6px;
-  }
-  .ds-slot-vertical .ds-rail.ds-vertical .ds-thumb {
-    width: 100px;
-    height: 60px;
-  }
-  .ds-slot-vertical .ds-rail.ds-vertical .ds-thumb img {
-    width: 100px;
-    height: 60px;
-    object-fit: cover;
-  }
-  .fs-actions    { grid-column: 1 / -1; }
+/* preload host — 화면 밖 hidden img 들 */
+.fs-preload {
+  position: absolute;
+  width: 0; height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
 }
 
 /* ── 액션 footer ──────────────────────────────────── */
@@ -246,87 +178,22 @@ video.ps-media {
   padding: 10px 12px;
   padding-bottom: max(10px, env(safe-area-inset-bottom));
   background: linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.25s ease;
   position: relative;
   z-index: 10;
 }
-
 .fs-act {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  background: transparent;
-  border: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: transparent; border: 0;
   color: rgba(255, 255, 255, 0.95);
-  padding: 6px 14px;
-  border-radius: 10px;
+  padding: 6px 14px; border-radius: 10px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   min-width: 52px;
 }
-.fs-act:active { background: rgba(255, 255, 255, 0.1); }
-.fs-act-icon {
-  font-size: 22px;
-  line-height: 1;
-}
-.fs-act-count {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.2px;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-/* ❤ 누른 상태 (mine = true) */
-.fs-act[data-act="like"].is-mine .fs-act-icon {
-  color: #F87171;
-}
-.fs-act[data-act="like"].is-mine .fs-act-count {
-  color: #F87171;
-}
-
-/* ── 자동 숨김 ─────────────────────────────────────── */
-/* 기본: 보임 (is-ui-visible 클래스가 root container 에 있을 때) */
-.view-container.is-fullscreen .fs-header,
-.view-container.is-fullscreen .fs-dial-slot,
-.view-container.is-fullscreen .fs-actions {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(0);
-}
-.view-container.is-fullscreen.is-ui-visible .fs-header,
-.view-container.is-fullscreen.is-ui-visible .fs-dial-slot,
-.view-container.is-fullscreen.is-ui-visible .fs-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* ── media-player fallback ────────────────────────── */
-.mp-fallback {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.85);
-}
-.mp-fallback-card {
-  text-align: center;
-  padding: 28px;
-  max-width: 360px;
-}
-.mp-fallback-icon { font-size: 38px; margin-bottom: 12px; }
-.mp-fallback-text { font-size: 13px; font-weight: 600; }
-.mp-fallback-sub { font-size: 11px; color: var(--cb-sub); margin-top: 6px; }
-.mp-fallback-retry {
-  margin-top: 16px;
-  padding: 8px 16px;
-  background: var(--cb-accent);
-  color: #0F172A;
-  border: 0;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
+.fs-act:hover  { background: rgba(255, 255, 255, 0.06); }
+.fs-act:active { background: rgba(255, 255, 255, 0.12); }
+.fs-act-icon  { font-size: 22px; line-height: 1; }
+.fs-act-count { font-size: 11px; font-weight: 600; line-height: 1; color: rgba(255, 255, 255, 0.85); }
+.fs-act[data-act="like"].is-mine .fs-act-icon  { color: #F87171; }
+.fs-act[data-act="like"].is-mine .fs-act-count { color: #F87171; }

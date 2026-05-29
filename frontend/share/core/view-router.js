@@ -13,10 +13,9 @@ export const viewRouter = {
     _container = containerEl;
   },
 
-  /** type 감지 → 기본 뷰 (사용자 결정: 사진/혼합 → cover, 영상/파일 → files-like) */
+  /** 진입 시 첫 뷰 — 격자 (구글 포토식, cover gate 폐기 2026-05-29) */
   decideInitial(meta) {
-    // 표지 진입을 기본으로 (구글 포토식)
-    return "cover";
+    return "grid";
   },
 
   async switch(viewName, params = {}) {

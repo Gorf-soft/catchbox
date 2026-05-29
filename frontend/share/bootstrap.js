@@ -104,9 +104,8 @@ async function bootstrap() {
   // 뷰 라우터 init + 진입
   const vc = document.getElementById("viewContainer");
   viewRouter.init(vc);
-  await viewRouter.switch(viewRouter.decideInitial({
-    type: stateStore.get("videoCount") > 0 ? "사진·영상" : "사진",
-  }));
+  // 2026-05-29: 항상 grid 로 진입 (구글 포토식, cover gate 폐기).
+  await viewRouter.switch(viewRouter.decideInitial({}));
 }
 
 bootstrap().catch(e => {

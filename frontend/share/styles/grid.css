@@ -16,6 +16,66 @@
   background: var(--cb-bg);
 }
 
+/* 격자 헤더 — 구글 포토식: 앨범명 / 날짜 / 배지 / 하위 폴더 chip */
+.gv-header {
+  text-align: center;
+  padding: 28px 16px 18px;
+  background: var(--cb-bg);
+}
+.gv-folder {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: var(--cb-ink);
+}
+.gv-date {
+  font-size: 13px;
+  color: var(--cb-sub);
+  margin-bottom: 12px;
+}
+.gv-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--cb-accent);
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  margin-bottom: 14px;
+}
+.gv-subfolders-chip {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.gv-chip {
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--cb-ink);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.gv-chip:hover { background: rgba(148, 163, 184, 0.08); }
+.gv-chip.is-active {
+  background: var(--cb-accent);
+  color: #0F172A;
+  border-color: var(--cb-accent);
+  font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .gv-header { padding: 36px 16px 22px; }
+  .gv-folder { font-size: 32px; }
+  .gv-date { font-size: 14px; }
+}
+
 .gv-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

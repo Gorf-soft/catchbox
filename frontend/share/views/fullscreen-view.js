@@ -1,50 +1,54 @@
 /**
- * views/fullscreen-view.js — 3단계 풀스크린 뷰.
- * INTERFACES.md §5, §0-12 (압축 X), §0-13 (무한 줌).
+ * views/fullscreen-view.js — 풀스크린 사진/영상 뷰어.
+ * INTERFACES.md §5 + 사용자 결정 (2026-05-29 재설계).
  *
- * 구조:
- *   ┌─[← 닫기]  캐치박스 4K 원본앨범          [3000×4000 · 5.3MB ℹ]─┐
- *   │                                                                  │
- *   │                                                                  │
- *   │              <원본 4K 사진/영상 — pinch-zoom>                    │
- *   │                                                                  │
- *   │                                                                  │
- *   ├─다이얼 (모바일=하단 가로 / PC=우측 세로)──────────────────────┤
- *   ├─❤ 8       💬 3       ⬆        ⬇        ⋯─────────────────────┤
- *   └──────────────────────────────────────────────────────────────────┘
+ * 사용자 명시 (2026-05-29):
+ *   - 다이얼 스크럽 _전면 폐기_ (구글 포토에도 없음, 협의된 적 없음)
+ *   - PC: 마우스 휠 ↓ = 다음, ↑ = 이전 (단, Ctrl+휠 = 줌)
+ *   - PC: 사진 좌/우 floating 화살표
+ *   - 모바일: 스와이프 = 이동, 좌/우 floating 화살표
+ *   - 줌: Ctrl + 휠 ↑ = 줌인, Ctrl + 휠 ↓ = 줌아웃
+ *   - 줌 상태: 좌클릭 드래그 = pan
+ *   - 더블클릭 = 기본 사이즈 토글
+ *   - 사진은 _브라우저 안에서 최대화_ (object-fit: contain), 원본 그대로는 _다운로드만_
+ *   - 한번에 다 로드 X. 현재 ± 2~3 만 preload (lazy)
  *
- * 사용자 결정:
- *   - 카톡 웹뷰는 자체 frame 자동 숨김 (스크롤 ↑) → 우리는 우리 UI 만
- *   - 5 버튼 자리 = ❤ 💬 ⬆ ⬇ ⋯ (부록 A 확정)
- *   - 더블탭 → ❤ 좋아요 토글 (구글 포토 식)
- *   - ⬇ = download-handler (Chrome 차단 회피)
- *   - ⋯ 더보기 = "전체 저장 / 앨범 추가" (Phase 후속)
- *
- * 모듈:
- *   - photo-strip (CSS scroll-snap horizontal)
- *   - pinch-zoom  (각 슬라이드 <img> 에 attach)
- *   - dial-strip  (양방향 동기)
- *   - resolution-badge (우상단)
- *   - media-player (영상)
- *   - auto-hide-controller (3초 후 숨김)
- *   - reaction-button + counter (Phase C-4)
- *   - comment-sheet (Phase C-4)
+ * 5 액션 버튼 (footer) — 부록 A 그대로:
+ *   ❤ 좋아요 / 💬 댓글 / ⬆ 사진추가 / ⬇ 내려받기 / ⋯ 더보기
  */
 
-import { apiClient }         from "../core/api-client.js";
-import { autoHideController } from "../core/auto-hide-controller.js";
-import { photoStrip }         from "../components/photo-strip.js";
-import { dialStrip }          from "../components/dial-strip.js";
-import { pinchZoom }          from "../components/pinch-zoom.js";
-import { resolutionBadge }    from "../components/resolution-badge.js";
+import { apiClient }      from "../core/api-client.js";
+import { resolutionBadge } from "../components/resolution-badge.js";
 
-let _mounted = null;
+let _container = null;
 let _state = null;
-let _strip = null;
-let _dial = null;
-let _autoHide = null;
-let _pzInstances = new Map();   // photoId → zoom instance
+
+// 사진 표시 상태
+let _photos = [];
+let _idx = 0;
+let _imgEl = null;
+let _videoEl = null;
+let _preloadHost = null;
+const PRELOAD_RADIUS = 3;
+
+// 줌/팬 상태
+let _scale = 1;
+let _tx = 0;
+let _ty = 0;
+let _isPanning = false;
+let _panSx = 0, _panSy = 0;
+let _panTx0 = 0, _panTy0 = 0;
+let _lastClickTs = 0;
+
+// 터치/스와이프 상태
+let _touchStartX = 0;
+let _touchStartY = 0;
+let _touchActive = false;
+
+// 키보드 / wheel / 리스너 정리용
 let _onKeyDown = null;
+let _onWheel = null;
+let _hideTimer = null;
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -52,9 +56,10 @@ function _esc(s) {
   }[c]));
 }
 
-function _isPC(state) {
-  const env = state.get("env") || {};
-  return !!env.isPC;
+function _photoUrl(p) {
+  if (!p) return "";
+  if (p.type === "video") return apiClient.getVideoUrl(_state.get("token"), _state.get("key"), p.path);
+  return apiClient.getPhotoUrl(_state.get("token"), _state.get("key"), p.path);
 }
 
 function _renderShell(folderName) {
@@ -66,26 +71,30 @@ function _renderShell(folderName) {
         <div class="fs-meta" id="fs-meta"></div>
       </header>
 
-      <div class="fs-stage" id="fs-stage"></div>
-
-      <div class="fs-dial-slot" id="fs-dial-slot"></div>
+      <div class="fs-stage" id="fs-stage">
+        <img class="fs-photo" id="fs-photo" alt="" draggable="false" hidden>
+        <video class="fs-video" id="fs-video" controls playsinline preload="metadata" hidden></video>
+        <button class="fs-arrow fs-arrow-prev" data-act="prev" aria-label="이전">‹</button>
+        <button class="fs-arrow fs-arrow-next" data-act="next" aria-label="다음">›</button>
+        <div class="fs-preload" id="fs-preload" hidden aria-hidden="true"></div>
+      </div>
 
       <footer class="fs-actions" id="fs-actions">
-        <button class="fs-act" data-act="like"     aria-label="좋아요">
+        <button class="fs-act" data-act="like" aria-label="좋아요">
           <span class="fs-act-icon">❤</span>
           <span class="fs-act-count" id="fs-like-count">0</span>
         </button>
-        <button class="fs-act" data-act="comment"  aria-label="댓글">
+        <button class="fs-act" data-act="comment" aria-label="댓글">
           <span class="fs-act-icon">💬</span>
           <span class="fs-act-count" id="fs-comment-count">0</span>
         </button>
-        <button class="fs-act" data-act="upload"   aria-label="사진 추가" id="fs-act-upload">
+        <button class="fs-act" data-act="upload" aria-label="사진 추가" id="fs-act-upload">
           <span class="fs-act-icon">⬆</span>
         </button>
         <button class="fs-act" data-act="download" aria-label="내려받기">
           <span class="fs-act-icon">⬇</span>
         </button>
-        <button class="fs-act" data-act="more"     aria-label="더보기">
+        <button class="fs-act" data-act="more" aria-label="더보기">
           <span class="fs-act-icon">⋯</span>
         </button>
       </footer>
@@ -93,72 +102,49 @@ function _renderShell(folderName) {
   `;
 }
 
-async function _onAction(act) {
-  if (!_state || !_mounted) return;
-  const photos = window._gridState || _state.get("photos") || [];
-  const idx = _state.get("currentPhotoIdx") || 0;
-  const p = photos[idx];
+// 줌/팬 transform 적용
+function _applyTransform() {
+  const target = _imgEl && !_imgEl.hidden ? _imgEl : null;
+  if (!target) return;
+  target.style.transform = `translate3d(${_tx}px, ${_ty}px, 0) scale(${_scale})`;
+  target.style.transformOrigin = "center center";
+}
 
-  if (act === "close") {
-    const { viewRouter } = await import("../core/view-router.js");
-    viewRouter.switch("grid");
-    return;
-  }
-  if (act === "like" && p) {
-    try {
-      const { reactionButton } = await import("../components/reaction-button.js");
-      if (reactionButton && reactionButton.toggle) {
-        await reactionButton.toggle(_state, p.id);
-        _updateCounters(p.id);
-      }
-    } catch (e) {
-      console.warn("[fullscreen] like failed", e);
+function _resetZoom(animate = true) {
+  _scale = 1; _tx = 0; _ty = 0;
+  if (_imgEl) {
+    if (animate) {
+      _imgEl.style.transition = "transform 0.22s ease";
+      setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
     }
-    return;
-  }
-  if (act === "comment" && p) {
-    try {
-      const { commentSheet } = await import("../components/comment-sheet.js");
-      if (commentSheet && commentSheet.open) commentSheet.open(_state, p.id);
-    } catch (e) {
-      console.warn("[fullscreen] comment failed", e);
-    }
-    return;
-  }
-  if (act === "upload") {
-    const { uploadModal } = await import("../components/upload-modal.js");
-    if (uploadModal && uploadModal.open) uploadModal.open(_state);
-    return;
-  }
-  if (act === "download" && p) {
-    try {
-      const { downloadHandler } = await import("../components/download-handler.js");
-      if (downloadHandler && downloadHandler.downloadOne) {
-        await downloadHandler.downloadOne(_state.get("token"), _state.get("key"), p);
-      } else {
-        // fallback: 직접 attachment URL 열기
-        const url = apiClient.getPhotoUrlOriginal(_state.get("token"), _state.get("key"), p.path);
-        location.href = url;
-      }
-    } catch (e) {
-      console.warn("[fullscreen] download failed", e);
-    }
-    return;
-  }
-  if (act === "more") {
-    alert("더보기 — 전체 저장 / 앨범 추가 (Phase 후속)");
+    _applyTransform();
   }
 }
 
-function _updateMeta(photo) {
+function _updatePreloadWindow() {
+  if (!_preloadHost) return;
+  _preloadHost.innerHTML = "";
+  const start = Math.max(0, _idx - PRELOAD_RADIUS);
+  const end = Math.min(_photos.length - 1, _idx + PRELOAD_RADIUS);
+  for (let i = start; i <= end; i++) {
+    if (i === _idx) continue;
+    const p = _photos[i];
+    if (!p || p.type === "video") continue;
+    const img = new Image();
+    img.src = _photoUrl(p);
+    _preloadHost.appendChild(img);
+  }
+}
+
+function _updateMeta(p) {
   const el = document.getElementById("fs-meta");
-  if (!el || !photo) return;
+  if (!el || !p) return;
   el.innerHTML = resolutionBadge.render({
-    width:    photo.width,
-    height:   photo.height,
-    type:     photo.type,
-    duration: photo.duration,
-    bytes:    photo.bytes,
+    width: p.width,
+    height: p.height,
+    type: p.type,
+    duration: p.duration,
+    bytes: p.bytes,
   });
 }
 
@@ -172,202 +158,305 @@ function _updateCounters(photoId) {
   const cmEl = document.getElementById("fs-comment-count");
   if (likeEl) likeEl.textContent = String(likeCount);
   if (cmEl) cmEl.textContent = String(cmCount);
-  // ❤ 누른 상태 마커
   const likeBtn = document.querySelector('.fs-act[data-act="like"]');
   if (likeBtn) likeBtn.classList.toggle("is-mine", !!(reactions[photoId] && reactions[photoId].mine));
 }
 
-function _attachZoomToCurrent() {
-  if (!_strip) return;
-  const strip = _strip.getStrip();
-  const slide = strip.querySelector(`.ps-slide[data-idx="${_state.get("currentPhotoIdx") || 0}"]`);
-  if (!slide) return;
-  const media = slide.querySelector(".ps-media");
-  if (!media) return;
-  const photoId = slide.dataset.photoId;
-  if (_pzInstances.has(photoId)) return;
-  // 영상엔 줌 적용 X (브라우저 native control)
-  if (slide.dataset.type === "video") return;
-
-  const pz = pinchZoom.attach(media, {
-    maxScale: 4,
-    onZoomChange: (s) => {
-      if (_strip && _strip.setZoomLock) _strip.setZoomLock(s > 1.05);
-    },
-  });
-  _pzInstances.set(photoId, pz);
+function _updateArrows() {
+  const prev = _container?.querySelector(".fs-arrow-prev");
+  const next = _container?.querySelector(".fs-arrow-next");
+  if (prev) prev.style.visibility = _idx > 0 ? "visible" : "hidden";
+  if (next) next.style.visibility = _idx < _photos.length - 1 ? "visible" : "hidden";
 }
 
-function _onIdxChange(idx) {
-  if (!_state) return;
-  _state.set({ currentPhotoIdx: idx });
+// idx 변경 — 메인 진입점
+function _goTo(newIdx) {
+  if (!Number.isFinite(newIdx)) return;
+  const clamped = Math.max(0, Math.min(_photos.length - 1, newIdx));
+  if (clamped === _idx && _imgEl && _imgEl.src) return;
+  _idx = clamped;
+  _state.set({ currentPhotoIdx: _idx });
 
-  const photos = window._gridState || _state.get("photos") || [];
-  const p = photos[idx];
-  if (p) {
-    _updateMeta(p);
-    _updateCounters(p.id);
+  const p = _photos[_idx];
+  if (!p) return;
+
+  _resetZoom(false);
+
+  // photo vs video swap
+  if (p.type === "video") {
+    if (_imgEl) _imgEl.hidden = true;
+    if (_videoEl) {
+      _videoEl.hidden = false;
+      _videoEl.src = _photoUrl(p);
+      _videoEl.load();
+    }
+  } else {
+    if (_videoEl) {
+      try { _videoEl.pause(); } catch {}
+      _videoEl.removeAttribute("src");
+      _videoEl.hidden = true;
+    }
+    if (_imgEl) {
+      _imgEl.hidden = false;
+      _imgEl.src = _photoUrl(p);
+    }
   }
 
-  // upload 버튼 — allowUpload 따라 표시
-  const upBtn = document.getElementById("fs-act-upload");
-  if (upBtn) upBtn.style.display = _state.get("allowUpload") ? "" : "none";
+  _updateMeta(p);
+  _updateCounters(p.id);
+  _updateArrows();
+  _updatePreloadWindow();
+}
 
-  // 다이얼 active 동기화
-  if (_dial && _dial.setActive) _dial.setActive(idx);
+function _goNext() { _goTo(_idx + 1); }
+function _goPrev() { _goTo(_idx - 1); }
 
-  // 줌 attach
-  _attachZoomToCurrent();
+// 액션 dispatch
+async function _onAction(act) {
+  if (!_state) return;
+  const p = _photos[_idx];
+
+  if (act === "close") {
+    const { viewRouter } = await import("../core/view-router.js");
+    viewRouter.switch("grid");
+    return;
+  }
+  if (act === "prev") { _goPrev(); return; }
+  if (act === "next") { _goNext(); return; }
+  if (act === "like" && p) {
+    try {
+      const { reactionButton } = await import("../components/reaction-button.js");
+      if (reactionButton && reactionButton.toggle) {
+        await reactionButton.toggle(_state, p.id);
+        _updateCounters(p.id);
+      }
+    } catch (e) { console.warn("[fullscreen] like failed", e); }
+    return;
+  }
+  if (act === "comment" && p) {
+    try {
+      const { commentSheet } = await import("../components/comment-sheet.js");
+      if (commentSheet && commentSheet.open) commentSheet.open(_state, p.id);
+    } catch (e) { console.warn("[fullscreen] comment failed", e); }
+    return;
+  }
+  if (act === "upload") {
+    const { uploadModal } = await import("../components/upload-modal.js");
+    if (uploadModal && uploadModal.open) uploadModal.open(_state);
+    return;
+  }
+  if (act === "download" && p) {
+    try {
+      const url = apiClient.getPhotoUrlOriginal(_state.get("token"), _state.get("key"), p.path);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = p.path.split("/").pop() || "photo";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (e) { console.warn("[fullscreen] download failed", e); }
+    return;
+  }
+  if (act === "more") {
+    alert("더보기 — 전체 저장 / 앨범 추가 (Phase 후속)");
+  }
+}
+
+// ── 컨트롤 자동 숨김 (마우스 이동 시 보임, 3초 후 숨김) ──
+function _scheduleHideControls() {
+  clearTimeout(_hideTimer);
+  _container?.classList.add("is-ui-visible");
+  _hideTimer = setTimeout(() => {
+    if (_container) _container.classList.remove("is-ui-visible");
+  }, 3000);
 }
 
 export const fullscreenView = {
   async mount(container, state, params = {}) {
-    _mounted = container;
+    _container = container;
     _state = state;
-    _pzInstances = new Map();
+    _photos = (window._gridState && window._gridState.length > 0)
+      ? window._gridState
+      : (state.get("photos") || []);
+    _idx = Math.max(0, Math.min(_photos.length - 1, params.startIdx || 0));
 
-    const photos = window._gridState || state.get("photos") || [];
-    if (photos.length === 0) {
-      container.innerHTML = `
-        <div class="placeholder">
-          <div style="text-align:center;padding:40px;">
-            <div style="font-size:24px;margin-bottom:12px;">📷</div>
-            <div>사진이 없어요</div>
-          </div>
-        </div>`;
+    if (_photos.length === 0) {
+      container.innerHTML = `<div class="placeholder">사진이 없어요</div>`;
       return;
     }
 
     const folderName = state.get("folderName") || "캐치박스 4K 원본앨범";
-    const startIdx = Math.max(0, Math.min(photos.length - 1, params.startIdx || 0));
-    state.set({ currentPhotoIdx: startIdx, view: "fullscreen" });
+    state.set({ currentPhotoIdx: _idx, view: "fullscreen" });
 
     container.innerHTML = _renderShell(folderName);
-    container.classList.add("is-fullscreen");
+    container.classList.add("is-fullscreen", "is-ui-visible");
 
-    // 풀스크린 진입 시 헤더바 / floating menu 숨김 (외부 컨테이너)
+    // 헤더바 / floating menu 숨김 (풀스크린 진입 시)
     const hb = document.getElementById("headerBar");
     if (hb) hb.style.display = "none";
     const fm = document.getElementById("floatingMenu");
     if (fm) fm.hidden = true;
 
-    // photo-strip
+    _imgEl = container.querySelector("#fs-photo");
+    _videoEl = container.querySelector("#fs-video");
+    _preloadHost = container.querySelector("#fs-preload");
+
     const stage = container.querySelector("#fs-stage");
-    _strip = photoStrip.mount(stage, {
-      token: state.get("token"),
-      key: state.get("key"),
-      photos,
-      startIdx,
-      onIdxChange: _onIdxChange,
-    });
-
-    // dial-strip — orientation: PC=vertical / mobile=horizontal
-    const dialSlot = container.querySelector("#fs-dial-slot");
-    const orientation = _isPC(state) ? "vertical" : "horizontal";
-    dialSlot.classList.toggle("ds-slot-vertical", orientation === "vertical");
-    _dial = dialStrip.mount(dialSlot, {
-      token: state.get("token"),
-      key: state.get("key"),
-      photos,
-      orientation,
-      startIdx,
-      onIdxChange: (idx) => {
-        if (_strip && _strip.goTo) _strip.goTo(idx);
-      },
-    });
-
-    // 액션 footer 클릭
     const footer = container.querySelector("#fs-actions");
+    const headerEl = container.querySelector(".fs-header");
+
+    // 액션 버튼 dispatch
     footer.addEventListener("click", (e) => {
       const btn = e.target.closest(".fs-act");
       if (!btn) return;
       _onAction(btn.dataset.act);
     });
+    headerEl.addEventListener("click", (e) => {
+      const btn = e.target.closest(".fs-close");
+      if (btn) _onAction("close");
+    });
+    stage.addEventListener("click", (e) => {
+      const btn = e.target.closest(".fs-arrow");
+      if (btn) _onAction(btn.dataset.act);
+    });
 
-    // 헤더 닫기
-    container.querySelector(".fs-close").addEventListener("click", () => _onAction("close"));
+    // ── PC 휠: 일반 휠 = 이동, Ctrl/Meta+휠 = 줌 ───────────
+    _onWheel = (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 0.87;
+        _scale = Math.max(1, Math.min(8, _scale * factor));
+        if (_scale <= 1.01) { _tx = 0; _ty = 0; }
+        _applyTransform();
+        _scheduleHideControls();
+        return;
+      }
+      // 줌 상태가 아니면 사진 이동 (휠 ↓ = 다음, 휠 ↑ = 이전)
+      if (_scale <= 1.05) {
+        if (Math.abs(e.deltaY) < 6) return; // 노이즈
+        e.preventDefault();
+        if (e.deltaY > 0) _goNext();
+        else _goPrev();
+      }
+    };
+    stage.addEventListener("wheel", _onWheel, { passive: false });
 
-    // 키보드 ← → Esc
+    // ── 줌 상태 좌클릭 드래그 = pan ────────────────────────
+    _imgEl.addEventListener("pointerdown", (e) => {
+      if (_scale <= 1.05) return;
+      _isPanning = true;
+      _panSx = e.clientX; _panSy = e.clientY;
+      _panTx0 = _tx; _panTy0 = _ty;
+      try { _imgEl.setPointerCapture(e.pointerId); } catch {}
+      _imgEl.style.cursor = "grabbing";
+    });
+    _imgEl.addEventListener("pointermove", (e) => {
+      if (!_isPanning) return;
+      _tx = _panTx0 + (e.clientX - _panSx);
+      _ty = _panTy0 + (e.clientY - _panSy);
+      _applyTransform();
+    });
+    const endPan = (e) => {
+      if (!_isPanning) return;
+      _isPanning = false;
+      try { _imgEl.releasePointerCapture(e.pointerId); } catch {}
+      _imgEl.style.cursor = "";
+    };
+    _imgEl.addEventListener("pointerup", endPan);
+    _imgEl.addEventListener("pointercancel", endPan);
+
+    // ── 더블클릭 = 줌 토글 (1.0 ↔ 2.5) ─────────────────────
+    _imgEl.addEventListener("click", () => {
+      const now = Date.now();
+      if (now - _lastClickTs < 280) {
+        _lastClickTs = 0;
+        if (_scale > 1.05) { _scale = 1; _tx = 0; _ty = 0; }
+        else { _scale = 2.5; }
+        if (_imgEl) _imgEl.style.transition = "transform 0.22s ease";
+        _applyTransform();
+        setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
+      } else {
+        _lastClickTs = now;
+      }
+    });
+
+    // ── 모바일 스와이프 ────────────────────────────────────
+    stage.addEventListener("touchstart", (e) => {
+      if (_scale > 1.05) return;
+      if (e.touches.length !== 1) return;
+      _touchActive = true;
+      _touchStartX = e.touches[0].clientX;
+      _touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    stage.addEventListener("touchend", (e) => {
+      if (!_touchActive) return;
+      _touchActive = false;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - _touchStartX;
+      const dy = t.clientY - _touchStartY;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (dx < 0) _goNext(); else _goPrev();
+      }
+    }, { passive: true });
+
+    // 마우스 이동 → 컨트롤 노출
+    stage.addEventListener("mousemove", _scheduleHideControls);
+    stage.addEventListener("pointerdown", _scheduleHideControls);
+
+    // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {
-      const photos2 = window._gridState || _state.get("photos") || [];
-      let idx = _state.get("currentPhotoIdx") || 0;
-      if (e.key === "Escape") { _onAction("close"); }
-      else if (e.key === "ArrowLeft" && idx > 0) {
-        idx -= 1;
-        _strip && _strip.goTo && _strip.goTo(idx);
-      }
-      else if (e.key === "ArrowRight" && idx < photos2.length - 1) {
-        idx += 1;
-        _strip && _strip.goTo && _strip.goTo(idx);
-      }
+      if (e.key === "Escape") _onAction("close");
+      else if (e.key === "ArrowLeft") _goPrev();
+      else if (e.key === "ArrowRight") _goNext();
     };
     window.addEventListener("keydown", _onKeyDown);
 
-    // 자동 숨김 (3초)
-    _autoHide = autoHideController.attach({
-      root: container,
-      onShow: () => container.classList.add("is-ui-visible"),
-      onHide: () => container.classList.remove("is-ui-visible"),
-      delay: 3000,
-    });
+    // ── 초기 진입 ─────────────────────────────────────────
+    const upBtn = document.getElementById("fs-act-upload");
+    if (upBtn) upBtn.style.display = state.get("allowUpload") ? "" : "none";
 
-    // 더블탭 → ❤ 좋아요 (구글 포토 식)
-    const stageEl = container.querySelector("#fs-stage");
-    let lastTap = 0;
-    stageEl.addEventListener("pointerup", (e) => {
-      // 줌 상태에선 더블탭 = 줌 토글 (pinch-zoom 이 처리)
-      const photos2 = window._gridState || _state.get("photos") || [];
-      const p = photos2[_state.get("currentPhotoIdx") || 0];
-      if (!p) return;
-      const pz = _pzInstances.get(p.id);
-      if (pz && pz.scale > 1.05) return;
-      const now = Date.now();
-      if (now - lastTap < 280) {
-        _onAction("like");
-        lastTap = 0;
-      } else {
-        lastTap = now;
-      }
-    });
+    _goTo(_idx);
+    _scheduleHideControls();
 
-    // 초기 setup
-    _onIdxChange(startIdx);
-
-    // 소셜 feed lazy 로딩 (Phase C-4 백엔드 연동)
+    // 소셜 feed lazy 로딩
     try {
-      const feed = await apiClient.getSocialFeed(state.get("token"), state.get("key"));
+      const { guestIdentity } = await import("../core/guest-identity.js");
+      const feed = await apiClient.getSocialFeed(
+        state.get("token"), state.get("key"), guestIdentity.getId(),
+      );
       if (feed && feed.reactions) state.set({ reactions: feed.reactions });
-      if (feed && feed.comments)  state.set({ comments: feed.comments });
-      _updateCounters((window._gridState || state.get("photos"))[startIdx]?.id || "");
+      if (feed && feed.comments) state.set({ comments: feed.comments });
+      _updateCounters(_photos[_idx]?.id || "");
     } catch (e) {
-      // backend 없으면 0 으로 표시 (Phase C-4 가 만들 endpoint)
       console.debug("[fullscreen] social feed unavailable", e?.message);
     }
   },
 
   unmount() {
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
-    if (_autoHide && _autoHide.detach) _autoHide.detach();
-    if (_strip && _strip.unmount) _strip.unmount();
-    if (_dial && _dial.unmount) _dial.unmount();
-    for (const pz of _pzInstances.values()) {
-      try { pz.detach(); } catch {}
+    clearTimeout(_hideTimer);
+    if (_videoEl) {
+      try { _videoEl.pause(); _videoEl.removeAttribute("src"); _videoEl.load(); } catch {}
     }
-    _pzInstances.clear();
-
-    // 헤더바 복귀
     const hb = document.getElementById("headerBar");
     if (hb) hb.style.display = "";
-
-    if (_mounted) {
-      _mounted.classList.remove("is-fullscreen", "is-ui-visible");
-      _mounted.innerHTML = "";
-      _mounted = null;
+    if (_container) {
+      _container.classList.remove("is-fullscreen", "is-ui-visible");
+      _container.innerHTML = "";
     }
+    _container = null;
     _state = null;
-    _strip = null;
-    _dial = null;
-    _autoHide = null;
+    _photos = [];
+    _idx = 0;
+    _imgEl = null;
+    _videoEl = null;
+    _preloadHost = null;
+    _scale = 1; _tx = 0; _ty = 0;
+    _isPanning = false;
+    _touchActive = false;
     _onKeyDown = null;
+    _onWheel = null;
   },
 };
