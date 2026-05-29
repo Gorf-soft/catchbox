@@ -56,11 +56,26 @@ function _esc(s) {
   }[c]));
 }
 
-function _photoUrl(p) {
+// Phase G-2 (2026-05-29 사용자 명시 채택):
+//   "표지에서 터치해서 풀스크린화면 요청했을때 처음부터 원본을 보여주지 않고
+//    확대하면 원본을 확대시켜준다는거 너무 맞는 말이야. 내가 이미지뷰어 만들때도 그렇게 했었어"
+// 흐름:
+//   1) 풀스크린 진입 시 → 1600px preview 표시 (~200~400 KB, 즉시)
+//   2) 줌 scale ≥ 1.8x → 원본 4K 백그라운드 fetch + img.decode() 완료 후 src 교체
+//   3) 다운로드 ⬇ → 원본 stream attachment (Chrome 차단 회피)
+//   4) preload: 현재 ± 2 사진 preview 만 메모리 디코드 (5장 LRU)
+function _photoPreviewUrl(p) {
+  if (!p) return "";
+  if (p.type === "video") return apiClient.getVideoUrl(_state.get("token"), _state.get("key"), p.path);
+  return apiClient.getPhotoPreviewUrl(_state.get("token"), _state.get("key"), p.path);
+}
+function _photoOriginalUrl(p) {
   if (!p) return "";
   if (p.type === "video") return apiClient.getVideoUrl(_state.get("token"), _state.get("key"), p.path);
   return apiClient.getPhotoUrl(_state.get("token"), _state.get("key"), p.path);
 }
+// 호환 별칭
+function _photoUrl(p) { return _photoPreviewUrl(p); }
 
 // 2026-05-29: 사용자 명시 "하단 메뉴 지옥 같으니깐 없애버려"
 //   → 푸터 _전면 제거_. 액션은 헤더 우측에 통합.
@@ -123,19 +138,64 @@ function _resetZoom(animate = true) {
   }
 }
 
+// Phase G-2 decode-based preload + LRU
+const _decoded = new Map();  // url → Promise<HTMLImageElement>
+const DECODE_RADIUS = 2;
+
+function _preloadDecoded(url) {
+  if (!url) return null;
+  if (_decoded.has(url)) return _decoded.get(url);
+  const img = new Image();
+  img.decoding = "async";
+  img.src = url;
+  const p = (img.decode ? img.decode() : new Promise((res, rej) => {
+    img.onload = res; img.onerror = rej;
+  })).then(() => img).catch(() => img);
+  _decoded.set(url, p);
+  return p;
+}
+function _trimDecodedCache(keepUrls) {
+  for (const url of Array.from(_decoded.keys())) {
+    if (!keepUrls.has(url)) _decoded.delete(url);
+  }
+}
+
 function _updatePreloadWindow() {
-  if (!_preloadHost) return;
-  _preloadHost.innerHTML = "";
-  const start = Math.max(0, _idx - PRELOAD_RADIUS);
-  const end = Math.min(_photos.length - 1, _idx + PRELOAD_RADIUS);
+  if (!_state) return;
+  const keep = new Set();
+  const start = Math.max(0, _idx - DECODE_RADIUS);
+  const end = Math.min(_photos.length - 1, _idx + DECODE_RADIUS);
   for (let i = start; i <= end; i++) {
-    if (i === _idx) continue;
     const p = _photos[i];
     if (!p || p.type === "video") continue;
-    const img = new Image();
-    img.src = _photoUrl(p);
-    _preloadHost.appendChild(img);
+    const url = _photoPreviewUrl(p);
+    keep.add(url);
+    _preloadDecoded(url);
   }
+  _trimDecodedCache(keep);
+}
+
+// Phase G-2: 줌이 임계치 넘으면 원본으로 백그라운드 upgrade
+function _maybeUpgradeToOriginal() {
+  if (!_imgEl || _imgEl.hidden) return;
+  if (_scale < 1.8) return;
+  const url = _imgEl.dataset.originalSrc;
+  if (!url) return;
+  if (_imgEl.dataset.upgraded === "1") return;
+  _imgEl.dataset.upgraded = "1";
+  const hi = new Image();
+  hi.decoding = "async";
+  hi.src = url;
+  const done = (hi.decode ? hi.decode() : new Promise((res, rej) => {
+    hi.onload = res; hi.onerror = rej;
+  }));
+  done.then(() => {
+    if (_imgEl && _imgEl.dataset.originalSrc === url) {
+      _imgEl.src = url;
+    }
+  }).catch(() => {
+    if (_imgEl) _imgEl.dataset.upgraded = "";  // 다음 줌에서 재시도
+  });
 }
 
 function _updateMeta(p) {
@@ -189,10 +249,9 @@ function _goTo(newIdx) {
     if (_imgEl) _imgEl.hidden = true;
     if (_videoEl) {
       _videoEl.hidden = false;
-      _videoEl.src = _photoUrl(p);
-      _videoEl.muted = true;  // 브라우저 자동재생 정책 (모바일/iOS) 충족
+      _videoEl.src = _photoOriginalUrl(p);  // 영상은 항상 변환 endpoint
+      _videoEl.muted = true;
       _videoEl.load();
-      // 자동 재생 (Promise rejected 무시)
       const playP = _videoEl.play();
       if (playP && typeof playP.catch === "function") playP.catch(() => {});
     }
@@ -204,7 +263,23 @@ function _goTo(newIdx) {
     }
     if (_imgEl) {
       _imgEl.hidden = false;
-      _imgEl.src = _photoUrl(p);
+      _imgEl.decoding = "async";
+      // Phase G-2: 1600px preview 먼저, 원본 URL 만 dataset 에 저장 (줌 시 swap)
+      const previewUrl = _photoPreviewUrl(p);
+      const originalUrl = _photoOriginalUrl(p);
+      _imgEl.dataset.originalSrc = originalUrl;
+      _imgEl.dataset.upgraded = "";
+      // 이미 decode 된 preview 가 있으면 즉시 swap (깜박임 0)
+      const cached = _decoded.get(previewUrl);
+      if (cached) {
+        cached.finally(() => {
+          if (_imgEl && _photos[_idx]?.id === p.id) _imgEl.src = previewUrl;
+        });
+        // 동시에 새 src 도 fallback 으로 (cached 가 늦으면)
+        _imgEl.src = previewUrl;
+      } else {
+        _imgEl.src = previewUrl;
+      }
     }
   }
 
@@ -352,6 +427,7 @@ export const fullscreenView = {
         if (_scale <= 1.01) { _tx = 0; _ty = 0; }
         _applyTransform();
         _scheduleHideControls();
+        _maybeUpgradeToOriginal();   // Phase G-2: 줌 1.8x 이상 시 원본 swap
         return;
       }
       // 줌 상태가 아니면 사진 이동 (휠 ↓ = 다음, 휠 ↑ = 이전)
@@ -413,6 +489,7 @@ export const fullscreenView = {
         if (_imgEl) _imgEl.style.transition = "transform 0.22s ease";
         _applyTransform();
         setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
+        _maybeUpgradeToOriginal();   // Phase G-2
       } else {
         _lastClickTs = now;
         // 220ms 뒤에 single click 으로 확정

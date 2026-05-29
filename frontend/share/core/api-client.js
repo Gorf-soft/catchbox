@@ -65,6 +65,10 @@ export const apiClient = {
     const sizeParam = size === "preview" ? "preview" : String(size);
     return `/api/share/${encodeURIComponent(token)}/thumb?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&size=${sizeParam}`;
   },
+  // Phase G-2 (2026-05-29): 풀스크린 첫 표시용 1600px preview WebP
+  getPhotoPreviewUrl(token, key, photoPath) {
+    return this.getThumbUrl(token, key, photoPath, "preview");
+  },
   getVideoUrl(token, key, photoPath) {
     // Phase D: /video endpoint 가 HEVC 자동 변환 (h264 패스스루)
     return `/api/share/${encodeURIComponent(token)}/video?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
