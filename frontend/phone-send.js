@@ -810,12 +810,18 @@
             if (type === "quick") heroQuick.click();
             else if (type === "bulk") heroBulk.click();
 
-            // Phase 6-U62 (2026-05-26): _이전_ chooser 클릭 즉시 indeterminate 모달.
-            //   문제 = picker 안 떠도 모달이 _이미_ 떠 있어서 _씹힘 vs 정상_ 구분 불가.
-            //   _이제_ chooser 만 닫음. 모달은 change 발화 시점에만 뜸 → 사용자가
-            //   _모달 뜨면 안심 / 안 뜨면 다시 누름_ 으로 직관 판단 가능.
+            // 2026-05-29 revert (사용자 보고): _준비중 화면 안 보임_ 회귀.
+            //   옛 553a923 흐름 복원 — chooser 클릭 즉시 indeterminate 모달 + 단계별
+            //   마이크로카피 ("📷 파일 선택 중..." / "📦 사진 정보 분석 중..." / 등).
+            //   → 파일 선택 화면 닫혔을 때 _이미_ 캐치박스 화면이 보이게 됨
+            //   → OS 메타데이터 로딩 8~10초 동안 "뭔가 진행 중" 시각화
+            //   (picker 모달이 위에 떠 있으므로 setTimeout 다음 task 처리 무관)
+            //   Phase 6-U62 의 _picker 안 떠도 모달 떠_ 부작용은 _빈 화면_ 보다 경미.
             setTimeout(function () {
               closeSendChooser();
+              startIndeterminateSteps();
+              upClose.classList.add("danger");
+              upClose.textContent = "중지";
             }, 0);
           });
         });
