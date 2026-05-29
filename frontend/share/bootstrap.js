@@ -19,8 +19,9 @@ console.log("[cb-share] bootstrap start");
 // URL parse
 function parseUrl() {
   const u = new URL(location.href);
-  // /album/{token}?k={key}  또는  /static/share/index.html?token=&k=
-  const m = u.pathname.match(/\/album\/([a-z0-9]+)/i);
+  // /album/{token}?k={key}  /share/{token}?k={key}  /share/{token}/files?k=  /share/{token}/player?k=
+  // 또는 /static/share/index.html?token=&k= (옛 호환)
+  const m = u.pathname.match(/\/(?:album|share)\/([a-z0-9]+)(?:\/(?:files|player))?\/?$/i);
   const token = (m && m[1]) || u.searchParams.get("token") || "";
   const key = u.searchParams.get("k") || u.searchParams.get("key") || "";
   return { token, key };

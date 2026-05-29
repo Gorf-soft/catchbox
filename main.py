@@ -1415,17 +1415,9 @@ def create_app():
     async def healthz():
         return {"ok": True, "service": "catchbox"}
 
-    # Phase C-1 v6 (2026-05-29): 공유 앨범 v6 진입 라우트.
+    # Phase C-1 v6 (2026-05-29): 공유 앨범 v6 진입 라우트 — _스텁만_.
+    #   실제 핸들러는 아래 V5 게이트 분기 라우트 정의 후 통합 (Path B 통일).
     #   카톡 카드 URL = catchbox.co.kr/s/{token}?k={key} → Worker 가 PC IP 로 redirect.
-    #   PC backend 는 redirect 받아 /share/{token} (옛) 또는 /album/{token} (v6) 응답.
-    #   v6 시범 단계 — /share/{token} 은 옛 share_files.html 유지, /album/{token} 만 v6.
-    #   사용자 결정 (INTERFACES.md): Phase F 완료 시 /share 라우트를 v6 로 교체.
-    @app.get("/album/{token}")
-    async def serve_album_v6(token: str):
-        from fastapi.responses import FileResponse
-        return FileResponse(str(FRONTEND_DIR / "share" / "index.html"), headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-        })
 
     # Phase 6-U33 (2026-05-26): v4 sub-router (api_v4*.py, 5/14~5/15 폐기) 영구 제거.
     #   옛 /api/v4/phone, /api/v4/box, /api/v4/tube, /api/v4/tv 라우트.
@@ -1667,19 +1659,30 @@ def create_app():
             )
         return RedirectResponse(url=_BRAND_HOME, status_code=302)
 
-    @app.get("/share/{token}")
-    async def serve_share_home(token: str, request: Request):
-        """V5 게스트 진입점. 사유별 분기 (비번/만료/소진/유효).
+    # ── Phase F+ v6 (2026-05-29): /share + /album 통합 ────────────────────
+    #
+    # 사용자 결정 (사용자 0명 → 호환성 부담 0): 옛 share_files.html / share_player.html
+    # 완전 폐기, 모든 게스트 진입을 _하나의_ v6 SPA 로 통일.
+    #
+    # 통합 후 라우트:
+    #   /share/{token}?k=        → v6 share/index.html
+    #   /share/{token}/files?k=  → v6 share/index.html (같은 SPA, bootstrap 자체 라우팅)
+    #   /share/{token}/player?k= → v6 share/index.html
+    #   /album/{token}?k=        → v6 share/index.html (Worker 가 새로 보내는 경로)
+    #
+    # 게이트 페이지 (비번/노크/만료) 는 옛 정적 페이지 그대로 유지 — _v6 SPA 가 비번/노크
+    # 입력 UI 를 아직 갖고 있지 않음_. 다음 단계에서 v6 안으로 통합 예정.
+    # 옛 share_files.html / share_player.html 은 _자산만 보존_, 라우트로는 노출되지 않음.
 
-        V5 정상 진입시 접근 횟수 +1 (소진 체크는 이미 이전에 수행).
-        /share/{token}/files /player 등 sub URL 진입은 카운트 안 함 — 같은 진입의 일부.
-        2026-05-17: no-store 강제 — 주인이 옵션 변경 (비번/만료/노크) 시 수신자
-        브라우저가 옛 응답 캐시를 안 쓰고 항상 최신 상태로 분기되도록.
+    def _serve_v6_album(token: str, request: Request, count_access: bool = True):
+        """v6 게스트 진입 핸들러 — V5 게이트 검증 후 share/index.html 응답.
+
+        count_access=True 면 V5 link 의 진입 횟수 +1 (메인 /share/{token} 또는
+        /album/{token} 첫 진입에서만 — sub URL 은 같은 진입의 일부라 카운트 X).
         """
         status, link = _resolve_share_serve(request, token)
         if status == "ok":
-            # V5 link 면 진입 1회 카운트
-            if link is not None:
+            if count_access and link is not None:
                 try:
                     store = getattr(app_state, "_share_v5", None)
                     if store is not None:
@@ -1687,32 +1690,26 @@ def create_app():
                 except Exception:
                     logger.debug("increment_access failed", exc_info=True)
             return FileResponse(
-                str(FRONTEND_DIR / "share_files.html"),
+                str(FRONTEND_DIR / "share" / "index.html"),
                 headers=_NO_STORE_HEADERS,
             )
         return _serve_v5_status(status)
+
+    @app.get("/share/{token}")
+    async def serve_share_home(token: str, request: Request):
+        return _serve_v6_album(token, request, count_access=True)
 
     @app.get("/share/{token}/files")
     async def serve_share_files(token: str, request: Request):
-        """게스트 파일 그리드. 사유별 분기."""
-        status, _ = _resolve_share_serve(request, token)
-        if status == "ok":
-            return FileResponse(
-                str(FRONTEND_DIR / "share_files.html"),
-                headers=_NO_STORE_HEADERS,
-            )
-        return _serve_v5_status(status)
+        return _serve_v6_album(token, request, count_access=False)
 
     @app.get("/share/{token}/player")
     async def serve_share_player(token: str, request: Request):
-        """게스트 미디어 플레이어. 사유별 분기."""
-        status, _ = _resolve_share_serve(request, token)
-        if status == "ok":
-            return FileResponse(
-                str(FRONTEND_DIR / "share_player.html"),
-                headers=_NO_STORE_HEADERS,
-            )
-        return _serve_v5_status(status)
+        return _serve_v6_album(token, request, count_access=False)
+
+    @app.get("/album/{token}")
+    async def serve_album_v6(token: str, request: Request):
+        return _serve_v6_album(token, request, count_access=True)
 
     # Inject shared state
     app.state.app_state = app_state
