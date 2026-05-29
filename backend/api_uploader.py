@@ -233,6 +233,14 @@ async def upload_start(req: StartRequest, request: Request):
     from backend.api import _get_app_state
     state = _get_app_state(request)
 
+    # 2026-05-29: 업로드 중 prewarm worker 양보 — disk I/O 경쟁 회피.
+    try:
+        pm = getattr(state, "_prewarm", None)
+        if pm is not None:
+            pm.note_upload_activity()
+    except Exception:
+        pass
+
     # Phase 6-C10 Fix 8 (2026-05-24): 시작 시점에 _버려진 세션 정리_.
     #   ChatGPT 2차 자문: cleanup_idle 함수만 있고 호출부 없음 → .upload_sessions 가
     #   네트워크 끊김/브라우저 종료 시 영구 누적. start 호출마다 cleanup = 거의 공짜.
@@ -331,6 +339,16 @@ async def upload_chunk(
     """단일 chunk 임시 파일 저장. 병렬 호출 안전 (independent 파일)."""
     from backend.api import _get_app_state
     state = _get_app_state(request)
+
+    # 2026-05-29: 매 chunk 도착마다 prewarm worker 양보 갱신.
+    #   1.3GB / 16MB = 84 chunks → 매 chunk 활성, 마지막 chunk 후 5초 더 양보 후 재가동.
+    try:
+        pm = getattr(state, "_prewarm", None)
+        if pm is not None:
+            pm.note_upload_activity()
+    except Exception:
+        pass
+
     mgr = get_session_manager(state)
     session = mgr.get(session_id)
     if session is None:

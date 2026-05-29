@@ -39,6 +39,15 @@ class PrewarmManager:
         self._image_workers = image_workers
         self._video_workers = video_workers
         self._threads: list = []
+        # 2026-05-29 (사용자 보고 1.3GB 15→20초 회귀):
+        #   prewarm worker (image x3 + video x1) 가 _상시 disk I/O_ → 1.3GB 업로드 시
+        #   backend aiofiles write 와 disk 경쟁 → throughput 33% 감소.
+        #   해결: timestamp 패턴 (ref-count 안 씀 — net 끊김 시 영원 paused 위험 회피).
+        #         업로드 endpoint 진입마다 _last_upload_ts 갱신.
+        #         worker 가 최근 idle_grace 초 내 activity 있으면 sleep.
+        #         업로드 끝나면 자동 재가동 (안전).
+        self._last_upload_ts = 0.0
+        self._upload_idle_grace = 5.0  # 마지막 활동 후 N초 동안 prewarm 양보
 
     # ── 라이프사이클 ─────────────────────────────────────
     def start(self):
@@ -74,10 +83,26 @@ class PrewarmManager:
         """새 작업 enqueue 후 호출 — 워커 즉시 폴링."""
         self._wake.set()
 
+    # ── 업로드 활동 감지 (disk I/O 양보) ──────────────────
+    def note_upload_activity(self):
+        """업로드 endpoint 진입 시 호출. 5초간 prewarm worker 양보."""
+        self._last_upload_ts = time.time()
+
+    @property
+    def is_uploading(self) -> bool:
+        """최근 _upload_idle_grace 초 안에 업로드 활동 있었으면 True."""
+        return (time.time() - self._last_upload_ts) < self._upload_idle_grace
+
     # ── 워커 루프 ────────────────────────────────────────
     def _worker_loop(self, kinds: list):
         idle_sleep = 2.0
+        pause_sleep = 0.5  # 업로드 진행 중 폴링 간격
         while not self._stop.is_set():
+            # 업로드 활동 감지 — 진행 중이면 disk I/O 양보
+            if self.is_uploading:
+                self._stop.wait(pause_sleep)
+                continue
+
             try:
                 job = self.store.claim_next(kinds=kinds)
             except Exception as e:

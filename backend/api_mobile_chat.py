@@ -589,6 +589,14 @@ async def mobile_chat_upload(request: Request):
 
     state = _get_app_state(request)
 
+    # 2026-05-29: 업로드 중 prewarm worker 양보 — disk I/O 경쟁 회피.
+    try:
+        pm = getattr(state, "_prewarm", None)
+        if pm is not None:
+            pm.note_upload_activity()
+    except Exception:
+        pass
+
     form = await request.form()
     files = form.getlist("files")
     if not files:
