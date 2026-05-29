@@ -1,0 +1,97 @@
+/**
+ * core/justified-layout.js — Flickr 식 row-justified 격자 알고리즘.
+ *
+ * 사용자 요청 (2026-05-29): Flickr justified-layout 적용. 라이브러리 자체는
+ * browserify UMD 라 ES module 환경 통합 번거로워 동일 알고리즘 직접 작성.
+ * 30~50줄 + 검증된 로직.
+ *
+ *   const result = justifiedLayout(items, {
+ *     containerWidth: 1200,
+ *     targetRowHeight: 280,
+ *     gap: 4,
+ *     maxRowHeight: 420,    // 마지막 row 가 너무 커지지 않게
+ *   });
+ *   // result.boxes = [{x, y, w, h, index}, ...]
+ *   // result.containerHeight = number
+ *
+ * items: { width, height } 또는 { aspectRatio: number } 의 배열.
+ *
+ * 알고리즘:
+ *   1. 현재 row 에 사진 누적
+ *   2. row 의 자연 너비 (Σ(aspectRatio × targetRowHeight) + gaps) 가 containerWidth 도달/초과 시 row 마감
+ *   3. row 의 실제 row-height = (containerWidth - gaps) / Σ(aspectRatio)
+ *   4. 각 사진 width = rowHeight × aspectRatio
+ *   5. 마지막 _불완전 row_ 는 maxRowHeight 까지 (Flickr 의 widow handling 유사)
+ *
+ * 모바일 1열 모드: 자동으로 사진 하나당 하나의 row 가 됨 (targetRowHeight 보다 가로 좁아서).
+ */
+
+export function justifiedLayout(items, options = {}) {
+  const containerWidth = options.containerWidth || 1200;
+  const targetRowHeight = options.targetRowHeight || 280;
+  const gap = options.gap ?? 4;
+  const maxRowHeight = options.maxRowHeight || Math.round(targetRowHeight * 1.5);
+  const minRowHeight = options.minRowHeight || Math.round(targetRowHeight * 0.7);
+
+  const boxes = [];
+  let row = [];
+  let y = 0;
+
+  function ratioOf(it) {
+    if (typeof it.aspectRatio === "number" && it.aspectRatio > 0) return it.aspectRatio;
+    if (it.width && it.height && it.width > 0 && it.height > 0) {
+      return it.width / it.height;
+    }
+    // 미상: 4:3 가정
+    return 4 / 3;
+  }
+
+  function flushRow(isLast = false) {
+    if (row.length === 0) return;
+    const totalGap = gap * (row.length - 1);
+    const ratioSum = row.reduce((s, it) => s + ratioOf(it.item), 0);
+    if (ratioSum <= 0) return;
+
+    let rowHeight;
+    if (isLast) {
+      // 마지막 row 는 justified 하지 않음 (작은 사진들이 화면 가득 늘어나지 않게)
+      rowHeight = Math.min(maxRowHeight, Math.max(minRowHeight, targetRowHeight));
+    } else {
+      rowHeight = (containerWidth - totalGap) / ratioSum;
+      // 좁은 열로 사진이 너무 크게 stretch 되는 케이스 제한
+      if (rowHeight > maxRowHeight) rowHeight = maxRowHeight;
+      if (rowHeight < minRowHeight) rowHeight = minRowHeight;
+    }
+
+    let x = 0;
+    for (const entry of row) {
+      const w = rowHeight * ratioOf(entry.item);
+      boxes.push({
+        x: Math.round(x),
+        y: Math.round(y),
+        w: Math.round(w),
+        h: Math.round(rowHeight),
+        index: entry.index,
+      });
+      x += w + gap;
+    }
+    y += rowHeight + gap;
+    row = [];
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    row.push({ item: it, index: i });
+    const ratioSum = row.reduce((s, r) => s + ratioOf(r.item), 0);
+    const naturalWidth = ratioSum * targetRowHeight + gap * (row.length - 1);
+    if (naturalWidth >= containerWidth) {
+      flushRow(false);
+    }
+  }
+  flushRow(true);
+
+  return {
+    boxes,
+    containerHeight: y > 0 ? y - gap : 0,
+  };
+}

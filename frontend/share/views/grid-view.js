@@ -10,9 +10,10 @@
  * 스크롤 ↑ → floating-menu (사진추가/선택저장/댓글기록 3개).
  */
 
-import { apiClient }    from "../core/api-client.js";
-import { floatingMenu } from "../core/floating-menu.js";
-import { thumbGridCell } from "../components/thumb-grid-cell.js";
+import { apiClient }       from "../core/api-client.js";
+import { floatingMenu }    from "../core/floating-menu.js";
+import { thumbGridCell }   from "../components/thumb-grid-cell.js";
+import { justifiedLayout } from "../core/justified-layout.js";
 
 let _mounted = null;
 let _page = 1;
@@ -20,6 +21,7 @@ let _loading = false;
 let _hasMore = true;
 let _scrollHandler = null;
 let _lastScrollTop = 0;
+let _onResize = null;
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -95,6 +97,9 @@ function _appendCells(container, token, key, photos, state) {
   }).join("");
   gridEl.insertAdjacentHTML("beforeend", html);
 
+  // justified-layout 으로 row 단위 위치/크기 계산 (Flickr / 구글 포토식)
+  _applyJustifiedLayout(gridEl);
+
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
     el.addEventListener("click", async (e) => {
@@ -118,6 +123,64 @@ function _appendCells(container, token, key, photos, state) {
 
   // 영상 cell: hover (PC) / viewport (모바일) → sprite idx 순환 (유튜브식)
   _wireVideoSpriteRotation(gridEl, token, key);
+}
+
+// ── justified-layout 적용 ─────────────────────────────────────
+// gridEl 의 모든 .gv-cell 에 대해 row-justified 위치/크기 계산
+// width/height (또는 aspectRatio) 가 사진 metadata 에 없으면 4:3 가정 (fallback)
+function _applyJustifiedLayout(gridEl) {
+  if (!gridEl) return;
+  const cells = Array.from(gridEl.querySelectorAll(".gv-cell"));
+  if (cells.length === 0) return;
+  const photos = window._gridState || [];
+  const containerWidth = gridEl.clientWidth || 1200;
+  const isMobile = containerWidth < 600;
+  const isTablet = containerWidth >= 600 && containerWidth < 1000;
+  const targetRowHeight = isMobile ? 200 : isTablet ? 220 : 260;
+  const gap = isMobile ? 2 : isTablet ? 3 : 4;
+
+  // photoId → photo metadata 빠른 lookup
+  const byId = new Map();
+  for (const p of photos) byId.set(p.id, p);
+
+  // cells 순서대로 dimensions 수집
+  const items = cells.map(cell => {
+    const p = byId.get(cell.dataset.photoId);
+    if (p && p.width && p.height) {
+      return { width: p.width, height: p.height };
+    }
+    return { aspectRatio: 4 / 3 };
+  });
+
+  const result = justifiedLayout(items, {
+    containerWidth,
+    targetRowHeight,
+    gap,
+    maxRowHeight: Math.round(targetRowHeight * 1.6),
+    minRowHeight: Math.round(targetRowHeight * 0.6),
+  });
+
+  for (let i = 0; i < cells.length; i++) {
+    const box = result.boxes[i];
+    if (!box) continue;
+    const cell = cells[i];
+    cell.style.position = "absolute";
+    cell.style.left = box.x + "px";
+    cell.style.top = box.y + "px";
+    cell.style.width = box.w + "px";
+    cell.style.height = box.h + "px";
+  }
+  gridEl.style.height = result.containerHeight + "px";
+}
+
+// resize → 재계산 (윈도우 리사이즈 시 격자 재배치)
+let _resizeRafId = null;
+function _scheduleRelayout(gridEl) {
+  if (_resizeRafId) cancelAnimationFrame(_resizeRafId);
+  _resizeRafId = requestAnimationFrame(() => {
+    _applyJustifiedLayout(gridEl);
+    _resizeRafId = null;
+  });
 }
 
 // ── 영상 sprite 순환 (유튜브 hover 미리보기) ─────────────────
@@ -300,6 +363,13 @@ export const gridView = {
 
     container.addEventListener("scroll", _scrollHandler, { passive: true });
     window.addEventListener("scroll", _scrollHandler, { passive: true });
+
+    // 윈도우 리사이즈 → 격자 재배치
+    _onResize = () => {
+      const gridEl = container.querySelector(".gv-grid");
+      if (gridEl) _scheduleRelayout(gridEl);
+    };
+    window.addEventListener("resize", _onResize, { passive: true });
   },
 
   unmount() {
@@ -308,6 +378,10 @@ export const gridView = {
     }
     if (_scrollHandler) {
       window.removeEventListener("scroll", _scrollHandler);
+    }
+    if (_onResize) {
+      window.removeEventListener("resize", _onResize);
+      _onResize = null;
     }
     floatingMenu.unmount();
     if (_mounted) {

@@ -198,15 +198,100 @@ def _list_subfolders(scope_path: Path, max_folders: int = 30) -> list:
     return subs
 
 
+# ── photo / video dimensions 캐시 (justified-layout 용) ─────────────────
+# 사이드카 파일: <원본 옆>/.cb_cache/<hash>.dim.json
+# Format: {"w": 4032, "h": 3024, "d": 12.5}  (duration 은 영상만)
+#
+# PIL.Image.open()(path).size 는 lazy 로 작아서 빠름 (~3~10ms)
+# ffmpeg -i parse 는 ~150ms — 영상은 첫 fetch 에 살짝 느린데 캐시되면 0
+# 두 번째 페이지네이션 부터는 캐시 hit → 0ms.
+
+_DIM_CACHE_MEMORY: dict = {}   # path str → {w, h, d}  (현재 프로세스 메모리)
+
+
+def _dim_cache_path(src: Path) -> Path:
+    cache_dir = src.parent / ".cb_cache"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    import hashlib
+    rel = src.name
+    try:
+        st = src.stat()
+        sig = f"{src.as_posix()}|{st.st_size}|{int(st.st_mtime)}"
+    except OSError:
+        sig = src.as_posix()
+    h = hashlib.sha256(sig.encode("utf-8")).hexdigest()[:16]
+    return cache_dir / f"{h}.dim.json"
+
+
+def _get_dimensions(src: Path, type_: str) -> dict:
+    """사진/영상의 width / height (+ duration) 반환. 캐시 우선.
+
+    실패 시 빈 dict — 클라이언트가 fallback ratio (4:3) 사용 가능.
+    """
+    import json
+    key = src.as_posix()
+    if key in _DIM_CACHE_MEMORY:
+        return _DIM_CACHE_MEMORY[key]
+    # 디스크 sidecar
+    cache_f = _dim_cache_path(src)
+    if cache_f.is_file():
+        try:
+            data = json.loads(cache_f.read_text(encoding="utf-8"))
+            _DIM_CACHE_MEMORY[key] = data
+            return data
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    out = {}
+    try:
+        if type_ == "photo":
+            try:
+                from PIL import Image, ImageOps
+                with Image.open(src) as img:
+                    # EXIF rotation 적용 (폰 사진 세로 정확화)
+                    try:
+                        img = ImageOps.exif_transpose(img)
+                    except Exception:
+                        pass
+                    w, h = img.size
+                    out = {"w": int(w), "h": int(h)}
+            except Exception:
+                pass
+        else:  # video
+            try:
+                from backend.api_share_video import _ffmpeg_paths, _ffprobe_meta
+                _, ffprobe = _ffmpeg_paths()
+                meta = _ffprobe_meta(ffprobe, src)
+                if meta:
+                    out = {"w": meta.get("width", 0), "h": meta.get("height", 0),
+                           "d": meta.get("duration", 0.0)}
+            except Exception:
+                pass
+    except Exception as e:
+        logger.debug("[album] dim probe failed for %s: %s", src, e)
+
+    if out:
+        _DIM_CACHE_MEMORY[key] = out
+        try:
+            cache_f.write_text(json.dumps(out), encoding="utf-8")
+        except OSError:
+            pass
+    return out
+
+
 def _list_photos(
     scope_path: Path,
     page: int = 1,
     limit: int = 50,
     subfolder: Optional[str] = None,
 ) -> dict:
-    """폴더 안 사진/영상 페이지네이션 + 메타.
+    """폴더 안 사진/영상 페이지네이션 + 메타 (width/height 포함).
 
     INTERFACES.md §1: PhotoMeta { id, path, type, width, height, duration?, bytes, taken_at? }.
+    2026-05-29: width/height 채워서 반환 (justified-layout 용).
     """
     if subfolder:
         base = scope_path / subfolder
@@ -237,8 +322,10 @@ def _list_photos(
     start = (page - 1) * limit
     chunk = items[start:start + limit]
 
-    photos = []
-    for f, type_, mtime in chunk:
+    # 병렬로 dimensions 계산 (사진 PIL ~5ms, 영상 ffmpeg ~150ms — IO bound)
+    from concurrent.futures import ThreadPoolExecutor
+    def _build_photo(item):
+        f, type_, mtime = item
         try:
             rel = f.relative_to(scope_path).as_posix()
         except ValueError:
@@ -254,8 +341,16 @@ def _list_photos(
             photo["bytes"] = f.stat().st_size
         except OSError:
             pass
-        # width/height 는 클라이언트가 lazy 로딩 — Phase D 에서 ffprobe 통합
-        photos.append(photo)
+        dim = _get_dimensions(f, type_)
+        if dim:
+            photo["width"] = dim.get("w", 0)
+            photo["height"] = dim.get("h", 0)
+            if "d" in dim and dim["d"] > 0:
+                photo["duration"] = dim["d"]
+        return photo
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        photos = list(executor.map(_build_photo, chunk))
 
     return {
         "photos": photos,

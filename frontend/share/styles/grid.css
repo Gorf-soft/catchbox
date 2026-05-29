@@ -76,42 +76,31 @@
   .gv-date { font-size: 14px; }
 }
 
-/* 2026-05-29 구글 포토 정합:
- *   모바일 = 1열 풀너비 / 사진 자연 비율 (옛 3열 정사각 폐기)
- *   태블릿 = 2열
- *   PC     = 3~4열
- *   aspect-ratio 1:1 강제 _제거_ — 사진 비율 그대로 (인물 세로, 풍경 가로)
+/* 2026-05-29 Flickr / 구글 포토식 justified-row layout (core/justified-layout.js)
+ *   - 각 row 의 height 통일, photo width 는 aspect ratio 비율로 조정
+ *   - 모바일: targetRowHeight 200 → 풍경 1-2장/row, 인물 2-3장/row, 정사각 2x2
+ *   - PC:     targetRowHeight 260 → 풍경 3-4장/row 등
+ *   - JS 가 각 cell 에 absolute position + size 직접 적용
  */
 .gv-grid {
-  display: grid;
-  grid-template-columns: 1fr;       /* 모바일: 1열 */
-  gap: 4px;
-  padding: 4px;
-}
-@media (min-width: 600px) {
-  .gv-grid { grid-template-columns: repeat(2, 1fr); }
-}
-@media (min-width: 1000px) {
-  .gv-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; }
-}
-@media (min-width: 1400px) {
-  .gv-grid { grid-template-columns: repeat(4, 1fr); }
+  position: relative;
+  width: 100%;
 }
 
 .gv-cell {
-  position: relative;
+  position: absolute;
   overflow: hidden;
   background: #0B1424;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.18s ease;
-  /* aspect-ratio 제거 — 사진 자연 비율 */
+  transition: opacity 0.15s ease;
 }
 
 .gv-cell img {
   width: 100%;
-  height: auto;          /* 사진 자연 비율 */
+  height: 100%;
+  object-fit: cover;     /* row height 에 맞춰 crop (구글 포토식) */
   display: block;
   pointer-events: none;
 }
