@@ -611,6 +611,33 @@ async function _onAction(act) {
   }
 }
 
+// ── Fix F (2026-05-29): Chrome 모바일 Fullscreen API 보조 ──
+//   카톡 웹뷰는 무시당하므로 카톡 _아닐 때만_ 시도.
+//   transient user activation 필요 — 사진 _클릭_ 직후 mount 흐름에서 호출.
+//   실패해도 CSS overlay 가 fallback 으로 동작.
+async function _tryNativeFullscreen(el) {
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return true;
+    if (!el) return false;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen
+              || el.msRequestFullscreen;
+    if (!req) return false;
+    await req.call(el, { navigationUI: "hide" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function _exitNativeFullscreen() {
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen
+                || document.msExitFullscreen;
+      if (exit) exit.call(document);
+    }
+  } catch {}
+}
+
 // ── UI 토글 (클릭 = 보임 ↔ 숨김) + 3초 무동작 자동 숨김 ──
 function _showUi() {
   clearTimeout(_hideTimer);
@@ -658,11 +685,13 @@ export const fullscreenView = {
     const fm = document.getElementById("floatingMenu");
     if (fm) fm.hidden = true;
 
-    // Phase G-6 (2026-05-29): 카톡 한정 nudge — frame 자연 접힘 유도
-    //   카톡 인앱 웹뷰는 vertical scroll gesture 시 frame 자동 접음.
-    //   풀스크린 진입 직후 살짝 scroll → 카톡이 "user scrolling" 감지 → frame 접힘.
+    // Fix 2026-05-29 (사용자 보고 + ChatGPT/Codex 합의):
+    //   카톡 풀스크린에서 frame 안 가려지는 문제 → sticky 패턴 + scroll spacer.
+    //   body.kakao-fs 클래스 시 css 가 fixed → sticky 로 전환.
     const env = state.get("env") || {};
     if (env.isKakaoWebview) {
+      document.body.classList.add("kakao-fs");
+      // nudge — 카톡이 vertical gesture 감지 → frame 접힘 유도
       requestAnimationFrame(() => {
         try {
           const docEl = document.documentElement;
@@ -673,6 +702,10 @@ export const fullscreenView = {
           }
         } catch {}
       });
+    } else {
+      // 카톡 아님 — Chrome 모바일 등에서 Fullscreen API 보조 시도
+      // (사용자 제스처 직후라 user activation 살아있음)
+      _tryNativeFullscreen(container);
     }
 
     _imgEl = container.querySelector("#fs-photo");
@@ -901,6 +934,10 @@ export const fullscreenView = {
     if (_videoEl) {
       try { _videoEl.pause(); _videoEl.removeAttribute("src"); _videoEl.load(); } catch {}
     }
+    // Fix E (2026-05-29): 카톡 sticky 모드 해제
+    document.body.classList.remove("kakao-fs");
+    // Fix F: Chrome 모바일 Fullscreen API 해제
+    _exitNativeFullscreen();
     const hb = document.getElementById("headerBar");
     if (hb) hb.style.display = "";
     if (_container) {

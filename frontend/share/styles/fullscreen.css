@@ -17,9 +17,12 @@
  */
 
 /* Phase G-6 (2026-05-29): 풀스크린 = _진짜 viewport overlay_ (옛 share_files.html 패턴).
-   옛 v6: .view-container.is-fullscreen { position: relative } → SPA 안에 갇혀 카톡이
-   frame 접지 못함. 새: position: fixed + inset: 0 + 100dvh.
-   reference: memory/reference_kakao_webview_frame_collapse.md */
+   reference: memory/reference_kakao_webview_frame_collapse.md
+
+   2026-05-29 사용자 보고:
+     "표지는 frame 가려지는데 풀스크린은 안 됨"
+   ChatGPT/Codex 자문: 카톡 전용 sticky + scroll spacer 패턴.
+   일반 환경 = fixed (기존), 카톡 = sticky (body scroll 살림 → 카톡 frame 접힘 트리거). */
 .view-container.is-fullscreen {
   padding: 0;
   background: #000;
@@ -41,6 +44,31 @@
   background: #000;
   color: #F1F5F9;
   font-size: 13px;
+}
+
+/* ── 카톡 전용 sticky 풀스크린 (Fix 2026-05-29) ────────
+   body.kakao-fs 클래스 시: position: fixed 폐기 + sticky.
+   body scroll 살아있음 → 사용자가 위로 swipe → 카톡이 frame 접음.
+   ChatGPT/Codex 만장일치 패턴.
+   ──────────────────────────────────────────────────── */
+body.kakao-fs {
+  overflow-y: auto !important;
+  min-height: calc(100dvh + 160px);   /* scroll spacer — 카톡 frame 접기 trigger */
+}
+body.kakao-fs .view-container.is-fullscreen {
+  position: absolute !important;
+  inset: auto 0 0 0 !important;
+  top: 0 !important;
+  height: auto !important;
+  min-height: calc(100dvh + 160px) !important;
+  overflow: visible !important;
+}
+body.kakao-fs .fs-root {
+  position: sticky !important;
+  top: 0 !important;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  inset: auto !important;
 }
 
 /* ── 헤더 ─────────────────────────────────────────── */
