@@ -1355,6 +1355,29 @@ def create_app():
             logger.error(f"[V5] share store init failed: {e}", exc_info=True)
             raise
 
+        # ── Prewarm Queue (2026-05-29, B+G) ──────────────────────────
+        # 공유링크 생성 즉시 호스트 PC 가 dim/thumb/preview/poster 등을
+        # SQLite 큐로 영속 등록 → 백그라운드 워커 (image x3 + video x1) 가
+        # 첫 게스트 접속 전에 캐시 완성. 사용자 본질 요청:
+        #   "변환하는걸 호스트 pc가 해놓으면 되는거 아니야?"
+        try:
+            from backend.prewarm import PrewarmStore, PrewarmManager
+            from pathlib import Path as _Path2
+            _prewarm_db = _Path2(app_state.data_dir) / "prewarm.db"
+            _prewarm_store = PrewarmStore(_prewarm_db)
+            app_state._prewarm = PrewarmManager(
+                _prewarm_store, app_state,
+                image_workers=3, video_workers=1,
+            )
+            app_state._prewarm.start()
+            logger.info(
+                "[prewarm] queue ready: db=%s stats=%s",
+                _prewarm_db, _prewarm_store.stats(),
+            )
+        except Exception as e:
+            logger.warning(f"[prewarm] init failed (non-fatal): {e}", exc_info=True)
+            app_state._prewarm = None
+
         # Phase 8 (2026-04-26): 절전 모드 차단 백그라운드 스레드 시작.
         # 공유 활성 중 PC sleep 시 게스트가 접속 못하므로 SetThreadExecutionState
         # 로 시스템 슬립 차단. settings.prevent_sleep_when_sharing 으로 사용자 제어.
@@ -1394,6 +1417,13 @@ def create_app():
 
         # Shutdown
         logger.info("FastAPI shutting down.")
+        try:
+            pm = getattr(app_state, "_prewarm", None)
+            if pm is not None:
+                pm.stop()
+                logger.info("[prewarm] stopped cleanly")
+        except Exception as e:
+            logger.debug(f"[prewarm] stop failed: {e}")
 
     app = FastAPI(title="캐치박스", version="1.0", lifespan=lifespan)
 

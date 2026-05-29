@@ -537,4 +537,20 @@ async def album_photos(
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     page = max(1, int(page or 1))
     limit = max(1, min(int(limit or 50), 200))
+
+    # 2026-05-29 (B+G): 첫 페이지 진입 시 preview 2048px 큐에 enqueue.
+    # 풀스크린 진입 전 호스트 PC 가 미리 만들어두면 게스트는 즉시 4K 풀스크린.
+    if page == 1 and not subfolder:
+        try:
+            from backend.prewarm import enqueue_for_album_entry
+            from backend.api import _get_app_state
+            state = _get_app_state(request)
+            link_obj = resolved.get("link")
+            if link_obj is not None:
+                added = enqueue_for_album_entry(state, link_obj)
+                if added > 0:
+                    logger.info(f"[prewarm] album entry → enqueued {added} preview jobs (key={key})")
+        except Exception:
+            logger.debug("[prewarm] album entry hook failed", exc_info=True)
+
     return {"ok": True, **_list_photos(resolved["scope_path"], page, limit, subfolder)}

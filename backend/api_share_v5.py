@@ -743,6 +743,17 @@ async def v5_share_links_create(request: Request):
     except Exception:
         logger.debug("[og_meta] create hook failed", exc_info=True)
 
+    # 2026-05-29 (B+G): SQLite Prewarm Queue — 게스트 접속 전 호스트 PC 가
+    # dim / thumb 800 / poster / preview 2048 를 미리 만들어 둠.
+    # 사용자 본질 요청 "서버가 할일을 유저가 해야할 필요가 없잖아".
+    try:
+        from backend.prewarm import enqueue_for_share_create
+        added = enqueue_for_share_create(state, link)
+        if added > 0:
+            logger.info(f"[prewarm] share create → enqueued {added} jobs (key={link.key})")
+    except Exception:
+        logger.debug("[prewarm] share create hook failed", exc_info=True)
+
     # 2026-05-23: sprite 시스템 폐기 → share create 시 sprite prewarm 제거.
     # /list?warm=1 의 thumb prewarm (api_share.py) 이 그대로 작동 — 400px WebP 캐시 + 1600px preview.
 
