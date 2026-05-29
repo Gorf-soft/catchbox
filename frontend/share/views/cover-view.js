@@ -7,6 +7,7 @@ import { apiClient } from "../core/api-client.js";
 
 let _mounted = null;
 let _subfoldersLoaded = false;
+let _teardown = null;
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -55,7 +56,10 @@ export const coverView = {
             <div class="placeholder">로딩…</div>
           </div>
         </div>
-        <div class="cover-scroll-hint">↓ 스크롤하면 사진 격자</div>
+        <button class="cover-scroll-hint" data-act="enter-grid" type="button">
+          <span class="cv-hint-arrow">↓</span>
+          <span class="cv-hint-label">사진 전체보기</span>
+        </button>
       </div>
     `;
 
@@ -86,22 +90,57 @@ export const coverView = {
       }
     }
 
-    // 스크롤 ↓ → grid 전환
+    // ── grid 전환 트리거 4 종 ──────────────────────────────────
+    //  1) scroll  — scrollY > 120 (긴 cover 일 때)
+    //  2) wheel   — deltaY > 0 (PC 휠, 스크롤 없는 짧은 cover 도 작동)
+    //  3) touch   — 아래로 swipe (모바일)
+    //  4) hint 버튼 클릭 — 명시적 진입
+    let _switched = false;
+    const enterGrid = async () => {
+      if (_switched) return;
+      _switched = true;
+      teardown();
+      const { viewRouter } = await import("../core/view-router.js");
+      viewRouter.switch("grid");
+    };
+
     const scrollListener = () => {
       const scrollY = container.scrollTop || window.scrollY;
-      if (scrollY > 120) {
-        container.removeEventListener("scroll", scrollListener);
-        window.removeEventListener("scroll", scrollListener);
-        import("../core/view-router.js").then(({ viewRouter }) => viewRouter.switch("grid"));
-      }
+      if (scrollY > 120) enterGrid();
     };
+    const wheelListener = (e) => {
+      if (e.deltaY > 10) enterGrid();
+    };
+    let _touchStartY = 0;
+    const touchStart = (e) => { _touchStartY = e.touches[0]?.clientY || 0; };
+    const touchMove = (e) => {
+      const y = e.touches[0]?.clientY || 0;
+      if (_touchStartY - y > 40) enterGrid();  // 위로 40px 이상 swipe
+    };
+
+    function teardown() {
+      container.removeEventListener("scroll", scrollListener);
+      window.removeEventListener("scroll", scrollListener);
+      container.removeEventListener("wheel", wheelListener);
+      window.removeEventListener("wheel", wheelListener);
+      container.removeEventListener("touchstart", touchStart);
+      container.removeEventListener("touchmove", touchMove);
+    }
+    _teardown = teardown;
+
     container.addEventListener("scroll", scrollListener, { passive: true });
     window.addEventListener("scroll", scrollListener, { passive: true });
+    container.addEventListener("wheel", wheelListener, { passive: true });
+    window.addEventListener("wheel", wheelListener, { passive: true });
+    container.addEventListener("touchstart", touchStart, { passive: true });
+    container.addEventListener("touchmove", touchMove, { passive: true });
 
     container.querySelectorAll("[data-act]").forEach(btn => {
       btn.addEventListener("click", async (e) => {
         const act = e.currentTarget.dataset.act;
-        if (act === "upload") {
+        if (act === "enter-grid") {
+          enterGrid();
+        } else if (act === "upload") {
           const { uploadModal } = await import("../components/upload-modal.js");
           if (uploadModal.open) uploadModal.open(state);
           else alert("업로드 (Phase 후속에서 통합)");
@@ -114,6 +153,7 @@ export const coverView = {
   },
 
   unmount() {
+    if (_teardown) { try { _teardown(); } catch {} _teardown = null; }
     if (_mounted) { _mounted.innerHTML = ""; _mounted = null; }
   },
 };
