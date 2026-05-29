@@ -78,6 +78,8 @@ _EXTERNAL_ALLOW_PATTERNS = [
     re.compile(r"^/api/v5/share/social/.*$"),
     # Phase G-1 P0-3 (2026-05-29): 외부 게스트 share 방 WebSocket — 댓글/좋아요 실시간
     re.compile(r"^/api/v5/share/social/ws/?$"),
+    # 2026-05-29: 이미지 사이즈/품질 비교 sample 페이지 (외부 모바일 접근용)
+    re.compile(r"^/sample(?:/.*)?$"),
 ]
 
 # 외부 접근 차단 시 유도할 브랜드 홈페이지 — Cloudflare Pages 메인.

@@ -1452,6 +1452,12 @@ def create_app():
     # Serve assets (logo images, sounds, etc.)
     app.mount("/assets", StaticFiles(directory=str(BUNDLE_DIR / "assets")), name="assets")
 
+    # 이미지 사이즈/품질 비교 sample 페이지 (2026-05-29) — PC + 모바일에서 접근.
+    #   middleware 외부 IP 화이트리스트에도 추가됨.
+    _sample_dir = FRONTEND_DIR / "sample"
+    if _sample_dir.is_dir():
+        app.mount("/sample", StaticFiles(directory=str(_sample_dir), html=True), name="sample")
+
     @app.get("/")
     async def serve_index():
         # Phase 6-U32 (2026-05-26): 옛 app.html (V4 6차 목업) 진입점 폐기.
