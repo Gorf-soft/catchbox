@@ -170,8 +170,13 @@ function _applyJustifiedLayout(gridEl) {
     gap,
     // Fix 2026-05-29: maxItemsPerRow 제거 — 자연 알고리즘 (사용자 발견 + ChatGPT/Codex)
     maxItemsPerRow: 0,
-    // landscape 단독 row cap — 모바일 78% (옛 85% 폐기, 너무 큼)
-    maxRowHeight: Math.round(containerWidth * (isMobile ? 0.78 : 0.62)),
+    // 2026-05-30 (사용자 보고): "30% 정도는 1줄에 1개씩 보여줬으면"
+    //   16:9 영상/풍경 사진은 단독 row → 큰 화면 + 잘림 없음.
+    //   세로 사진 (aspect < 1.4) 은 그대로 묶음.
+    wideRatioThreshold: 1.4,
+    // landscape 단독 row cap — 모바일은 widescreen 도 _크게_ (full width 까지)
+    //   wide cell 단독 시 height = width/ratio = width/1.78 ≈ 0.56*width
+    maxRowHeight: Math.round(containerWidth * (isMobile ? 0.95 : 0.62)),
     minRowHeight: Math.round(targetRowHeight * 0.68),
   });
 

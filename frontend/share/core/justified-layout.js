@@ -35,6 +35,11 @@ export function justifiedLayout(items, options = {}) {
   // Phase G-4 (2026-05-29 ChatGPT Codex 권장): 모바일 row 최대 N장 강제.
   //   targetRowHeight 만으론 보장 불가. 모바일에서 maxItemsPerRow: 2 로 깔끔히 컷.
   const maxItemsPerRow = options.maxItemsPerRow || 0;   // 0 = 무제한
+  // 2026-05-30 (사용자 보고): "30% 정도는 1줄에 1개씩 보여줬으면"
+  //   가로 (16:9 영상 등) cell 은 2개 묶으면 너무 작아져 보임.
+  //   aspect ratio >= wideRatioThreshold 면 _단독 row_.
+  //   세로 사진 (aspect < 1) 은 그대로 묶음 — 자연 패턴 유지.
+  const wideRatioThreshold = options.wideRatioThreshold || 0;  // 0 = 비활성
 
   const boxes = [];
   let row = [];
@@ -84,6 +89,17 @@ export function justifiedLayout(items, options = {}) {
 
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
+    const itRatio = ratioOf(it);
+    // 2026-05-30: wide cell (16:9 영상 등) 단독 row 처리.
+    //   _현재 cell_ 이 wide 면 → 기존 row 마감 + 이 cell 단독 row 푸시.
+    if (wideRatioThreshold > 0 && itRatio >= wideRatioThreshold) {
+      // 1) 기존 row 있으면 먼저 flush (불완전 row 처리)
+      if (row.length > 0) flushRow(false);
+      // 2) wide cell 단독 row — containerWidth 채우기 (rowHeight = width/ratio)
+      row.push({ item: it, index: i });
+      flushRow(false);
+      continue;
+    }
     row.push({ item: it, index: i });
     const ratioSum = row.reduce((s, r) => s + ratioOf(r.item), 0);
     const naturalWidth = ratioSum * targetRowHeight + gap * (row.length - 1);

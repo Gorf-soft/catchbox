@@ -376,10 +376,23 @@ async function _loadVideoWithStatus(p) {
   _hideVideoCard();
   _videoEl.hidden = false;
   _videoEl.muted = false;  // 소리 켜기 (사용자 요청)
+
+  // 2026-05-30 (사용자 보고): 카톡 webview 에서 autoplay 차단 시 _회색 큰 ▶_ 표시됨.
+  //   video element 의 기본 poster 미설정 케이스의 browser default UI.
+  //   해결: poster = grid sprite URL (영상 첫 프레임 캐시 이미 만들어져 있음).
+  //   autoplay 차단되어도 _첫 프레임 보임_ → 사용자가 controls ▶ 누르면 재생.
+  try {
+    const token = _state.get("token");
+    const key = _state.get("key");
+    if (token && key && p.path) {
+      _videoEl.poster = apiClient.getVideoSpriteUrl(token, key, p.path, 0);
+    }
+  } catch {}
+
   _videoEl.src = url;
   const playP = _videoEl.play();
   if (playP && typeof playP.catch === "function") playP.catch(() => {
-    // autoplay 차단 (Safari/Chrome 첫 진입) — controls ▶ 한 번 누르면 됨
+    // autoplay 차단 (Safari/Chrome/카톡 첫 진입) — controls ▶ 누르면 됨, poster 그대로 표시
   });
 
   // error 이벤트 = 코덱 비지원 (HEVC 등) 또는 손상. 단순 fallback 카드만.
