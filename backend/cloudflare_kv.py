@@ -5,7 +5,7 @@ Stage 6-SYNC (2026-04-20)
 -------------------------
 CatchBox 의 공유 토큰 생성/삭제 이벤트를 Cloudflare Workers KV
 네임스페이스 `TOKEN_IP_MAP` 에 실시간 동기화한다. 그러면
-`catchbox.co.kr/s/{token}` Worker 가 KV 를 조회해서 집 PC 공인 IP 로
+`catchbox.co.kr/album/{token}` Worker 가 KV 를 조회해서 집 PC 공인 IP 로
 라우팅할 수 있다.
 
 설정 (backend.config.ConfigManager):
@@ -115,7 +115,7 @@ class CloudflareKV:
 
     2026-05-28 (v1 단일 도메인 재설계):
       옛 *.catchbox.co.kr 와일드카드 폐기 → catchbox.co.kr 단일 도메인.
-      봇 트래픽 차단 (CT log trigger 없음) + URL 형식 catchbox.co.kr/s/{token}?k={key}.
+      봇 트래픽 차단 (CT log trigger 없음) + URL 형식 catchbox.co.kr/album/{token}?k={key}.
       신규: OG meta API 추가 (공유링크 미리보기용 KV PUT).
 
     인터페이스 시그니처는 그대로 유지 — 호출자 코드 변경 X. 단:
@@ -214,7 +214,7 @@ class CloudflareKV:
         """Worker DELETE /api/register/{token} — KV entry 자체 삭제.
 
         2026-05-28 (v1): KV value 통째 삭제 (옛 cloud_urls 보존 흐름 폐기).
-        다음 사용자 /s/{token} 접속 시 'PC 꺼져있어요' 응답.
+        다음 사용자 /album/{token} 접속 시 'PC 꺼져있어요' 응답.
         """
         if not _TOKEN_RE.match(token):
             logger.warning("[CF KV] delete: invalid token %r", token)
@@ -957,7 +957,7 @@ def push_offline_sync(app_state) -> None:
         kv_key = user_token.lower()
 
         # 2026-05-28 v1: Worker DELETE /api/register/{token} — KV entry 삭제.
-        #   다음 사용자 /s/{token} 접속 시 Worker 가 'PC OFF' 응답.
+        #   다음 사용자 /album/{token} 접속 시 Worker 가 'PC OFF' 응답.
         try:
             secret = v5_store.get_or_create_register_secret()
         except Exception:

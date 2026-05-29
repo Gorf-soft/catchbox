@@ -196,16 +196,13 @@ async def og_preview(req: AnalyzeRequest):
     result["site_type"] = _detect_site_type(result["domain"])
     logger.info(f"[OG] Start: {url} | domain={result['domain']} site_type={result['site_type']}")
 
-    # ── 2026-05-28 v1: catchbox.co.kr/s/* (V5 공유링크) Worker OG fetch ──
-    # 사용자가 채팅에 share URL 직접 입력하면 fetch_og_for_text → 여기 도착.
-    # 옛 코드: _고정 OG_ ("캐치박스 공유 링크" / "공유된 사진·영상·파일을 확인하세요")
-    #          → 진짜 폴더 정보 (folder/count/size/copy) 무시.
-    # 새 코드: Worker (catchbox-internal-og UA 박아서 isOgBot 분기 트리거) fetch →
-    #          KV OG_META 기반 동적 OG HTML 응답 → 진짜 폴더 정보 parse.
-    #          Worker 응답 실패/parse 실패 시 _기존 fallback_ 유지.
+    # ── catchbox.co.kr/album/* (공유링크) Worker OG fetch (2026-05-30 청소) ──
+    # 옛 /s/ 폐기, /album/ 단일 path. 사용자가 채팅에 share URL 입력 시 여기 도착.
+    # Worker (catchbox-internal-og UA) fetch → KV OG_META 기반 동적 OG HTML parse.
+    # 실패 시 fallback (고정 OG).
     try:
         _path = _urlparse(url).path or ""
-        if result["domain"] == "catchbox.co.kr" and _path.startswith("/s/"):
+        if result["domain"] == "catchbox.co.kr" and _path.startswith("/album/"):
             _og_extracted = False
             try:
                 import html as _html
@@ -227,11 +224,11 @@ async def og_preview(req: AnalyzeRequest):
                     result["fetch_client"]  = "worker-og"
                     result["fetch_status"]  = 200
                     result["downloadable"]  = None
-                    logger.info(f"[OG] catchbox.co.kr/s/* Worker OG: {result['title'][:30]!r}")
+                    logger.info(f"[OG] catchbox.co.kr/album/* Worker OG: {result['title'][:30]!r}")
                     _og_extracted = True
                     return {"success": True, "data": result}
             except Exception as _e:
-                logger.debug(f"[OG] catchbox.co.kr/s/* Worker fetch failed: {_e}")
+                logger.debug(f"[OG] catchbox.co.kr/album/* Worker fetch failed: {_e}")
 
             # fallback (Worker fetch 실패 또는 OG meta KV 미스)
             if not _og_extracted:
@@ -241,7 +238,7 @@ async def og_preview(req: AnalyzeRequest):
                 result["preview_level"] = "rich"
                 result["fetch_client"]  = "shortcut-fallback"
                 result["fetch_status"]  = 200
-                logger.info(f"[OG] catchbox.co.kr/s/* fallback applied: {url}")
+                logger.info(f"[OG] catchbox.co.kr/album/* fallback applied: {url}")
                 result["downloadable"] = None
                 return {"success": True, "data": result}
     except Exception:

@@ -19,7 +19,8 @@ NOTE (2026-05-28 v1 update):
   카톡 봇 미리보기 fetch 시 Worker 가 정적 OG HTML 응답 → PC fetch 0.
   KV 키 = "{user_token}:{link.key}" 로 공유링크별 독립 OG meta.
 
-  share URL 형식 (2026-05-28): https://catchbox.co.kr/s/{user_token}?k={link.key}
+  share URL 형식 (2026-05-30): https://catchbox.co.kr/album/{user_token}?k={link.key}
+  옛 /s/{token} 폐기 (사용자 0명 대청소 2026-05-30) — semantic URL 패턴.
   옛 형식 ({user_token}.catchbox.co.kr/{link.key}) 폐기 — CT log 봇 트래픽 차단.
 """
 
@@ -601,7 +602,7 @@ async def v5_share_info(request: Request):
         {
           "ok": True,
           "user_token": "uI9gwh0h",
-          "share_url_base": "https://catchbox.co.kr/s/uI9gwh0h",
+          "share_url_base": "https://catchbox.co.kr/album/uI9gwh0h",
           "settings": {"prevent_sleep_when_sharing": true},
           "external_ready": true,
           "external_url": "http://1.2.3.4:8000"
@@ -614,14 +615,14 @@ async def v5_share_info(request: Request):
         return {"ok": False, "error": "v5_store_unavailable"}
 
     user_token = store.user_token
-    # 2026-05-28 (v1): path 방식 — catchbox.co.kr/s/{token}?k={key}
+    # 2026-05-30: catchbox.co.kr/album/{token}?k={key} (semantic URL)
     #   옛 subdomain 방식 폐기 (CT log 봇 트래픽 차단).
     #   Worker (catchbox, catchbox.co.kr/*) 가 KV 조회 → PC IP 로 redirect.
     token_lower = (user_token or "").lower()
     return {
         "ok": True,
         "user_token": user_token,
-        "share_url_base": f"https://catchbox.co.kr/s/{token_lower}",
+        "share_url_base": f"https://catchbox.co.kr/album/{token_lower}",
         "settings": store.get_settings(),
         "external_ready": bool(getattr(state, "direct_external_ready", False)),
         "external_url": getattr(state, "direct_external_base_url", "") or "",
@@ -768,7 +769,7 @@ async def v5_share_links_create(request: Request):
             _og_meta_fire_and_forget(state, _user_token, link.key, og_meta, action="put")
             # v5_share_links_create 의 share_url 은 if is_new 안에서 만들어지므로
             # 여기서는 미리 동일 포맷으로 산출 (catchlink push 전에 og_data 준비).
-            _share_url_preview = f"https://catchbox.co.kr/s/{_user_token}?k={link.key}"
+            _share_url_preview = f"https://catchbox.co.kr/album/{_user_token}?k={link.key}"
             og_meta_for_catchlink = _og_meta_to_catchlink_dict(
                 og_meta, _share_url_preview, token=_user_token, key=link.key,
             )
@@ -792,8 +793,8 @@ async def v5_share_links_create(request: Request):
     # v5.2 (2026-04-26): 카드 폐기 → catchlink_new text 메시지로 통합.
     # v5.3 (2026-04-26): fetch_og_for_text 헬퍼로 OG 메타 자동 부착.
     if is_new:
-        # 2026-05-28 (v1): 공유링크 URL 새 형식 — catchbox.co.kr/s/{token}?k={key}
-        share_url = f"https://catchbox.co.kr/s/{(store.user_token or '').lower()}?k={link.key}"
+        # 2026-05-30: 공유링크 URL — catchbox.co.kr/album/{token}?k={key}
+        share_url = f"https://catchbox.co.kr/album/{(store.user_token or '').lower()}?k={link.key}"
         # 2026-05-15: 모바일 캐치박스 채팅에 push 되는 가이드 문구 통합.
         #   사용자가 모바일에서 링크 받고 _뭘 해야 하는지_ 한눈에 알 수 있게.
         message_text = (
@@ -1560,7 +1561,7 @@ async def v5_share_links_republish(request: Request):
     # v5.2 (2026-04-26): 카드 폐기 → catchlink_new text 메시지 (jsonl 영구 저장 포함)
     # v5.3 (2026-04-26): fetch_og_for_text 헬퍼로 OG 메타 자동 부착.
     # 2026-05-28 (v1): path 방식 share URL.
-    share_url = f"https://catchbox.co.kr/s/{(store.user_token or '').lower()}?k={link.key}"
+    share_url = f"https://catchbox.co.kr/album/{(store.user_token or '').lower()}?k={link.key}"
     # 2026-05-15: republish 도 동일한 가이드 문구로 통일.
     message_text = (
         f"📲 공유 링크가 도착했어요\n\n"
@@ -1899,9 +1900,9 @@ def _get_share_store_v5_or_error(request: Request):
 def _link_to_response(link, user_token: str) -> dict:
     """Link → 클라이언트 응답 dict. URL 도 함께 포함."""
     d = link.to_dict()
-    # 2026-05-28 (v1): path 방식 — catchbox.co.kr/s/{token}?k={key}
+    # 2026-05-30: catchbox.co.kr/album/{token}?k={key} (semantic URL)
     # 옛 subdomain 방식 ({token}.catchbox.co.kr/{key}) 폐기 (CT log 봇 차단).
-    d["url"] = f"https://catchbox.co.kr/s/{(user_token or '').lower()}?k={link.key}"
+    d["url"] = f"https://catchbox.co.kr/album/{(user_token or '').lower()}?k={link.key}"
     d["is_valid"] = link.is_valid()
     expiry = link.expiry_reason()
     if expiry:

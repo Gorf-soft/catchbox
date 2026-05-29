@@ -37,7 +37,7 @@ access key (link) 로 통합.
 
 URL 형식
 --------
-`https://catchbox.co.kr/s/{user_token}?k={link.key}`
+`https://catchbox.co.kr/album/{user_token}?k={link.key}`
 
 - Worker: KV `{user_token} → "IP:port"` 조회 후 쿼리스트링 forward
 - PC FastAPI: `?k=` 검증 + 정책 적용 (비번/만료/접근횟수/OTP)

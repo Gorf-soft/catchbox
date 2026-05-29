@@ -1421,7 +1421,7 @@ def create_app():
     app.include_router(api_router, prefix="/api")
 
     # 2026-05-28 v1: /healthz — Cloudflare Worker PC alive probe 대상.
-    #   Worker 가 /s/{token} 처리 전 1.5초 timeout 으로 이 endpoint fetch.
+    #   (Worker probe 폐기됨 2026-05-30. /healthz 는 LAN/모니터링용으로 유지.)
     #   200 응답 = PC ON → PC IP 로 redirect. 응답 없음/timeout = PC OFF → /offline.
     #   middleware_lan_only.py 의 _EXTERNAL_ALLOW_PATTERNS 가 이미 /healthz 허용.
     @app.get("/healthz")
@@ -1430,7 +1430,7 @@ def create_app():
 
     # Phase C-1 v6 (2026-05-29): 공유 앨범 v6 진입 라우트 — _스텁만_.
     #   실제 핸들러는 아래 V5 게이트 분기 라우트 정의 후 통합 (Path B 통일).
-    #   카톡 카드 URL = catchbox.co.kr/s/{token}?k={key} → Worker 가 PC IP 로 redirect.
+    #   카톡 카드 URL = catchbox.co.kr/album/{token}?k={key} → Worker → PC IP redirect.
 
     # Phase 6-U33 (2026-05-26): v4 sub-router (api_v4*.py, 5/14~5/15 폐기) 영구 제거.
     #   옛 /api/v4/phone, /api/v4/box, /api/v4/tube, /api/v4/tv 라우트.
@@ -1682,22 +1682,16 @@ def create_app():
     # 사용자 결정 (사용자 0명 → 호환성 부담 0): 옛 share_files.html / share_player.html
     # 완전 폐기, 모든 게스트 진입을 _하나의_ v6 SPA 로 통일.
     #
-    # 통합 후 라우트:
-    #   /share/{token}?k=        → v6 share/index.html
-    #   /share/{token}/files?k=  → v6 share/index.html (같은 SPA, bootstrap 자체 라우팅)
-    #   /share/{token}/player?k= → v6 share/index.html
-    #   /album/{token}?k=        → v6 share/index.html (Worker 가 새로 보내는 경로)
+    # 2026-05-30 (사용자 0명 출시전 대청소): URL path _완전 단일_.
+    #   유일 path: catchbox.co.kr/album/{token}?k={key}
+    #   옛 /share/{token}, /share/{token}/files, /share/{token}/player 모두 폐기
+    #   옛 /s/{token} 도 폐기 — Worker rewrite 부채 영구 제거
+    #   미래 확장 시 같은 패턴: /file/{token}, /video/{token}, /chat/{token}
     #
-    # 게이트 페이지 (비번/노크/만료) 는 옛 정적 페이지 그대로 유지 — _v6 SPA 가 비번/노크
-    # 입력 UI 를 아직 갖고 있지 않음_. 다음 단계에서 v6 안으로 통합 예정.
-    # 옛 share_files.html / share_player.html 은 _자산만 보존_, 라우트로는 노출되지 않음.
+    # 게이트 페이지 (비번/노크/만료) 는 _serve_v5_status 가 처리.
 
     def _serve_v6_album(token: str, request: Request, count_access: bool = True):
-        """v6 게스트 진입 핸들러 — V5 게이트 검증 후 share/index.html 응답.
-
-        count_access=True 면 V5 link 의 진입 횟수 +1 (메인 /share/{token} 또는
-        /album/{token} 첫 진입에서만 — sub URL 은 같은 진입의 일부라 카운트 X).
-        """
+        """v6 게스트 진입 — V5 게이트 검증 후 share/index.html 응답."""
         status, link = _resolve_share_serve(request, token)
         if status == "ok":
             if count_access and link is not None:
@@ -1712,18 +1706,6 @@ def create_app():
                 headers=_NO_STORE_HEADERS,
             )
         return _serve_v5_status(status)
-
-    @app.get("/share/{token}")
-    async def serve_share_home(token: str, request: Request):
-        return _serve_v6_album(token, request, count_access=True)
-
-    @app.get("/share/{token}/files")
-    async def serve_share_files(token: str, request: Request):
-        return _serve_v6_album(token, request, count_access=False)
-
-    @app.get("/share/{token}/player")
-    async def serve_share_player(token: str, request: Request):
-        return _serve_v6_album(token, request, count_access=False)
 
     @app.get("/album/{token}")
     async def serve_album_v6(token: str, request: Request):

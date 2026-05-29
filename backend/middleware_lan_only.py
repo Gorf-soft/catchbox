@@ -44,7 +44,8 @@ logger = logging.getLogger(__name__)
 #   /healthz                  — Cloudflare / 모니터링 헬스체크
 #   /cdn-cgi/*                — Cloudflare 자체 경로 (미래 호환)
 _EXTERNAL_ALLOW_PATTERNS = [
-    re.compile(r"^/share/[A-Za-z0-9_\-]+(?:/.*)?$"),
+    # 2026-05-30 (사용자 0명 청소): /share/ HTML path 폐기 → /album/ 단일.
+    # /api/share/ 는 backend API (thumb/stream/zip/social) 라 유지.
     re.compile(r"^/api/share/[A-Za-z0-9_\-]+(?:/.*)?$"),
     re.compile(r"^/static/.*$"),
     re.compile(r"^/assets/.*$"),
@@ -72,7 +73,7 @@ _EXTERNAL_ALLOW_PATTERNS = [
     re.compile(r"^/api/v5/share/knock/status$"),
     # Phase 6-A (2026-05-23): Unified Uploader — 게스트 share v5 도 사용 가능
     re.compile(r"^/api/upload/(start|chunk|finish|cancel|status)$"),
-    # Phase C-1 v6 (2026-05-29): 공유 앨범 v6 — 게스트 진입 + 메타 + 소셜
+    # 공유 앨범 v6 — 단일 path /album/{token}?k= (2026-05-30 청소 완료)
     re.compile(r"^/album/[A-Za-z0-9_\-]+/?$"),
     re.compile(r"^/api/v5/share/album/.*$"),
     re.compile(r"^/api/v5/share/social/.*$"),
@@ -94,8 +95,9 @@ LAN_SESSION_COOKIE = "cb_lan_session"
 LAN_SESSION_TTL_SEC = 30 * 24 * 60 * 60  # 30일
 
 # share path 패턴 — 이거 매칭되면 차단 시 expired 페이지로
+# 2026-05-30 (사용자 0명 청소): /share/ HTML 폐기, /album/ 단일.
 _SHARE_PATH_PATTERNS = [
-    re.compile(r"^/share/[A-Za-z0-9_\-]+(?:/.*)?$"),
+    re.compile(r"^/album/[A-Za-z0-9_\-]+/?$"),
     re.compile(r"^/api/share/[A-Za-z0-9_\-]+(?:/.*)?$"),
     re.compile(r"^/api/v5/share/.*$"),
     re.compile(r"^/file/.*$"),

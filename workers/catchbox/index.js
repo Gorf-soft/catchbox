@@ -187,7 +187,7 @@ function buildOgHtml(token, key, meta) {
 
   const title = htmlEscape(titleText);
   const safeDesc = htmlEscape(descText);
-  const shareUrl = `https://catchbox.co.kr/s/${htmlEscape(token)}?k=${htmlEscape(key)}`;
+  const shareUrl = `https://catchbox.co.kr/album/${htmlEscape(token)}?k=${htmlEscape(key)}`;
 
   // 1280×640 (2:1) sprite — summary_large_image 트리거.
   // 썸네일 없으면 정적 캐치박스 로고로 폴백.
@@ -398,8 +398,10 @@ export default {
       }
     }
 
-    // 5. GET /s/{token}?k={key} — 공유링크 진입
-    const shareMatch = pathname.match(/^\/s\/([a-z0-9]+)\/?$/i);
+    // 5. GET /album/{token}?k={key} — 공유링크 진입 (semantic URL, 2026-05-30 청소).
+    //    옛 /s/{token} 패스 완전 폐기 — 사용자 0명 출시 전 대청소.
+    //    미래 확장: /file/{token}, /video/{token}, /chat/{token} 동일 패턴.
+    const shareMatch = pathname.match(/^\/album\/([a-z0-9]+)\/?$/i);
     if (shareMatch && method === 'GET') {
       const token = shareMatch[1];
       if (!TOKEN_PATTERN.test(token)) return new Response('Invalid token', { status: 400 });
@@ -416,7 +418,7 @@ export default {
             try { meta = JSON.parse(ogRaw); } catch {}
           }
         }
-        console.log(`[og-bot] ${ua.slice(0,40)} → /s/${token}?k=${key} folder="${meta?.folder || '(none)'}"`);
+        console.log(`[og-bot] ${ua.slice(0,40)} → /album/${token}?k=${key} folder="${meta?.folder || '(none)'}"`);
         return new Response(buildOgHtml(token, key, meta), {
           headers: {
             'content-type': 'text/html; charset=UTF-8',
@@ -425,12 +427,9 @@ export default {
         });
       }
 
-      // 5-2. 일반 브라우저 → KV 조회 → PC IP redirect
+      // 5-2. 일반 브라우저 → KV 조회 → PC IP redirect (path 그대로 forward)
       const kvRaw = await env.TOKEN_IP_MAP.get(token);
       if (!kvRaw) {
-        // 2026-05-28 v1: 인라인 HTML 대신 Pages /offline 으로 redirect.
-        //   Pages 자산이 System Blue v2 디자인 + 일러스트 + OG 메타 모두 갖춤.
-        //   PAGES_PROXY_PATHS 화이트리스트가 /offline 처리 (cacheTtl 300s).
         return Response.redirect('https://catchbox.co.kr/offline', 302);
       }
 
@@ -439,24 +438,10 @@ export default {
       catch { origin = kvRaw; }
       if (!origin) return new Response('Origin missing', { status: 500 });
 
-      // 2026-05-30 (사용자 진단 + 4 AI 자문): probe 폐기 — 옛 v5 패턴 회귀.
-      //   사용자 정확한 분석:
-      //     "옛 방식 = Worker 는 KV 조회 + 302 redirect 만 (1번 일)"
-      //     "지금 방식 = Worker 가 KV + probe + redirect (2번 일)"
-      //     "이 과정에서 false-offline 발생 + 만료링크 판단 못함"
-      //
-      //   probe (3초 × 2 시도) false-offline 사고:
-      //     1) 대량 multipart 업로드 중 → backend busy → /healthz 응답 지연 → /offline
-      //     2) Cloudflare cold start + nip.io DNS 지연 → 첫 시도 timeout
-      //     3) 한국 통신사 일시 RTT 증가 → false alarm
-      //   → "PC 켜져있는데 offline 오판" 이 _진짜 PC OFF 안내_ 보다 _제품 신뢰 더 크게_ 깸.
-      //
-      //   새 정책 (옛 v5 회귀):
-      //     PC 정상 → 즉시 redirect ✓
-      //     PC OFF  → 브라우저 ERR_CONNECTION_TIMED_OUT (옛 v5 와 동일, 자연스러움)
-      //     → false-offline 영구 해결, 만료/유효 판단은 PC 가 처리.
+      // probe 폐기 (사용자 진단): Worker = KV 조회 + redirect 만. PC 가 모든 판단.
+      // path 그대로 forward — Worker rewrite 부채 0. 미래 /file/, /video/ 동일.
       const redirectUrl = `http://${origin}/album/${token}?k=${encodeURIComponent(key)}`;
-      console.log(`[redirect] /s/${token} → ${redirectUrl}`);
+      console.log(`[redirect] /album/${token} → ${redirectUrl}`);
       return Response.redirect(redirectUrl, 302);
     }
 
