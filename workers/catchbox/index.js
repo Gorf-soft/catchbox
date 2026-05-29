@@ -439,50 +439,24 @@ export default {
       catch { origin = kvRaw; }
       if (!origin) return new Response('Origin missing', { status: 500 });
 
-      // 2026-05-28 v1 + Fix 2 (2026-05-29): KV stale 방어 — PC alive probe (nip.io 우회).
-      //   증상: PC 가 정상 종료 안 됨 (강제 꺼짐 / 네트워크 단절) → KV origin 남음 →
-      //         Worker 가 PC IP 로 redirect → 폰이 TCP 연결 실패 → 브라우저 빈 검은 화면.
-      //   해결: redirect 전에 PC 의 /healthz probe. ON 이면 정상 redirect.
-      //         OFF/timeout 이면 /offline 안내 페이지로 redirect.
+      // 2026-05-30 (사용자 진단 + 4 AI 자문): probe 폐기 — 옛 v5 패턴 회귀.
+      //   사용자 정확한 분석:
+      //     "옛 방식 = Worker 는 KV 조회 + 302 redirect 만 (1번 일)"
+      //     "지금 방식 = Worker 가 KV + probe + redirect (2번 일)"
+      //     "이 과정에서 false-offline 발생 + 만료링크 판단 못함"
       //
-      // Fix 2 (2026-05-29): 1.5초 → 3초 + 1회 retry.
-      //   한국 통신사 LTE/5G RTT 100~300ms, 부팅 직후 PC CPU 부하 (PIL/ffmpeg/sprite 생성) 시
-      //   /healthz 응답 지연 → 1.5초 초과 false alarm → /offline 잘못 보이는 버그 fix.
-      //   첫 시도 실패 시 200ms 대기 후 1회 retry — 일시 패킷 손실 / SYN drop 방어.
-      //   비용: PC ON 정상 case = 추가 0~50ms (probe 빠름), PC OFF case = 최대 6.2초 (3+0.2+3).
-      const [probeHost, probePort] = origin.split(':');
-      const safeHost = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(probeHost)
-        ? probeHost.replace(/\./g, '-') + '.nip.io'
-        : probeHost;
-      const probeUrl = `http://${safeHost}:${probePort}/healthz`;
-      async function _probeOnce(timeoutMs) {
-        try {
-          const controller = new AbortController();
-          const tid = setTimeout(() => controller.abort(), timeoutMs);
-          const r = await fetch(probeUrl, { method: 'GET', signal: controller.signal });
-          clearTimeout(tid);
-          return r.ok;
-        } catch {
-          return false;
-        }
-      }
-      let alive = await _probeOnce(3000);
-      if (!alive) {
-        // 일시 패킷 손실 / 부팅 부하 — 200ms 대기 후 1회 더
-        await new Promise(res => setTimeout(res, 200));
-        alive = await _probeOnce(3000);
-      }
-      if (!alive) {
-        console.log(`[probe] PC unreachable: ${token} origin=${origin} → /offline`);
-        return Response.redirect('https://catchbox.co.kr/offline', 302);
-      }
-
-      // Phase F v6 (2026-05-29): 옛 /share/{token} → 새 /album/{token} 으로 redirect.
-      //   PC 라우트 둘 다 활성 — /share 는 옛 share_files.html, /album 은 v6 앨범.
-      //   카톡/모든 신규 게스트는 v6 앨범으로 자동 진입.
-      //   옛 직접 링크 (북마크 등) 는 /share 그대로 — 호환성 유지.
+      //   probe (3초 × 2 시도) false-offline 사고:
+      //     1) 대량 multipart 업로드 중 → backend busy → /healthz 응답 지연 → /offline
+      //     2) Cloudflare cold start + nip.io DNS 지연 → 첫 시도 timeout
+      //     3) 한국 통신사 일시 RTT 증가 → false alarm
+      //   → "PC 켜져있는데 offline 오판" 이 _진짜 PC OFF 안내_ 보다 _제품 신뢰 더 크게_ 깸.
+      //
+      //   새 정책 (옛 v5 회귀):
+      //     PC 정상 → 즉시 redirect ✓
+      //     PC OFF  → 브라우저 ERR_CONNECTION_TIMED_OUT (옛 v5 와 동일, 자연스러움)
+      //     → false-offline 영구 해결, 만료/유효 판단은 PC 가 처리.
       const redirectUrl = `http://${origin}/album/${token}?k=${encodeURIComponent(key)}`;
-      console.log(`[redirect] /s/${token} → ${redirectUrl} (probe OK, v6)`);
+      console.log(`[redirect] /s/${token} → ${redirectUrl}`);
       return Response.redirect(redirectUrl, 302);
     }
 
