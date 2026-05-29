@@ -77,45 +77,75 @@ def _ffmpeg_paths():
         return None, None
 
 
-def _ffprobe_meta(ffprobe: str, src: Path) -> dict:
-    """ffprobe -show_format -show_streams → dict."""
+def _ffprobe_meta(ffprobe: Optional[str], src: Path) -> dict:
+    """ffprobe -show_format → dict. ffprobe 없으면 ffmpeg -i stderr parse 로 fallback.
+
+    2026-05-29: gyan.dev essentials 빌드에서 사용자가 ffmpeg.exe 만 번들하고
+    ffprobe.exe 미포함인 경우가 있음 (사용자 환경 확인). 이때 ffmpeg.exe 가
+    -i 옵션만 받으면 stderr 에 "Duration: 00:01:23.45" / "Stream #0:0(...): Video:
+    hevc (...) 1920x1080" 형식으로 메타 출력. 이걸 regex parse 해서 duration /
+    codec / 해상도 추출.
+    """
+    # 1) ffprobe 정상 경로
+    if ffprobe:
+        try:
+            result = subprocess.run(
+                [ffprobe, "-v", "error", "-print_format", "json",
+                 "-show_format", "-show_streams", str(src)],
+                capture_output=True, text=True, encoding="utf-8", errors="ignore",
+                timeout=10, creationflags=_creation_flags(),
+            )
+            if result.returncode == 0:
+                data = json.loads(result.stdout or "{}")
+                codec, width, height, duration = "", 0, 0, 0.0
+                for s in (data.get("streams") or []):
+                    if s.get("codec_type") == "video":
+                        codec = (s.get("codec_name") or "").lower()
+                        width = int(s.get("width") or 0)
+                        height = int(s.get("height") or 0)
+                        break
+                fmt = data.get("format") or {}
+                try: duration = float(fmt.get("duration") or 0)
+                except (TypeError, ValueError): duration = 0.0
+                if codec or duration > 0:
+                    return {"codec": codec, "width": width, "height": height, "duration": duration}
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            pass
+        except Exception as e:
+            logger.debug("[video] ffprobe path failed, will try ffmpeg fallback: %s", e)
+
+    # 2) ffmpeg fallback — stderr parse
+    ffmpeg, _ = _ffmpeg_paths()
+    if not ffmpeg:
+        return {}
     try:
         result = subprocess.run(
-            [ffprobe, "-v", "error", "-print_format", "json",
-             "-show_format", "-show_streams", str(src)],
+            [ffmpeg, "-hide_banner", "-i", str(src)],
             capture_output=True, text=True, encoding="utf-8", errors="ignore",
             timeout=10, creationflags=_creation_flags(),
         )
-        if result.returncode != 0:
-            return {}
-        data = json.loads(result.stdout or "{}")
-        codec = ""
-        width = 0
-        height = 0
+        # ffmpeg -i 만 받으면 _output 없음_ 으로 exit 1 + stderr 에 메타 출력 — 정상
+        stderr = result.stderr or ""
+        # Duration: 00:01:23.45,
         duration = 0.0
-        for s in (data.get("streams") or []):
-            if s.get("codec_type") == "video":
-                codec = (s.get("codec_name") or "").lower()
-                width = int(s.get("width") or 0)
-                height = int(s.get("height") or 0)
-                break
-        fmt = data.get("format") or {}
-        try:
-            duration = float(fmt.get("duration") or 0)
-        except (TypeError, ValueError):
-            duration = 0.0
-        return {
-            "codec": codec,
-            "width": width,
-            "height": height,
-            "duration": duration,
-        }
-    except FileNotFoundError:
+        m_dur = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", stderr)
+        if m_dur:
+            h = int(m_dur.group(1)); m = int(m_dur.group(2)); s = float(m_dur.group(3))
+            duration = h * 3600 + m * 60 + s
+        # Stream #0:0[0x1](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv), 1920x1080 ...
+        codec, width, height = "", 0, 0
+        m_v = re.search(r"Stream #\d+:\d+.*?:\s*Video:\s*(\w+).*?(\d{2,5})x(\d{2,5})", stderr)
+        if m_v:
+            codec = m_v.group(1).lower()
+            width = int(m_v.group(2))
+            height = int(m_v.group(3))
+        if codec or duration > 0:
+            return {"codec": codec, "width": width, "height": height, "duration": duration}
         return {}
-    except subprocess.TimeoutExpired:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return {}
     except Exception as e:
-        logger.warning("[video] ffprobe failed: %s", e)
+        logger.warning("[video] ffmpeg meta parse failed: %s", e)
         return {}
 
 
@@ -263,8 +293,9 @@ async def video_probe(token: str, request: Request, rel: str = ""):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     _, _, src = resolved
     ffmpeg, ffprobe = _ffmpeg_paths()
-    if not ffprobe:
-        return JSONResponse({"ok": False, "error": "ffprobe_unavailable"}, status_code=503)
+    if not ffmpeg and not ffprobe:
+        return JSONResponse({"ok": False, "error": "ffmpeg_unavailable"}, status_code=503)
+    # ffprobe 가 없으면 _ffprobe_meta 가 ffmpeg -i fallback (2026-05-29)
     meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
     if not meta:
         return JSONResponse({"ok": False, "error": "probe_failed"}, status_code=500)

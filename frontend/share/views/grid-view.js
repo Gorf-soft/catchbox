@@ -79,10 +79,13 @@ function _appendCells(container, token, key, photos, state) {
 
   // 2026-05-29: 모바일 1열 = 사진 크게 → preview (1600px) 사용 (DPR 2x retina 선명)
   //   PC 다열 = 400px (충분)
+  // 영상 cell: sprite idx=0 (대표 프레임) — 이후 hover/inview 시 0↔N 순환 (유튜브식)
   const isMobile = window.innerWidth < 600;
   const thumbSize = isMobile ? "preview" : 400;
   const html = photos.map(p => {
-    const thumbUrl = apiClient.getThumbUrl(token, key, p.path, thumbSize);
+    const thumbUrl = p.type === "video"
+      ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
+      : apiClient.getThumbUrl(token, key, p.path, thumbSize);
     return thumbGridCell.render({
       photo: p,
       thumbUrl,
@@ -111,6 +114,77 @@ function _appendCells(container, token, key, photos, state) {
       const { viewRouter } = await import("../core/view-router.js");
       viewRouter.switch("fullscreen", { startIdx: Math.max(0, idx) });
     });
+  });
+
+  // 영상 cell: hover (PC) / viewport (모바일) → sprite idx 순환 (유튜브식)
+  _wireVideoSpriteRotation(gridEl, token, key);
+}
+
+// ── 영상 sprite 순환 (유튜브 hover 미리보기) ─────────────────
+const _spriteProbeCache = new Map();   // path → { count }
+function _wireVideoSpriteRotation(gridEl, token, key) {
+  const cells = gridEl.querySelectorAll(".gv-cell.is-video:not([data-vsprite])");
+  cells.forEach(cell => {
+    cell.setAttribute("data-vsprite", "1");
+    const img = cell.querySelector("img");
+    const path = cell.dataset.path;
+    if (!img || !path) return;
+
+    let intervalId = null;
+    let curIdx = 0;
+    let probed = false;
+
+    async function probe() {
+      if (probed) return _spriteProbeCache.get(path) || { count: 1 };
+      probed = true;
+      let count = 1;
+      try {
+        const r = await apiClient.getVideoProbe(token, key, path);
+        if (r && r.ok) {
+          const d = r.duration || 0;
+          if (d <= 30) count = 1;
+          else if (d <= 180) count = 2;
+          else count = 4;
+        }
+      } catch {}
+      const entry = { count };
+      _spriteProbeCache.set(path, entry);
+      return entry;
+    }
+
+    async function start() {
+      const { count } = await probe();
+      if (count <= 1) return;
+      if (intervalId) return;
+      curIdx = 0;
+      intervalId = setInterval(() => {
+        curIdx = (curIdx + 1) % count;
+        img.src = apiClient.getVideoSpriteUrl(token, key, path, curIdx);
+      }, 900);
+    }
+    function stop() {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+      curIdx = 0;
+      img.src = apiClient.getVideoSpriteUrl(token, key, path, 0);
+    }
+
+    // PC hover
+    cell.addEventListener("mouseenter", start);
+    cell.addEventListener("mouseleave", stop);
+
+    // 모바일 viewport
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver(entries => {
+        for (const e of entries) {
+          if (e.isIntersecting) start();
+          else stop();
+        }
+      }, { threshold: 0.6 });
+      io.observe(cell);
+    }
   });
 }
 

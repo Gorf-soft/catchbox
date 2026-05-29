@@ -73,7 +73,7 @@ function _renderShell(folderName) {
 
       <div class="fs-stage" id="fs-stage">
         <img class="fs-photo" id="fs-photo" alt="" draggable="false" hidden>
-        <video class="fs-video" id="fs-video" controls playsinline preload="metadata" hidden></video>
+        <video class="fs-video" id="fs-video" controls autoplay muted playsinline preload="metadata" hidden></video>
         <button class="fs-arrow fs-arrow-prev" data-act="prev" aria-label="이전">‹</button>
         <button class="fs-arrow fs-arrow-next" data-act="next" aria-label="다음">›</button>
         <div class="fs-preload" id="fs-preload" hidden aria-hidden="true"></div>
@@ -188,7 +188,11 @@ function _goTo(newIdx) {
     if (_videoEl) {
       _videoEl.hidden = false;
       _videoEl.src = _photoUrl(p);
+      _videoEl.muted = true;  // 브라우저 자동재생 정책 (모바일/iOS) 충족
       _videoEl.load();
+      // 자동 재생 (Promise rejected 무시)
+      const playP = _videoEl.play();
+      if (playP && typeof playP.catch === "function") playP.catch(() => {});
     }
   } else {
     if (_videoEl) {
