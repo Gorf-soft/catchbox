@@ -362,64 +362,37 @@ function _hideVideoCard() {
   if (_videoCardEl) _videoCardEl.hidden = true;
 }
 
-// 2026-05-29 (사용자 보고): "모바일에서 영상 끊김, PC 스트리밍 기분"
-//   원인: status 확인용 fetch(Range:bytes=0-0) → src 박기 = _이중 fetch_.
-//         모바일 native video 가 두 번째 fetch 부터 시작해야 함 → 느림 + 끊김.
-//   v5 패턴 회복: 그냥 native <video src> 박고 끝. browser/OS 가 Range/buffer 자체 관리.
-//   transcode 필요 영상은 video element 의 error 이벤트로 분기 (status 202).
+// 2026-05-30 (ChatGPT + Gemini 자문 일치): 옛 share_player.html 패턴 완전 회복.
+//   getVideoUrl 가 /stream 직결 반환 (transcode 분기 폐기).
+//   error 시에도 status 확인 fetch 안 함 — 단순히 fallback 카드만 표시.
+//   "지원 안 되는 영상까지 어떻게든 보이게" 시도 안 함 (MVP 정책).
 async function _loadVideoWithStatus(p) {
   if (!_videoEl || !p) return;
   if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
 
   const url = _photoOriginalUrl(p);
 
-  // 1) 카드 숨기고 native 직결 — v5 처럼 src 만 박고 OS player 에게 맡김
+  // native 직결 — src 박고 끝. OS player 가 Range/buffer/hardware decode 처리.
   _hideVideoCard();
   _videoEl.hidden = false;
-  // preload=metadata + playsinline 은 markup 에 이미 있음 — Safari/Chrome iOS 도 자동 인식
-  // 2026-05-29 (사용자 요청): muted=false 기본. 카톡/SNS 영상도 소리 켜져있는 게 자연.
-  //   Safari/Chrome 모바일 autoplay 정책: muted=false 면 첫 autoplay 차단될 수 있음.
-  //   → 사용자가 controls ▶ 한 번 누르면 site 권한 승인 → 이후 영상 자동 소리 재생.
-  _videoEl.muted = false;
+  _videoEl.muted = false;  // 소리 켜기 (사용자 요청)
   _videoEl.src = url;
-  // load() 호출 안 함 — src 설정 즉시 자동 로드 시작 (load() 추가 호출 시 일부 모바일에서 reset 발생)
   const playP = _videoEl.play();
   if (playP && typeof playP.catch === "function") playP.catch(() => {
     // autoplay 차단 (Safari/Chrome 첫 진입) — controls ▶ 한 번 누르면 됨
   });
 
-  // 2) error 이벤트로 transcode 분기 (HEVC 같은 비호환 영상만)
-  //    once 옵션 — 이번 영상 한 번만 trap
-  const onError = async () => {
+  // error 이벤트 = 코덱 비지원 (HEVC 등) 또는 손상. 단순 fallback 카드만.
+  const onError = () => {
     _videoEl.removeEventListener("error", onError);
     if (_photos[_idx]?.id !== p.id) return;
-    // 진짜 transcode 중인지 status 확인 (1바이트만)
-    let status = 0;
-    try {
-      const r = await fetch(url, {
-        method: "GET", headers: { Range: "bytes=0-0" }, cache: "no-store",
-      });
-      status = r.status;
-      try { r.body?.cancel(); } catch {}
-    } catch {}
-    if (_photos[_idx]?.id !== p.id) return;
-
-    if (status === 202) {
-      // 변환 중 / 큐 대기 — 카드 + 5초 후 재시도
-      try { _videoEl.pause(); } catch {}
-      _videoEl.removeAttribute("src");
-      _videoEl.hidden = true;
-      _showVideoCard("영상을 브라우저용으로 변환 중이에요.<br>잠시 후 자동 재생됩니다…");
-      _videoRetryTimer = setTimeout(() => {
-        if (_photos[_idx]?.id === p.id) _loadVideoWithStatus(p);
-      }, 5000);
-      return;
-    }
-    // 진짜 재생 실패 (코덱 비지원 / 손상)
     try { _videoEl.pause(); } catch {}
     _videoEl.removeAttribute("src");
     _videoEl.hidden = true;
-    _showVideoCard("이 영상은 브라우저에서 바로 재생할 수 없어요.<br>⬇ 버튼으로 원본을 받아보세요.");
+    _showVideoCard(
+      "이 브라우저에서 바로 재생할 수 없는 영상이에요.<br>" +
+      "⬇ 버튼으로 원본을 받아 다른 플레이어에서 열어보세요."
+    );
   };
   _videoEl.addEventListener("error", onError, { once: true });
 }

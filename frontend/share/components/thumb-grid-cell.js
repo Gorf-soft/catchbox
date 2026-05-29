@@ -32,15 +32,17 @@ export const thumbGridCell = {
   render({ photo, thumbUrl, selected = false, selectMode = false }) {
     const p = photo;
     const isVideo = p.type === "video";
-    // 2026-05-29: 영상 sprite 실패 (204) 시 onerror 로 fallback — 엑박 X
-    const errFallback = isVideo
-      ? `this.style.display='none';this.parentElement?.classList.add('is-sprite-fail');`
-      : `this.style.display='none';`;
+    // 2026-05-30 (라이트 회귀): thumbUrl=null 이면 img 생략 — 영상 sprite 폐기 케이스.
+    //   CSS .gv-cell.is-video.is-sprite-fail 패턴이 검정 배경 + 🎬 표시.
+    const imgTag = thumbUrl
+      ? `<img loading="lazy" src="${_esc(thumbUrl)}" alt="" onerror="this.style.display='none';">`
+      : '';
+    const videoFailClass = (isVideo && !thumbUrl) ? 'is-sprite-fail' : '';
     return `
-      <div class="gv-cell ${isVideo ? 'is-video' : ''} ${selected ? 'is-selected' : ''}"
+      <div class="gv-cell ${isVideo ? 'is-video' : ''} ${videoFailClass} ${selected ? 'is-selected' : ''}"
            data-photo-id="${_esc(p.id)}"
            data-path="${_esc(p.path)}">
-        <img loading="lazy" src="${_esc(thumbUrl)}" alt="" onerror="${errFallback}">
+        ${imgTag}
         ${isVideo ? `<div class="gv-video-badge">▶</div>` : ''}
         ${isVideo && p.duration ? `<div class="gv-duration">${_fmtDuration(p.duration)}</div>` : ''}
         ${selectMode ? `<div class="gv-check" aria-hidden="true">${selected ? '✓' : ''}</div>` : ''}

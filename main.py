@@ -1355,28 +1355,17 @@ def create_app():
             logger.error(f"[V5] share store init failed: {e}", exc_info=True)
             raise
 
-        # ── Prewarm Queue (2026-05-29, B+G) ──────────────────────────
-        # 공유링크 생성 즉시 호스트 PC 가 dim/thumb/preview/poster 등을
-        # SQLite 큐로 영속 등록 → 백그라운드 워커 (image x3 + video x1) 가
-        # 첫 게스트 접속 전에 캐시 완성. 사용자 본질 요청:
-        #   "변환하는걸 호스트 pc가 해놓으면 되는거 아니야?"
-        try:
-            from backend.prewarm import PrewarmStore, PrewarmManager
-            from pathlib import Path as _Path2
-            _prewarm_db = _Path2(app_state.data_dir) / "prewarm.db"
-            _prewarm_store = PrewarmStore(_prewarm_db)
-            app_state._prewarm = PrewarmManager(
-                _prewarm_store, app_state,
-                image_workers=3, video_workers=1,
-            )
-            app_state._prewarm.start()
-            logger.info(
-                "[prewarm] queue ready: db=%s stats=%s",
-                _prewarm_db, _prewarm_store.stats(),
-            )
-        except Exception as e:
-            logger.warning(f"[prewarm] init failed (non-fatal): {e}", exc_info=True)
-            app_state._prewarm = None
+        # ── Prewarm Queue _폐기_ (2026-05-30, ChatGPT + Gemini 자문 일치) ──
+        # 옛 (930a98e B+G) prewarm SQLite + 상주 worker 폐기.
+        # 사용자 본질 비판: "왜 모든 사용자가 PC 부담 겪어야 하나?
+        #   1년에 1번 공유하는 사람도, 자기만족만 하는 사람도, 영상 없는
+        #   폴더 공유하는 사람도 모두 prewarm 4 워커 CPU/disk 부담."
+        # AI 자문 합의: "구글포토도 못 하는 걸 개인 PC 가 다 하려는 환상."
+        # 새 정책: on-demand 캐시 (data/share_cache/) 만으로 충분.
+        #   링크 생성 시 무거운 작업 0건. 게스트 진입 시 필요한 thumb 만 생성.
+        # enqueue_for_share_create / enqueue_for_album_entry / note_upload_activity
+        # 호출은 모두 getattr(state, "_prewarm", None) is None 자동 skip.
+        app_state._prewarm = None
 
         # Phase 8 (2026-04-26): 절전 모드 차단 백그라운드 스레드 시작.
         # 공유 활성 중 PC sleep 시 게스트가 접속 못하므로 SetThreadExecutionState
@@ -1417,13 +1406,7 @@ def create_app():
 
         # Shutdown
         logger.info("FastAPI shutting down.")
-        try:
-            pm = getattr(app_state, "_prewarm", None)
-            if pm is not None:
-                pm.stop()
-                logger.info("[prewarm] stopped cleanly")
-        except Exception as e:
-            logger.debug(f"[prewarm] stop failed: {e}")
+        # prewarm 폐기됨 (2026-05-30) — _prewarm 은 항상 None, stop 호출 불필요.
 
     app = FastAPI(title="캐치박스", version="1.0", lifespan=lifespan)
 

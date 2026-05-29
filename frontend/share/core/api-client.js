@@ -70,8 +70,12 @@ export const apiClient = {
     return this.getThumbUrl(token, key, photoPath, "preview");
   },
   getVideoUrl(token, key, photoPath) {
-    // Phase D: /video endpoint 가 HEVC 자동 변환 (h264 패스스루)
-    return `/api/share/${encodeURIComponent(token)}/video?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
+    // 2026-05-30 (ChatGPT + Gemini 자문 일치): /video (transcode 분기) 폐기.
+    //   옛 share_player.html 패턴 회복 — /stream 직결 + native <video src>.
+    //   Range request / 버퍼링 / 하드웨어 디코딩 / preload 정책 모두 OS 가 처리.
+    //   HEVC 같은 비호환 영상은 video element 의 error 이벤트로 fallback 안내.
+    //   "지원 안 되는 영상까지 어떻게든 보이게" 시도 안 함 (MVP 정책).
+    return `/api/share/${encodeURIComponent(token)}/stream?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}`;
   },
   getVideoSpriteUrl(token, key, photoPath, idx = 0) {
     return `/api/share/${encodeURIComponent(token)}/video-sprite?k=${encodeURIComponent(key)}&rel=${encodeURIComponent(photoPath)}&idx=${idx}`;

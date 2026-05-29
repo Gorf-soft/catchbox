@@ -79,14 +79,15 @@ function _appendCells(container, token, key, photos, state) {
   const selectMode = !!state.get("selectMode");
   const selected = state.get("selected") || new Set();
 
-  // 2026-05-29: 모바일 1열 = 사진 크게 → preview (1600px) 사용 (DPR 2x retina 선명)
-  //   PC 다열 = 400px (충분)
-  // 영상 cell: sprite idx=0 (대표 프레임) — 이후 hover/inview 시 0↔N 순환 (유튜브식)
-  const isMobile = window.innerWidth < 600;
-  const thumbSize = isMobile ? "preview" : 400;
+  // 2026-05-30 (ChatGPT + Gemini 자문 일치): _라이트 + 빠릿_ 회복.
+  //   옛: 모바일 = preview (1600px) → 50장 30MB+ 부담 (사용자 보고 "버벅임").
+  //   새: PC + 모바일 모두 800px WebP 통일 (retina 충분, 50장 ~2MB).
+  //   영상 cell: sprite 폐기 (ffmpeg 자동 호출 X) → CSS 카드 + 중앙 ▶ 만.
+  //     thumbUrl=null 이면 thumb-grid-cell 이 img 생략 + is-video 배경.
+  const thumbSize = 800;
   const html = photos.map(p => {
     const thumbUrl = p.type === "video"
-      ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
+      ? null  // 영상 sprite 폐기 — CSS 카드만
       : apiClient.getThumbUrl(token, key, p.path, thumbSize);
     return thumbGridCell.render({
       photo: p,
