@@ -249,20 +249,57 @@ def _pick_copy(type_: str, size_mb: float) -> str:
     return _COPY_FALLBACK
 
 
-def _format_date_range_for_og(scope_path: Path) -> str:
-    """폴더 안 사진 mtime min/max → "24년 10월 2일~6일" 형식.
+def _exif_taken_at(path: Path) -> Optional[float]:
+    """EXIF DateTimeOriginal → unix timestamp. 실패 시 None.
 
-    Phase C-1 api_share_album._format_date_range 와 동일 로직 (의존 회피).
-    OG title 후미: "벚꽃여행 · 24년 10월 2일~6일 📷"
+    2026-05-29 fix: 옛 mtime 만 사용 → 폴더 _만든 날짜_ 가 들어가는 버그.
+    EXIF 우선으로 _실제 촬영 날짜_ 사용. EXIF 없으면 호출자가 mtime fallback.
+    """
+    suffix = path.suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".heic", ".heif", ".tiff", ".tif"}:
+        return None
+    try:
+        from PIL import Image, ExifTags
+        from datetime import datetime
+        # DateTimeOriginal tag = 36867
+        with Image.open(path) as img:
+            exif = img._getexif() or {}
+            for tag_id, tag_name in ExifTags.TAGS.items():
+                if tag_name == "DateTimeOriginal":
+                    v = exif.get(tag_id)
+                    if v:
+                        try:
+                            dt = datetime.strptime(v, "%Y:%m:%d %H:%M:%S")
+                            return dt.timestamp()
+                        except ValueError:
+                            pass
+                    break
+    except Exception:
+        pass
+    return None
+
+
+def _format_date_range_for_og(scope_path: Path) -> str:
+    """폴더 안 사진의 EXIF 촬영일 min/max → "24년 10월 2일~6일" 형식.
+
+    사용자 명시 (2026-05-29):
+      "OG태그 이름에 폴더명 옆에 날짜 넣어 달라고 했는데 오늘날짜 넣으면 어떻하니..
+       사진 촬영 날짜를 적어줘야지. 가장 빠른날 부터 가장 마지막 날까지."
+
+    우선순위:
+      1. EXIF DateTimeOriginal (실제 촬영일)
+      2. mtime fallback (EXIF 없는 영상/PNG 등)
     """
     from datetime import datetime
     try:
         timestamps = []
         if scope_path.is_file():
-            try:
-                timestamps.append(scope_path.stat().st_mtime)
-            except OSError:
-                pass
+            ts = _exif_taken_at(scope_path)
+            if ts is None:
+                try: ts = scope_path.stat().st_mtime
+                except OSError: ts = None
+            if ts is not None:
+                timestamps.append(ts)
         else:
             for f in scope_path.rglob("*"):
                 try:
@@ -271,7 +308,11 @@ def _format_date_range_for_og(scope_path: Path) -> str:
                     ext = f.suffix.lower()
                     if ext not in _PHOTO_EXTS | _VIDEO_EXTS:
                         continue
-                    timestamps.append(f.stat().st_mtime)
+                    ts = _exif_taken_at(f)
+                    if ts is None:
+                        try: ts = f.stat().st_mtime
+                        except OSError: continue
+                    timestamps.append(ts)
                     if len(timestamps) >= 200:
                         break
                 except OSError:

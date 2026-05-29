@@ -136,8 +136,15 @@ function _applyJustifiedLayout(gridEl) {
   const containerWidth = gridEl.clientWidth || 1200;
   const isMobile = containerWidth < 600;
   const isTablet = containerWidth >= 600 && containerWidth < 1000;
-  const targetRowHeight = isMobile ? 200 : isTablet ? 220 : 260;
-  const gap = isMobile ? 2 : isTablet ? 3 : 4;
+  // 사용자 결정 (2026-05-29): "개인 감상용 — 크게크게, 모바일 최대 2장/row"
+  //   targetRowHeight 를 컨테이너 너비의 ~85% 정도로 크게 → landscape 단독 row,
+  //   portrait/square 만 2장/row 까지. 이미지 검색 사이트 같은 빽빽 X.
+  const targetRowHeight = isMobile
+    ? Math.round(containerWidth * 0.85)        // 모바일: 풍경 1장, 인물 2장
+    : isTablet
+      ? Math.round(containerWidth * 0.45)      // 태블릿: 풍경 2장, 인물 3장
+      : Math.round(containerWidth * 0.30);     // PC: 풍경 3장, 인물 4-5장
+  const gap = isMobile ? 4 : isTablet ? 5 : 6;
 
   // photoId → photo metadata 빠른 lookup
   const byId = new Map();
@@ -156,8 +163,9 @@ function _applyJustifiedLayout(gridEl) {
     containerWidth,
     targetRowHeight,
     gap,
-    maxRowHeight: Math.round(targetRowHeight * 1.6),
-    minRowHeight: Math.round(targetRowHeight * 0.6),
+    // maxRowHeight 를 컨테이너 가까이 — landscape 단독 row 가 잘리지 않게
+    maxRowHeight: Math.round(containerWidth * 0.9),
+    minRowHeight: Math.round(targetRowHeight * 0.5),
   });
 
   for (let i = 0; i < cells.length; i++) {

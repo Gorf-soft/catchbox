@@ -326,10 +326,11 @@ async def video_stream(token: str, request: Request, rel: str = ""):
         return Response(content="download disabled", status_code=403)
 
     ffmpeg, ffprobe = _ffmpeg_paths()
-    if not ffmpeg or not ffprobe:
-        # ffmpeg 없으면 원본 stream 시도 (브라우저가 알아서 분기)
+    if not ffmpeg:
+        # ffmpeg _자체_ 없으면 원본 stream 시도 (브라우저가 알아서 분기)
         from backend.api_share import share_stream_api
         return await share_stream_api(token, request, rel)
+    # ffprobe 없어도 _ffprobe_meta 가 ffmpeg -i fallback 으로 codec 추출 (2026-05-29)
 
     meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
     codec = meta.get("codec", "")
@@ -380,8 +381,9 @@ async def video_sprite(token: str, request: Request, rel: str = "", idx: int = 0
     _, _, src = resolved
 
     ffmpeg, ffprobe = _ffmpeg_paths()
-    if not ffmpeg or not ffprobe:
+    if not ffmpeg:
         return Response(content="ffmpeg_unavailable", status_code=503)
+    # ffprobe 없어도 _ffprobe_meta 가 ffmpeg fallback (2026-05-29)
 
     meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, src)
     duration = meta.get("duration", 0.0) or 0.0

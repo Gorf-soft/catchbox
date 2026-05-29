@@ -62,6 +62,9 @@ function _photoUrl(p) {
   return apiClient.getPhotoUrl(_state.get("token"), _state.get("key"), p.path);
 }
 
+// 2026-05-29: 사용자 명시 "하단 메뉴 지옥 같으니깐 없애버려"
+//   → 푸터 _전면 제거_. 액션은 헤더 우측에 통합.
+//   → 한 번 클릭 = UI 토글 (보임↔숨김), 3초 무동작 시 자동 숨김.
 function _renderShell(folderName) {
   return `
     <div class="fs-root">
@@ -69,6 +72,25 @@ function _renderShell(folderName) {
         <button class="fs-close" data-act="close" aria-label="닫기">←</button>
         <div class="fs-title">${_esc(folderName || "캐치박스 4K 원본앨범")}</div>
         <div class="fs-meta" id="fs-meta"></div>
+        <div class="fs-toolbar">
+          <button class="fs-act" data-act="like" aria-label="좋아요">
+            <span class="fs-act-icon">❤</span>
+            <span class="fs-act-count" id="fs-like-count">0</span>
+          </button>
+          <button class="fs-act" data-act="comment" aria-label="댓글">
+            <span class="fs-act-icon">💬</span>
+            <span class="fs-act-count" id="fs-comment-count">0</span>
+          </button>
+          <button class="fs-act" data-act="download" aria-label="내려받기">
+            <span class="fs-act-icon">⬇</span>
+          </button>
+          <button class="fs-act" data-act="upload" aria-label="사진 추가" id="fs-act-upload">
+            <span class="fs-act-icon">⬆</span>
+          </button>
+          <button class="fs-act" data-act="more" aria-label="더보기">
+            <span class="fs-act-icon">⋯</span>
+          </button>
+        </div>
       </header>
 
       <div class="fs-stage" id="fs-stage">
@@ -78,26 +100,6 @@ function _renderShell(folderName) {
         <button class="fs-arrow fs-arrow-next" data-act="next" aria-label="다음">›</button>
         <div class="fs-preload" id="fs-preload" hidden aria-hidden="true"></div>
       </div>
-
-      <footer class="fs-actions" id="fs-actions">
-        <button class="fs-act" data-act="like" aria-label="좋아요">
-          <span class="fs-act-icon">❤</span>
-          <span class="fs-act-count" id="fs-like-count">0</span>
-        </button>
-        <button class="fs-act" data-act="comment" aria-label="댓글">
-          <span class="fs-act-icon">💬</span>
-          <span class="fs-act-count" id="fs-comment-count">0</span>
-        </button>
-        <button class="fs-act" data-act="upload" aria-label="사진 추가" id="fs-act-upload">
-          <span class="fs-act-icon">⬆</span>
-        </button>
-        <button class="fs-act" data-act="download" aria-label="내려받기">
-          <span class="fs-act-icon">⬇</span>
-        </button>
-        <button class="fs-act" data-act="more" aria-label="더보기">
-          <span class="fs-act-icon">⋯</span>
-        </button>
-      </footer>
     </div>
   `;
 }
@@ -266,14 +268,26 @@ async function _onAction(act) {
   }
 }
 
-// ── 컨트롤 자동 숨김 (마우스 이동 시 보임, 3초 후 숨김) ──
-function _scheduleHideControls() {
+// ── UI 토글 (클릭 = 보임 ↔ 숨김) + 3초 무동작 자동 숨김 ──
+function _showUi() {
   clearTimeout(_hideTimer);
   _container?.classList.add("is-ui-visible");
+  // 3초 무동작 후 자동 숨김 (사용자 명시)
   _hideTimer = setTimeout(() => {
     if (_container) _container.classList.remove("is-ui-visible");
   }, 3000);
 }
+function _hideUi() {
+  clearTimeout(_hideTimer);
+  _container?.classList.remove("is-ui-visible");
+}
+function _toggleUi() {
+  if (!_container) return;
+  if (_container.classList.contains("is-ui-visible")) _hideUi();
+  else _showUi();
+}
+// 옛 _scheduleHideControls alias (마우스 이동 등) — _showUi 로
+const _scheduleHideControls = _showUi;
 
 export const fullscreenView = {
   async mount(container, state, params = {}) {
@@ -306,23 +320,28 @@ export const fullscreenView = {
     _preloadHost = container.querySelector("#fs-preload");
 
     const stage = container.querySelector("#fs-stage");
-    const footer = container.querySelector("#fs-actions");
     const headerEl = container.querySelector(".fs-header");
 
-    // 액션 버튼 dispatch
-    footer.addEventListener("click", (e) => {
-      const btn = e.target.closest(".fs-act");
-      if (!btn) return;
-      _onAction(btn.dataset.act);
-    });
+    // 헤더 클릭 → 닫기 / 액션 버튼 / 메타 영역 등
     headerEl.addEventListener("click", (e) => {
-      const btn = e.target.closest(".fs-close");
-      if (btn) _onAction("close");
+      const closeBtn = e.target.closest(".fs-close");
+      if (closeBtn) { _onAction("close"); return; }
+      const actBtn = e.target.closest(".fs-act");
+      if (actBtn) {
+        e.stopPropagation();
+        _onAction(actBtn.dataset.act);
+        return;
+      }
     });
+    // 화살표 클릭 → 이전/다음 (stage 클릭 토글보다 먼저 capture)
     stage.addEventListener("click", (e) => {
-      const btn = e.target.closest(".fs-arrow");
-      if (btn) _onAction(btn.dataset.act);
-    });
+      const arrowBtn = e.target.closest(".fs-arrow");
+      if (arrowBtn) {
+        e.stopPropagation();
+        _onAction(arrowBtn.dataset.act);
+        return;
+      }
+    }, true);
 
     // ── PC 휠: 일반 휠 = 이동, Ctrl/Meta+휠 = 줌 ───────────
     _onWheel = (e) => {
@@ -369,11 +388,26 @@ export const fullscreenView = {
     _imgEl.addEventListener("pointerup", endPan);
     _imgEl.addEventListener("pointercancel", endPan);
 
-    // ── 더블클릭 = 줌 토글 (1.0 ↔ 2.5) ─────────────────────
+    // ── 클릭 토글 (UI 보임 ↔ 숨김) + 더블클릭 (줌 토글) ────
+    // 사용자 명시 (2026-05-29):
+    //   "한번 클릭하면 다 사라지고 풀스크린 사진만, 한번더 클릭하면 메뉴 hover"
+    //   "사용자가 아무것도 안해도 3초뒤에 사라지라고"
+    // 동작:
+    //   single click → UI 토글 (보임↔숨김)
+    //   double click → 줌 1↔2.5 토글 (사진만)
+    let _clickTimer = null;
+    function _scheduleSingleClickAction() {
+      _clickTimer = setTimeout(() => {
+        _clickTimer = null;
+        _toggleUi();
+      }, 220);
+    }
     _imgEl.addEventListener("click", () => {
       const now = Date.now();
       if (now - _lastClickTs < 280) {
+        // 더블클릭 — single 예약 취소 + 줌 토글
         _lastClickTs = 0;
+        if (_clickTimer) { clearTimeout(_clickTimer); _clickTimer = null; }
         if (_scale > 1.05) { _scale = 1; _tx = 0; _ty = 0; }
         else { _scale = 2.5; }
         if (_imgEl) _imgEl.style.transition = "transform 0.22s ease";
@@ -381,7 +415,14 @@ export const fullscreenView = {
         setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
       } else {
         _lastClickTs = now;
+        // 220ms 뒤에 single click 으로 확정
+        _scheduleSingleClickAction();
       }
+    });
+    // 비디오/배경 click → UI 토글
+    stage.addEventListener("click", (e) => {
+      if (e.target.closest(".fs-arrow") || e.target.closest(".fs-photo")) return;
+      _toggleUi();
     });
 
     // ── 모바일 스와이프 ────────────────────────────────────

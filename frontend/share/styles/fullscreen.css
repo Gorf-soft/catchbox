@@ -26,8 +26,9 @@
 .fs-root {
   position: absolute;
   inset: 0;
+  /* 사용자 명시 (2026-05-29): 하단 푸터 제거. 헤더만. */
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   grid-template-columns: 1fr;
   background: #000;
   color: #F1F5F9;
@@ -59,6 +60,27 @@
   color: rgba(255, 255, 255, 0.95);
 }
 .fs-meta { display: flex; align-items: center; }
+
+/* 헤더 우측 통합 toolbar — 옛 하단 푸터 폐기 (2026-05-29) */
+.fs-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+.fs-toolbar .fs-act {
+  flex-direction: row;
+  gap: 4px;
+  padding: 6px 10px;
+}
+.fs-toolbar .fs-act-icon { font-size: 17px; }
+.fs-toolbar .fs-act-count { font-size: 11px; }
+@media (max-width: 600px) {
+  .fs-toolbar { gap: 0; margin-left: 4px; }
+  .fs-toolbar .fs-act { padding: 6px 7px; min-width: 0; }
+  .fs-toolbar .fs-act-icon { font-size: 16px; }
+  .fs-toolbar .fs-act-count { display: none; }
+}
 
 .rb-badge {
   display: inline-flex; align-items: center; gap: 6px;
@@ -147,15 +169,13 @@
   .fs-arrow-next { right: 8px; }
 }
 
-/* 자동 숨김 — UI 비활성 시 화살표/헤더/푸터 모두 fade out */
+/* 자동 숨김 — UI 비활성 시 화살표/헤더 fade out (푸터 제거됨 2026-05-29) */
 .view-container.is-fullscreen .fs-header,
-.view-container.is-fullscreen .fs-actions,
 .view-container.is-fullscreen .fs-arrow {
   opacity: 0;
   pointer-events: none;
 }
 .view-container.is-fullscreen.is-ui-visible .fs-header,
-.view-container.is-fullscreen.is-ui-visible .fs-actions,
 .view-container.is-fullscreen.is-ui-visible .fs-arrow {
   opacity: 1;
   pointer-events: auto;
@@ -170,18 +190,7 @@
   opacity: 0;
 }
 
-/* ── 액션 footer ──────────────────────────────────── */
-.fs-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  padding: 10px 12px;
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
-  transition: opacity 0.25s ease;
-  position: relative;
-  z-index: 10;
-}
+/* ── 액션 toolbar (헤더 우측 통합) ─────────────────── */
 .fs-act {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   background: transparent; border: 0;

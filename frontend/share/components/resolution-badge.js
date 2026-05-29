@@ -47,25 +47,22 @@ export const resolutionBadge = {
    * @returns {string} HTML span
    */
   render(props = {}) {
-    const { width, height, type, duration, bytes } = props;
+    // 사용자 결정 (2026-05-29): "4K 원본앨범 컨셉 — 용량 따위 안 중요. 해상도만"
+    //   width × height (영상은 + 길이). bytes 일체 표시 안 함.
+    const { width, height, type, duration } = props;
     const parts = [];
     if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
       parts.push(`${width}×${height}`);
     } else {
-      // 메타 없을 때 영상 마커
       parts.push(type === "video" ? "영상" : "원본");
     }
-    if (type === "video" && Number.isFinite(duration)) {
+    if (type === "video" && Number.isFinite(duration) && duration > 0) {
       parts.push(_fmtDuration(duration));
-    }
-    if (Number.isFinite(bytes) && bytes > 0) {
-      parts.push(_fmtBytes(bytes));
     }
     const label = parts.join(" · ");
     return `
       <span class="rb-badge" data-type="${_esc(type || 'photo')}">
         <span class="rb-label">${_esc(label)}</span>
-        <span class="rb-i" aria-hidden="true">ℹ</span>
       </span>
     `;
   },

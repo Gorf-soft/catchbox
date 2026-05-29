@@ -33,10 +33,35 @@ _VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv", ".flv"}
 # 헬퍼
 # ───────────────────────────────────────────────────────────────────────────
 
+def _exif_taken_at(path: Path) -> Optional[float]:
+    """EXIF DateTimeOriginal → unix timestamp. 실패 시 None.
+    사진 촬영 시각 (mtime 아님). 2026-05-29 fix.
+    """
+    if path.suffix.lower() not in {".jpg", ".jpeg", ".heic", ".heif", ".tiff", ".tif"}:
+        return None
+    try:
+        from PIL import Image, ExifTags
+        from datetime import datetime
+        with Image.open(path) as img:
+            exif = img._getexif() or {}
+            for tag_id, tag_name in ExifTags.TAGS.items():
+                if tag_name == "DateTimeOriginal":
+                    v = exif.get(tag_id)
+                    if v:
+                        try:
+                            return datetime.strptime(v, "%Y:%m:%d %H:%M:%S").timestamp()
+                        except ValueError:
+                            pass
+                    break
+    except Exception:
+        pass
+    return None
+
+
 def _format_date_range(scope_path: Path) -> str:
     """폴더 안 사진의 _최소~최대_ 촬영일 산출.
 
-    우선순위: EXIF DateTimeOriginal → 파일 mtime.
+    우선순위 (2026-05-29 fix): EXIF DateTimeOriginal → 파일 mtime.
     같은 날 → "24년 10월 2일"
     다른 날 → "24년 10월 2일~6일" (같은 연/월), "24년 12월~25년 1월" (다른 월)
     """
@@ -48,7 +73,10 @@ def _format_date_range(scope_path: Path) -> str:
                     continue
                 if f.suffix.lower() not in _PHOTO_EXTS | _VIDEO_EXTS:
                     continue
-                timestamps.append(f.stat().st_mtime)
+                ts = _exif_taken_at(f)
+                if ts is None:
+                    ts = f.stat().st_mtime
+                timestamps.append(ts)
                 if len(timestamps) >= 200:  # 충분
                     break
             except OSError:
