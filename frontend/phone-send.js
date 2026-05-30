@@ -29,6 +29,7 @@
         var chooserOv = document.getElementById("hero-chooser-overlay");
         var heroQuick = document.getElementById("hero-input-quick");
         var heroBulk  = document.getElementById("hero-input-bulk");
+        var heroFolder = document.getElementById("hero-input-folder");  // 2026-05-31 폴더 보내기
         // Phase 6-D3 (2026-05-24): DOM 구조 = share_files 의 sf-upload-modal 와 일치.
         //   변수명은 phone-send 호출처 호환 (upOv, upBar, upMeta, upSlots, upReport, upClose) 유지.
         //   추가: upBarWrap (indeterminate 클래스 토글용).
@@ -43,6 +44,7 @@
 
         // 업로드 상태 (전역)
         var uploadCtx = null;  // { aborted, activeXhrs, ... }
+        var _sendCancelled = false;  // 2026-05-31: 준비/중복확인 단계 중지용 (uploadCtx 생기기 전)
 
         function vibrate(pattern) {
           try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (_) {}
@@ -153,11 +155,9 @@
           if (pairAvgEl) pairAvgEl.textContent = "0";
         }
 
-        // 시작 지연 단계별 마이크로카피 (OS 메타데이터 로딩 동안 표시)
+        // 2026-05-31: 사용자 요청 — "대용량 분석" 등 순환 마이크로카피 제거.
+        //   "곧 전송을 시작합니다" 하나만 (단일). idx 가 0 에 고정되어 순환 X.
         var INDETERM_STEPS = [
-          "📷 파일 선택 중...",
-          "📦 사진 정보 분석 중...",
-          "💾 대용량 사진 준비 중... 조금만 더!",
           "🚀 곧 전송을 시작합니다",
         ];
         var indetermInterval = null;
@@ -368,21 +368,17 @@
         // ───── 업로드 메인 ─────
         function startHeroUpload(fileList) {
           if (!fileList || fileList.length === 0) return;
-          // change 발화 → indeterminate 단계별 메시지 종료, 확정 진행률 모드 전환
-          stopIndeterminateSteps();
           var files = Array.from(fileList);  // FileList live 회피 (스냅샷)
-          var n = files.length;
 
-          // Phase 6-U62 (2026-05-26): 사용자 의도 — _change 발화 = picker 정상 닫힘 =
-          //   파일 선택 성공_. 모달 처음 뜨는 시점에 _"✓ 선택됨 · 전송 준비 중"_ 명시.
-          //   사용자가 모달 안 뜨면 _버튼 씹힘_ 으로 인지하고 다시 누름.
-          _setProgress("✓ 선택됨 · " + n + "개 파일 전송 준비 중", 0, false);
+          // 2026-05-31: "곧 전송을 시작합니다" indeterminate 화면을 _그대로 유지_.
+          //   기존엔 여기서 stopIndeterminateSteps() + "✓ 선택됨 N개 준비 중" 으로 _전환_
+          //   → 사용자: "팝업 2개 뜬 것 같다 (곧 전송 → 선택됨 준비중)". 중간 상태 제거.
+          //   중복 확인도 이 화면에서 진행 → 끝나면 _doUploadActual 이 "전송 중" 으로 전환.
+          //   rAF 제거: 폴더 통째 선택 후 포커스 전환 시 rAF throttle → 멈춤 버그.
+          _sendCancelled = false;
           upClose.classList.add("danger");
           upClose.textContent = "중지";
-
-          requestAnimationFrame(function () {
-            setTimeout(function () { _doUpload(files); }, 0);
-          });
+          setTimeout(function () { _doUpload(files); }, 50);
         }
 
         // 파일 목록 → 묶음 (작은 파일 묶음 + 큰 파일 단독).
@@ -418,12 +414,24 @@
           return batches;
         }
 
+        // 2026-05-31: 업로드가 _서버에 보내는 파일명_ 과 동일한 키.
+        //   폴더 보내기 (webkitdirectory) 파일은 FormData 가 webkitRelativePath
+        //   ("폴더/파일.jpg") 를 multipart filename 으로 전송 → 백엔드 저장명도 그것 기반.
+        //   precheck 도 _같은 키_ 를 써야 중복 매칭됨. (사진/파일 보내기는 relativePath
+        //   없어서 f.name = basename → 그대로 일치.)
+        function _uploadName(f) {
+          return f.webkitRelativePath || f.name;
+        }
+
         function _doUpload(filesOriginal) {
-          // Q2 자동 중복 스킵 — precheck API 로 같은 이름·크기 파일 제외
+          if (_sendCancelled) return;
           var items = filesOriginal.map(function (f) {
-            return { name: f.name, size: f.size || 0 };
+            return { name: _uploadName(f), size: f.size || 0 };
           });
-          _setProgress("📦 중복 확인 중 · " + filesOriginal.length + "개", 0, false);
+          // 2026-05-31: 중복 체크 시작 → "🔍 중복 체크 중입니다" (indeterminate 유지).
+          //   순환 텍스트 정지 (interval clear) 후 새 텍스트 고정.
+          stopIndeterminateSteps();
+          _setProgressIndeterminate("🔍 중복 체크 중입니다");
 
           fetch("/api/mobile-chat/precheck", {
             method: "POST",
@@ -438,8 +446,9 @@
             return r.json();
           })
           .then(function (data) {
+            if (_sendCancelled) return;
             var skipSet = new Set(data.skip || []);
-            var files = filesOriginal.filter(function (f) { return !skipSet.has(f.name); });
+            var files = filesOriginal.filter(function (f) { return !skipSet.has(_uploadName(f)); });
             if (files.length === 0) {
               // 전체 스킵 — 완료 화면 바로 (share_files 패턴: statusEl + success class)
               vibrate([60, 40, 60]);
@@ -491,6 +500,7 @@
         //   채팅 timeline append 자체를 skip — 전송내역 카드는 _post_finish_mobile_chat
         //   가 broadcast).
         function _doUploadActual(files, skippedCount) {
+          if (_sendCancelled) return;
           var n = files.length;
           if (n === 0) return;
           var totalBytes = 0;
@@ -500,6 +510,12 @@
             showErrorState("UnifiedUploader 로드 실패 (페이지 새로고침)");
             return;
           }
+
+          // 2026-05-31: indeterminate "곧 전송을 시작합니다" → determinate "전송 중" 전환.
+          //   (이 시점 = 실제 업로드 시작. 중간 "선택됨/중복확인중" 글씨 상태 없이 곧바로.)
+          //   _setProgress 가 indeterminate 클래스 제거 → 막대그래프가 _움직이게_ 됨.
+          stopIndeterminateSteps();
+          _setProgress("전송 중 · 0/" + n, 0, false);
 
           // UI 슬롯 10 (UnifiedUploader 내부 워커 수 = WORKERS 와 일치)
           buildSlots(UI_SLOTS);
@@ -599,7 +615,7 @@
               return fd;
             },
             onProgress: function (info) {
-              if (uploadCtx && uploadCtx.aborted) return;
+              if (_sendCancelled || (uploadCtx && uploadCtx.aborted)) return;
               var slot = info.workerId;
               if (typeof slot === "number" && slot < UI_SLOTS) {
                 var taskTotal = info.taskTotal || 1;
@@ -611,7 +627,7 @@
               updateUI(false);
             },
             onFileDone: function (info) {
-              if (uploadCtx && uploadCtx.aborted) return;
+              if (_sendCancelled || (uploadCtx && uploadCtx.aborted)) return;
               if (info.ok) {
                 completed++;
                 savedTotal++;
@@ -637,7 +653,7 @@
             //   사용자: "업로드 완료 즉시 전송완료 팝업 + 속도 보이고, 초록 전송완료
             //   배지 자리에 '파일을 합치는 중' 표시되다가 _완료 배지_ 로 바뀌어야 한다"
             onFileFinalizing: function (info) {
-              if (uploadCtx && uploadCtx.aborted) return;
+              if (_sendCancelled || (uploadCtx && uploadCtx.aborted)) return;
               if (finalizingShown) return;
               finalizingShown = true;
               if (sampler) { clearInterval(sampler); sampler = null; }
@@ -668,6 +684,8 @@
             },
             onComplete: function () {
               if (sampler) { clearInterval(sampler); sampler = null; }
+              // 2026-05-31: 중지됨 → 완료 화면 안 뜨게 (abortAll 이 _sendCancelled set).
+              if (_sendCancelled) { uploadCtx = null; return; }
               updateUI(true);
               var ctxLocal = uploadCtx;
               uploadCtx = null;
@@ -749,6 +767,9 @@
 
         function abortAll() {
           if (!uploadCtx || uploadCtx.aborted) return;
+          // 2026-05-31: 중지 후 uploader 콜백 (onComplete 등) 이 _완료 화면_ 띄우는 버그 fix.
+          //   uploadCtx=null 로 만들면 `uploadCtx && aborted` 가드가 무력화됨 → 영속 플래그로.
+          _sendCancelled = true;
           var ctx = uploadCtx;
           ctx.aborted = true;
           if (ctx.uploader) {
@@ -781,6 +802,10 @@
           if (uploadCtx && !uploadCtx.aborted) {
             abortAll();
           } else {
+            // 2026-05-31: 준비/중복확인 단계 (uploadCtx 생기기 전) 중지 — 플래그로
+            //   precheck .then 이후 _doUploadActual 진입 차단.
+            _sendCancelled = true;
+            stopIndeterminateSteps();
             _hideUpload();
           }
         });
@@ -795,6 +820,16 @@
           startHeroUpload(e.target.files);
           try { heroBulk.value = ""; } catch (_) {}
         });
+        // 2026-05-31: 폴더 보내기 — webkitdirectory 통째 (갤럭시 100/500 우회).
+        //   files 는 webkitRelativePath 보유 (예: "배경화면/IMG_8057.JPG").
+        //   현재는 flat 업로드 (startHeroUpload 그대로). 폴더명 보존은 후속.
+        if (heroFolder) {
+          heroFolder.addEventListener("change", function (e) {
+            closeSendChooser();
+            startHeroUpload(e.target.files);
+            try { heroFolder.value = ""; } catch (_) {}
+          });
+        }
 
         chooserOv.querySelectorAll(".chooser-item[data-auto]").forEach(function (el) {
           el.addEventListener("click", function () {
@@ -809,6 +844,7 @@
             //   ※ Android Chrome 은 gesture 덜 엄격해서 무영향.
             if (type === "quick") heroQuick.click();
             else if (type === "bulk") heroBulk.click();
+            else if (type === "folder" && heroFolder) heroFolder.click();
 
             // 2026-05-29 revert (사용자 보고): _준비중 화면 안 보임_ 회귀.
             //   옛 553a923 흐름 복원 — chooser 클릭 즉시 indeterminate 모달 + 단계별

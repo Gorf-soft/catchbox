@@ -550,23 +550,31 @@ async def mobile_chat_precheck(request: Request, body: PrecheckRequest):
     저장 위치 결정 로직은 /mobile-chat/upload 와 동일.
     """
     from backend.mobile_transfer import get_transfer_base
+    from starlette.concurrency import run_in_threadpool
     # Phase 6-U24 (2026-05-26): from_send 분기 — upload 와 동일 로직.
     inbox_base = get_transfer_base("default" if body.from_send else "chat")
     safe_sub = _safe_folder_name(body.subfolder)
     target_dir = inbox_base / safe_sub if safe_sub else inbox_base
-    skip = []
-    upload = []
-    for item in body.items:
-        safe_name = _safe_filename(item.name)
-        existing = target_dir / safe_name
-        if existing.exists() and existing.is_file():
-            try:
-                if existing.stat().st_size == item.size:
-                    skip.append(item.name)
-                    continue
-            except OSError:
-                pass
-        upload.append(item.name)
+
+    # 2026-05-31: 폴더 통째 (685개+) 보내기 → 동기 stat 루프가 event loop 블로킹
+    #   → "전송 준비 중" 에서 멈춤. threadpool 로 빼서 비동기 처리.
+    def _scan():
+        skip = []
+        upload = []
+        for item in body.items:
+            safe_name = _safe_filename(item.name)
+            existing = target_dir / safe_name
+            if existing.exists() and existing.is_file():
+                try:
+                    if existing.stat().st_size == item.size:
+                        skip.append(item.name)
+                        continue
+                except OSError:
+                    pass
+            upload.append(item.name)
+        return skip, upload
+
+    skip, upload = await run_in_threadpool(_scan)
     return {"skip": skip, "upload": upload}
 
 

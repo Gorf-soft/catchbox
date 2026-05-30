@@ -1124,6 +1124,21 @@
         </span>
       </button>
 
+      <!-- 2026-05-31: 폴더 보내기 — webkitdirectory. 갤럭시 OS picker 100/500 제한
+           우회 (실측 5,751장 OK). 폴더 통째 선택 → 그 안 모든 파일 전송. -->
+      <button class="chooser-item" type="button" data-auto="folder">
+        <span class="chi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+            <path d="M8 13h8"/>
+          </svg>
+        </span>
+        <span class="chi-body">
+          <span class="chi-title">폴더 보내기</span>
+          <span class="chi-sub">폴더 통째로 (수천 장 OK)</span>
+        </span>
+      </button>
+
       <!-- Phase 6-U53 (2026-05-26): 저장 폴더 row 를 _메인 하단_ 에서 _이 모달 하단_ 으로 이동.
            사용자 의도: 메인은 _두 큰 CTA_ 만, 폴더 선택은 _실제 보낼 때만_ 의식.
            Phase 6-U55 (2026-05-26): 이모지 📁 → cyan SVG 박스 (chi-icon 톤 통일). -->
@@ -1150,6 +1165,8 @@
   <!-- Hidden file inputs — user gesture context 유지용 -->
   <input type="file" id="hero-input-quick" accept="image/*,video/*" multiple hidden />
   <input type="file" id="hero-input-bulk" multiple hidden />
+  <!-- 2026-05-31: 폴더 보내기 — webkitdirectory (폴더 통째 선택). -->
+  <input type="file" id="hero-input-folder" webkitdirectory multiple hidden />
 
   <!-- Phase 6-D3 (2026-05-24): 업로드 모달 = share_files.html 의 sf-upload-modal 구조 _그대로_.
        사용자: "전송대기/전송중/전송완료 스타일 share_files.js 와 똑같이"
