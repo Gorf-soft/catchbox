@@ -202,8 +202,16 @@ def get_transfer_base(kind: str = "default") -> Path:
                             return album
                     except OSError:
                         pass
-                    logger.warning(f"[mobile_transfer] album={album_str!r} base 자식 아님/무효 → base 직접")
-                return base
+                    logger.warning(f"[mobile_transfer] album={album_str!r} base 자식 아님/무효 → 받은파일함")
+                # 2026-05-31: album 미설정/무효 → 보내기 기본 = <base>/받은파일함.
+                #   이전: base 루트 직접 → 채팅(나와의 채팅)·loose 파일 섞여 지저분.
+                #   받은파일함 고정 → 보내기/채팅 물리 분리 (통합 페이지가 타입별로 합쳐 보여줌).
+                inbox = base / DEFAULT_INBOX_FOLDER_NAME
+                try:
+                    inbox.mkdir(parents=True, exist_ok=True)
+                    return inbox
+                except OSError:
+                    return base
         except Exception:
             logger.debug("[mobile_transfer] config read failed", exc_info=True)
     return _default_base()

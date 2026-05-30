@@ -620,6 +620,32 @@
       color: var(--cm-sub);
       line-height: 1.4;
     }
+    /* 2026-05-31: 가로 3버튼 (안드로이드 공유 시트 식) — 아이콘 위, 라벨 아래. */
+    .chooser-grid {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .chooser-grid .chooser-item {
+      flex: 1 1 0;
+      min-width: 0;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px 6px;
+      margin-bottom: 0;
+      text-align: center;
+    }
+    .chooser-grid .chi-icon {
+      flex: 0 0 48px;
+      width: 48px; height: 48px;
+    }
+    .chooser-grid .chi-icon svg { width: 24px; height: 24px; }
+    .chooser-grid .chi-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
     .chooser-cancel {
       width: 100%;
       padding: 14px;
@@ -1092,65 +1118,51 @@
       <div class="chooser-grip" aria-hidden="true"></div>
       <div class="chooser-title">보내기 방식 선택</div>
 
-      <button class="chooser-item" type="button" data-auto="quick">
-        <span class="chi-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="5" width="18" height="14" rx="2"/>
-            <circle cx="9" cy="11" r="2"/>
-            <path d="M21 16l-4.5-4.5L9 19"/>
-          </svg>
-        </span>
-        <span class="chi-body">
-          <span class="chi-title">사진 보내기</span>
-          <span class="chi-sub">갤러리 사진·영상</span>
-        </span>
-      </button>
+      <!-- 2026-05-31: 가로 3버튼 (사진/파일/폴더). 안드로이드 공유 시트 식 아이콘. -->
+      <div class="chooser-grid">
+        <button class="chooser-item" type="button" data-auto="quick">
+          <span class="chi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <circle cx="9" cy="11" r="2"/>
+              <path d="M21 16l-4.5-4.5L9 19"/>
+            </svg>
+          </span>
+          <span class="chi-title">사진</span>
+        </button>
 
-      <button class="chooser-item" type="button" data-auto="bulk">
-        <span class="chi-icon" aria-hidden="true">
-          <!-- Phase 6-U57 (2026-05-26): 파일 아이콘 = 깔끔한 문서 (Lucide file-text 톤).
-               옛 폴더+종이 합성 SVG 는 22px 작은 박스에서 모양 인지 어려움.
-               단일 문서 + 두 줄 패턴이 _file_ 의 가장 보편적 인식. -->
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <line x1="9" y1="13" x2="15" y2="13"/>
-            <line x1="9" y1="17" x2="15" y2="17"/>
-          </svg>
-        </span>
-        <span class="chi-body">
-          <span class="chi-title">파일 보내기</span>
-          <span class="chi-sub">문서·압축 등 모든 형식</span>
-        </span>
-      </button>
+        <button class="chooser-item" type="button" data-auto="bulk">
+          <span class="chi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="9" y1="13" x2="15" y2="13"/>
+              <line x1="9" y1="17" x2="15" y2="17"/>
+            </svg>
+          </span>
+          <span class="chi-title">파일</span>
+        </button>
 
-      <!-- 2026-05-31: 폴더 보내기 — webkitdirectory. 갤럭시 OS picker 100/500 제한
-           우회 (실측 5,751장 OK). 폴더 통째 선택 → 그 안 모든 파일 전송. -->
-      <button class="chooser-item" type="button" data-auto="folder">
-        <span class="chi-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-            <path d="M8 13h8"/>
-          </svg>
-        </span>
-        <span class="chi-body">
-          <span class="chi-title">폴더 보내기</span>
-          <span class="chi-sub">폴더 통째로 (수천 장 OK)</span>
-        </span>
-      </button>
+        <!-- 폴더 보내기 — webkitdirectory (갤럭시 100/500 우회, 폴더 통째). -->
+        <button class="chooser-item" type="button" data-auto="folder">
+          <span class="chi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+              <path d="M8 13h8"/>
+            </svg>
+          </span>
+          <span class="chi-title">폴더</span>
+        </button>
+      </div>
 
-      <!-- Phase 6-U53 (2026-05-26): 저장 폴더 row 를 _메인 하단_ 에서 _이 모달 하단_ 으로 이동.
-           사용자 의도: 메인은 _두 큰 CTA_ 만, 폴더 선택은 _실제 보낼 때만_ 의식.
-           Phase 6-U55 (2026-05-26): 이모지 📁 → cyan SVG 박스 (chi-icon 톤 통일). -->
-      <div class="folder-row chooser-folder-row" role="button" tabindex="0" id="folder-row">
-        <span class="fr-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-          </svg>
-        </span>
+      <!-- 2026-05-31: 모바일 저장 폴더 선택 _폐기_ (정책 — PC 데스크탑 설정에서만 변경).
+           보내기 기본 = 받은파일함 고정. folder-row 는 phone-send.js 참조 호환 위해
+           hidden 유지 (DOM 존재 → null 에러 X). 추후 정리 시 JS 와 함께 제거. -->
+      <div class="folder-row chooser-folder-row" id="folder-row" hidden style="display:none">
+        <span class="fr-icon" aria-hidden="true"></span>
         <div class="fr-body">
           <span class="fr-label">저장 폴더</span>
-          <span class="fr-path" id="folder-path">Downloads\CatchBox</span>
+          <span class="fr-path" id="folder-path">받은파일함</span>
         </div>
         <button type="button" class="fr-change" id="folder-change-btn">변경</button>
       </div>

@@ -1475,19 +1475,33 @@ async def system_save_paths_get(request: Request):
     fallback    = str(Path.home() / "Downloads" / "CatchBox")
     # default 의 _실제 base_ (album 무시) — 모바일 모달 진입 위치.
     default_base = default_raw if default_raw else fallback
+
+    # 2026-05-31: is_fallback 를 _명시 계산_. 이전엔 frontend 가 effective != configured
+    #   로 추론했으나, 보내기 기본이 base/받은파일함 이 되면서 effective 가 _항상_ configured
+    #   와 다름 → 거짓 "외장하드 분리?" 경고. configured 설정됐는데 경로 무효일 때만 fallback.
+    def _is_fallback(raw: str) -> bool:
+        if not raw:
+            return False
+        try:
+            return not Path(raw).is_dir()
+        except OSError:
+            return True
+
     return {
         "ok": True,
         "default": {
             "configured": default_raw,                              # PC 설정 base (빈 값 가능)
             "base":       default_base,                             # _모바일 모달 진입 위치_ (PC base 또는 fallback)
             "album":      album_raw,                                # 모바일 선택 하위 (절대경로 또는 빈값)
-            "effective":  _save_path_effective(state, "default"),   # 실제 저장 경로 (base/album)
+            "effective":  _save_path_effective(state, "default"),   # 실제 저장 경로 (base/받은파일함 또는 album)
             "is_default": (not default_raw),
+            "is_fallback": _is_fallback(default_raw),
         },
         "chat": {
             "configured": chat_raw,
             "effective":  _save_path_effective(state, "chat"),
             "is_default": (not chat_raw),
+            "is_fallback": _is_fallback(chat_raw),
         },
         "fallback": fallback,
     }

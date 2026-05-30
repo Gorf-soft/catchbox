@@ -3864,8 +3864,10 @@
           var resetBtn = document.getElementById("save-path-" + k + "-reset");
           if (disp) {
             disp.textContent = _shortPath(info.effective || r.fallback);
-            var isFallback = info.configured && info.effective !== info.configured;
-            disp.classList.toggle("is-fallback", !!isFallback);
+            // 2026-05-31: backend 가 명시 계산한 is_fallback 사용.
+            //   (effective != configured 추론 폐기 — 받은파일함 기본 때문에 항상 다름.)
+            var isFallback = !!info.is_fallback;
+            disp.classList.toggle("is-fallback", isFallback);
             if (isFallback) {
               disp.title = "설정 경로 무효 (외장하드 분리?) — 기본 경로로 자동 fallback 중\n전체 경로: " + info.effective;
             } else {

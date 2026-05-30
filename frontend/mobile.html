@@ -2830,6 +2830,8 @@
 
     <!-- hidden inputs -->
     <input type="file" id="fileInputGallery" accept="image/*,video/*" multiple hidden />
+    <!-- 2026-05-31: accept="*/*" 실험 → 효과 없음 (안드로이드가 그래도 작업 선택 띄움).
+         웹 input 으로 파일앱 직행 = OS 한계 (네이티브 앱만 가능). 원복. -->
     <input type="file" id="fileInputFile" multiple hidden />
 
     <!-- Phase 6-U20 (2026-05-26): mobile-hero chooser 패턴 통일 (SVG 아이콘 + grip).
@@ -2867,19 +2869,14 @@
           </span>
         </button>
 
-        <!-- Phase 6-U63 (2026-05-26): 채팅 저장 폴더 row.
-             ⚠ _save_path_chat_ ("나와의 채팅" 폴더) — mobile-hero 의 save_path_default 와 _완전 별도_.
-             기본값 = ~/Downloads/CatchBox/나와의 채팅.
-             변경은 [변경] 버튼 → PC 트레이뷰 폴더 다이얼로그 (kind="chat"). -->
-        <div class="folder-row chooser-folder-row" role="button" tabindex="0" id="chat-folder-row">
-          <span class="fr-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-            </svg>
-          </span>
+        <!-- 2026-05-31: 모바일 저장 폴더 선택 _폐기_ (정책 — PC 데스크탑 설정에서만 변경).
+             채팅 기본 = 나와의 채팅 고정. chat-folder-row 는 mobile.js 참조 호환 위해
+             hidden 유지 (DOM 존재 → null 에러 X). 추후 정리 시 JS 와 함께 제거. -->
+        <div class="folder-row chooser-folder-row" id="chat-folder-row" hidden style="display:none">
+          <span class="fr-icon" aria-hidden="true"></span>
           <div class="fr-body">
             <span class="fr-label">저장 폴더</span>
-            <span class="fr-path" id="chat-folder-path">Downloads\CatchBox\나와의 채팅</span>
+            <span class="fr-path" id="chat-folder-path">나와의 채팅</span>
           </div>
           <button type="button" class="fr-change" id="chat-folder-change-btn">변경</button>
         </div>
