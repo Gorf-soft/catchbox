@@ -826,12 +826,30 @@
          원인이 되어 사용자 요청으로 제거. */
     .sf-upload-modal-actions {
       display: flex;
+      gap: 10px;
       margin-top: 12px;
     }
     .sf-upload-modal-actions .sf-upload-modal-close {
       flex: 1;
       margin-top: 0;
     }
+    /* 2026-05-31: 공유 버튼 (전송 완료 시만 표시). 액센트 강조 = 입소문 유도. */
+    .sf-upload-modal-actions .sf-upload-modal-share {
+      flex: 1;
+      margin-top: 0;
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(135deg, #38BDF8, #4ade80);
+      color: #0b1220;
+      font-size: 15px;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      transition: filter 120ms ease;
+    }
+    .sf-upload-modal-actions .sf-upload-modal-share:hover { filter: brightness(1.08); }
+    .sf-upload-modal-actions .sf-upload-modal-share:active { filter: brightness(0.94); }
 
     .sf-progress-block {
       display: flex; flex-direction: column; gap: 6px;
@@ -1239,9 +1257,12 @@
       <!-- 완료 화면 — 3 stat (용량 / 시간 / 파일) -->
       <div class="sf-upload-modal-report" id="hero-upload-report"></div>
 
-      <!-- Phase 6-U17 (2026-05-25): 액션 버튼 = [닫기] 단독.
-           이전 [파일 더 보내기] 은 잔상 버그 + 1버튼 단순함 위해 제거. -->
+      <!-- 2026-05-31: 전송 완료 시 [공유] + [닫기]. 공유 = 속도 자랑 입소문
+           (자동 채팅 카드 폐기 → 사용자 의도 시 _남에게_ 공유). 진행 중엔 공유 hidden. -->
       <div class="sf-upload-modal-actions" id="hero-upload-actions">
+        <button class="sf-upload-modal-share" id="hero-upload-share" type="button" aria-label="공유" style="display:none">
+          🚀 공유
+        </button>
         <button class="sf-upload-modal-close" id="hero-upload-close" type="button" aria-label="닫기">
           닫기
         </button>

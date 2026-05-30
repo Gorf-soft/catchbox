@@ -40,6 +40,8 @@
         var upSlots   = document.getElementById("hero-upload-slots");
         var upReport  = document.getElementById("hero-upload-report");
         var upClose   = document.getElementById("hero-upload-close");
+        var upShare   = document.getElementById("hero-upload-share");  // 2026-05-31 공유
+        var _lastReport = null;  // 전송 완료 통계 보관 (공유 텍스트 생성용)
         var coreBlock = document.getElementById("hero-core-block");
 
         // 업로드 상태 (전역)
@@ -50,6 +52,13 @@
           try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (_) {}
         }
 
+        // 2026-05-31: 용량 _소수점 없는_ 표시 (전송완료 카드/모달용). KB 미만만 그대로.
+        function _fmtBytesInt(n) {
+          if (n < 1024) return n + " B";
+          if (n < 1024 * 1024) return Math.round(n / 1024) + " KB";
+          if (n < 1024 * 1024 * 1024) return Math.round(n / 1024 / 1024) + " MB";
+          return Math.round(n / 1024 / 1024 / 1024) + " GB";
+        }
         function formatBytes(n) {
           if (n < 1024) return n + " B";
           if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
@@ -187,6 +196,7 @@
           upBarWrap.classList.remove("indeterminate");
           upBar.style.width = "0%";
           clearSlots();
+          if (upShare) upShare.style.display = "none";  // 2026-05-31 공유 버튼 숨김
           upClose.classList.remove("danger");
           upClose.textContent = "닫기";
           upClose.disabled = false;
@@ -314,11 +324,12 @@
           var skipCard = (stats && stats.skippedCount && stats.skippedCount > 0)
             ? '<div class="sf-rep-stat" style="grid-column: 1 / -1;"><span class="sf-rep-stat-label">⏭️ 중복 스킵</span><span class="sf-rep-stat-value">' + stats.skippedCount + '개 (이미 PC 에 있음)</span></div>'
             : '';
+          // 2026-05-31: 순서 = 파일 → 용량 → 시간 (이미지 카드와 통일). 용량 소수점 X.
           upReport.innerHTML =
             '<div class="sf-rep-stats" style="grid-template-columns: repeat(3, 1fr);">' +
-              '<div class="sf-rep-stat"><span class="sf-rep-stat-label">💾 용량</span><span class="sf-rep-stat-value">' + formatBytes(totalBytes) + '</span></div>' +
-              '<div class="sf-rep-stat"><span class="sf-rep-stat-label">⏱️ 시간</span><span class="sf-rep-stat-value">' + stats.elapsed.toFixed(1) + '초</span></div>' +
               '<div class="sf-rep-stat"><span class="sf-rep-stat-label">📦 파일</span><span class="sf-rep-stat-value">' + savedCount + '개</span></div>' +
+              '<div class="sf-rep-stat"><span class="sf-rep-stat-label">💾 용량</span><span class="sf-rep-stat-value">' + _fmtBytesInt(totalBytes) + '</span></div>' +
+              '<div class="sf-rep-stat"><span class="sf-rep-stat-label">⏱️ 시간</span><span class="sf-rep-stat-value">' + stats.elapsed.toFixed(1) + '초</span></div>' +
               skipCard +
             '</div>';
           upReport.classList.add("active");
@@ -330,6 +341,22 @@
           upClose.style.opacity = finalizing ? "0.55" : "";
           upClose.style.cursor = finalizing ? "wait" : "";
           upClose.textContent = finalizing ? "잠시만요..." : "닫기";
+
+          // 2026-05-31: 공유 버튼 — 전송 _완전 완료_ (finalizing=false) 시만 노출.
+          if (upShare) {
+            if (finalizing) {
+              upShare.style.display = "none";
+            } else {
+              _lastReport = {
+                count: savedCount,
+                bytes: totalBytes,
+                elapsed: stats.elapsed || 0,
+                maxSpeed: maxSpd,
+                avgSpeed: avgSpd,
+              };
+              upShare.style.display = "";
+            }
+          }
           // Phase 6-U17 (2026-05-25): _파일 더 보내기_ 버튼 폐기.
           //   이유: 모달 재사용 시 startTime/maxSpeed/speedHistory 등이 이전 인스턴스
           //   변수에 잡혀 _이전 속도 기록 잔상_ + 새 측정 안 됨 버그. 1버튼이 단순함.
@@ -357,6 +384,7 @@
           upMeta.textContent = "0%";
           upReport.classList.remove("active");
           upReport.innerHTML = "";
+          if (upShare) upShare.style.display = "none";  // 2026-05-31 공유 버튼 숨김
           upClose.classList.remove("danger");
           upClose.disabled = false;
           upClose.style.opacity = "";
@@ -713,24 +741,11 @@
                 //   finalizing 화면이 띄워진 상태든 아니든 _완료 모드로 재호출_
                 //   → 상태 "전송 완료" + 통계 최종값 + 닫기/더보내기 활성.
                 showDoneReport(savedTotal || completed, totalBytes, stats, false);
-                // Phase 6-U4 (2026-05-25): 업로드 완료 카드 catchlink timeline 등록.
-                //   PC chat + 모바일 chat 양쪽 자동 카드 등장 (퀵쉐어식).
-                try {
-                  fetch("/api/catchlink/upload-report", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      source: "mobile_send",
-                      saved_count: savedTotal || completed,
-                      total_size: totalBytes,
-                      elapsed_sec: stats.elapsed,
-                      max_speed_bps: stats.maxSpeed,
-                      avg_speed_bps: stats.avgSpeed,
-                      subfolder: "",  // Phase 6-U26: 단순 base 저장
-                      upload_session_id: uploadSessionId,
-                    }),
-                  }).catch(function () {});
-                } catch (_) {}
+                // 2026-05-31: 자동 채팅 카드(upload-report) _제거_ (사용자 결정).
+                //   이유: ① 채팅=버퍼라 자동 카드가 지저분 ② 나에게 보내기=입소문 0
+                //   ③ "나이스캐치" 라벨 오해 소지. 대신 전송완료 모달 [공유] 버튼으로
+                //   _사용자 의도_ 시 _남에게_ 공유 (진짜 입소문).
+                //   ⚠ PC 트레이뷰 _전송내역_ 은 _save_transfer_session (별도) 라 영향 0.
               } else if (completed > 0) {
                 showErrorState(failed + "개 실패 (" + completed + "개 성공)");
               } else {
@@ -809,6 +824,202 @@
             _hideUpload();
           }
         });
+
+        // 2026-05-31: 공유 버튼 — 전송 결과를 _이미지 카드_ 로 "찰칵" (속도테스트 결과 공유 오마쥬).
+        //   canvas 로 결과 카드 PNG 생성 → navigator.share({files}) (HTTPS) / 다운로드 폴백.
+        //   텍스트 공유는 "없어보인다" 사용자 피드백 → 이미지로 전환.
+        function _shareToast(msg) {
+          var orig = upShare.getAttribute("data-orig") || upShare.textContent;
+          upShare.setAttribute("data-orig", orig);
+          upShare.textContent = msg;
+          setTimeout(function () { upShare.textContent = orig; }, 1600);
+        }
+
+        // 찰칵 — 화면 플래시 + 진동 (스크린샷 느낌)
+        function _shutterFlash() {
+          vibrate(40);
+          var f = document.createElement("div");
+          f.style.cssText = "position:fixed;inset:0;background:#fff;z-index:2147483600;" +
+            "opacity:0;pointer-events:none;transition:opacity 90ms ease;";
+          document.body.appendChild(f);
+          requestAnimationFrame(function () {
+            f.style.opacity = "0.85";
+            setTimeout(function () {
+              f.style.opacity = "0";
+              setTimeout(function () { try { document.body.removeChild(f); } catch (_) {} }, 120);
+            }, 70);
+          });
+        }
+
+        // 메인 히어로 로고 (#cbx-logo SVG 심볼) → Image 로드 (브랜드 색).
+        function _loadLogoImage() {
+          return new Promise(function (resolve) {
+            try {
+              var sym = document.getElementById("cbx-logo");
+              if (!sym) { resolve(null); return; }
+              var inner = sym.innerHTML.replace(/currentColor/g, "#38BDF8");
+              var vb = sym.getAttribute("viewBox") || "0 0 600 600";
+              var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vb +
+                        '" width="180" height="180">' + inner + '</svg>';
+              var img = new Image();
+              img.onload = function () { resolve(img); };
+              img.onerror = function () { resolve(null); };
+              img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+            } catch (_) { resolve(null); }
+          });
+        }
+
+        // 전송완료 결과를 _이미지 카드_ (PNG Blob) 로 — 모달 톤 (다크 + cyan/green) 재현.
+        async function _buildResultCard(r) {
+          var logo = await _loadLogoImage();
+          var W = 1080, H = 1080;
+          var cv = document.createElement("canvas");
+          cv.width = W; cv.height = H;
+          var x = cv.getContext("2d");
+
+          // 배경 (다크) + 카드 패널
+          x.fillStyle = "#0b0f14";
+          x.fillRect(0, 0, W, H);
+          var pad = 80, cw = W - pad * 2, ch = H - pad * 2;
+          var grad = x.createLinearGradient(pad, pad, pad, pad + ch);
+          grad.addColorStop(0, "#141b24");
+          grad.addColorStop(1, "#0f1620");
+          _roundRect(x, pad, pad, cw, ch, 40);
+          x.fillStyle = grad; x.fill();
+          x.lineWidth = 2; x.strokeStyle = "rgba(56,189,248,0.25)"; x.stroke();
+
+          var cx = W / 2;
+
+          // ── 로고 + "CatchBox" pill (메인 히어로 .brand 와 동일 — 둥근 테두리 박스) ──
+          var brandCY = pad + 120;          // 브랜드 그룹 세로 중심
+          var logoSize = 90;                // 로고 15% ↑
+          // 영문 "CatchBox" — catchbox.co.kr 도메인 + MB/s 단위와 톤 일치 (한글 버전은
+          // textBaseline 메트릭 차이로 정렬 미세 안 맞아 영문 확정, 2026-05-31).
+          x.font = "800 52px -apple-system, sans-serif";
+          var brandText = "CatchBox";
+          var tw = x.measureText(brandText).width;
+          var gapLT = 4;                    // 로고-텍스트 밀착 (gap 0)
+          var padL = 28;                    // pill 좌 패딩
+          var padR = 28 + Math.round(tw * 0.10);  // 우측 10% 더 늘림 (텍스트 우측 여백)
+          var contentW = (logo ? logoSize + gapLT : 0) + tw;
+          var pillH = logoSize + 24;
+          var pillW = contentW + padL + padR;
+          var pillX = cx - pillW / 2;
+          var pillY = brandCY - pillH / 2;
+          _roundRect(x, pillX, pillY, pillW, pillH, pillH / 2);
+          x.fillStyle = "rgba(20,27,36,0.92)";
+          x.fill();
+          x.lineWidth = 2;
+          x.strokeStyle = "rgba(56,189,248,0.35)";
+          x.stroke();
+          // 로고 (세로 중앙) + 텍스트 (세로 중앙 — baseline middle)
+          var ix = pillX + padL;
+          if (logo) {
+            x.drawImage(logo, ix, brandCY - logoSize / 2, logoSize, logoSize);
+            ix += logoSize + gapLT;
+          }
+          x.textAlign = "left";
+          x.textBaseline = "middle";
+          x.fillStyle = "#38BDF8";
+          x.fillText(brandText, ix, brandCY + 4);
+          x.textBaseline = "alphabetic";    // baseline 복원
+          x.textAlign = "center";           // ★ align 복원 — 속도 숫자 밀림 버그 fix
+          // (서브 카피 "PC와 무선으로..." 는 _하단_ 으로 이동 — pill 과 겹침 방지)
+
+          // ── 속도 두 숫자 (그라데이션) ──
+          var spdGrad = x.createLinearGradient(cx - 300, 0, cx + 300, 0);
+          spdGrad.addColorStop(0, "#38BDF8");
+          spdGrad.addColorStop(1, "#4ade80");
+          x.fillStyle = spdGrad;
+          x.font = "800 150px -apple-system, sans-serif";
+          x.fillText(_fmtSpeedNum(r.maxSpeed || r.avgSpeed || 0), cx - 200, pad + 420);
+          x.fillText(_fmtSpeedNum(r.avgSpeed || 0), cx + 200, pad + 420);
+          x.fillStyle = "#67E8F9";
+          x.font = "700 40px -apple-system, sans-serif";
+          x.fillText("MB/s", cx - 200, pad + 478);
+          x.fillText("MB/s", cx + 200, pad + 478);
+          x.fillStyle = "#94a3b8";
+          x.font = "500 34px -apple-system, 'Noto Sans KR', sans-serif";
+          x.fillText("최고", cx - 200, pad + 532);
+          x.fillText("평균", cx + 200, pad + 532);
+
+          // ── 3 stat: 파일 → 용량 → 시간 (용량 소수점 X) ──
+          var statY = pad + 660;
+          var cols = [
+            ["📦", (r.count || 0) + "개", "파일"],
+            ["💾", _fmtBytesInt(r.bytes || 0), "용량"],
+            ["⏱️", (r.elapsed || 0).toFixed(1) + "초", "시간"],
+          ];
+          var colW = cw / 3;
+          x.textAlign = "center";
+          for (var i = 0; i < cols.length; i++) {
+            var ccx = pad + colW * i + colW / 2;
+            x.fillStyle = "#cbd5e1";
+            x.font = "600 36px -apple-system, 'Noto Sans KR', sans-serif";
+            x.fillText(cols[i][0] + " " + cols[i][2], ccx, statY);
+            x.fillStyle = "#f1f5f9";
+            x.font = "800 56px -apple-system, 'Noto Sans KR', sans-serif";
+            x.fillText(cols[i][1], ccx, statY + 70);
+          }
+
+          // ── 하단 — 도메인 + 슬로건 ──
+          x.fillStyle = "#67E8F9";
+          x.font = "700 44px -apple-system, sans-serif";
+          x.fillText("catchbox.co.kr", cx, pad + ch - 110);
+          x.fillStyle = "#94a3b8";
+          x.font = "600 34px -apple-system, 'Noto Sans KR', sans-serif";
+          x.fillText("PC와 무선으로 간편하게 공유하세요", cx, pad + ch - 55);
+
+          return new Promise(function (resolve) {
+            cv.toBlob(function (blob) { resolve(blob); }, "image/png");
+          });
+        }
+        function _roundRect(x, l, t, w, h, r) {
+          x.beginPath();
+          x.moveTo(l + r, t);
+          x.arcTo(l + w, t, l + w, t + h, r);
+          x.arcTo(l + w, t + h, l, t + h, r);
+          x.arcTo(l, t + h, l, t, r);
+          x.arcTo(l, t, l + w, t, r);
+          x.closePath();
+        }
+
+        if (upShare) {
+          upShare.addEventListener("click", async function () {
+            _shutterFlash();
+            var r = _lastReport || {};
+            var blob;
+            try { blob = await _buildResultCard(r); } catch (_) { blob = null; }
+            if (!blob) { _shareToast("이미지 생성 실패"); return; }
+
+            // 2026-05-31: 파일명 timestamp (이름 겹침 방지). YYYYMMDD_HHMMSS.
+            var _d = new Date();
+            var _p = function (v) { return (v < 10 ? "0" : "") + v; };
+            var ts = "" + _d.getFullYear() + _p(_d.getMonth() + 1) + _p(_d.getDate()) +
+                     "_" + _p(_d.getHours()) + _p(_d.getMinutes()) + _p(_d.getSeconds());
+            var fileName = "catchbox_" + ts + ".png";
+            var file = new File([blob], fileName, { type: "image/png" });
+
+            // ① OS 공유 시트로 _이미지_ 공유 (HTTPS/secure 시) — 카톡 등
+            if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+              navigator.share({ files: [file], title: "캐치박스 무선 전송" })
+                .catch(function () { /* 취소 무시 */ });
+              return;
+            }
+            // ② 폴백 (http LAN) — PNG 다운로드 → 갤러리 저장 → 카톡에서 사진 첨부
+            try {
+              var url = URL.createObjectURL(blob);
+              var a = document.createElement("a");
+              a.href = url; a.download = fileName;
+              document.body.appendChild(a); a.click();
+              document.body.removeChild(a);
+              setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+              _shareToast("✓ 이미지 저장됨");
+            } catch (_) {
+              _shareToast("저장 실패");
+            }
+          });
+        }
 
         heroQuick.addEventListener("change", function (e) {
           closeSendChooser();

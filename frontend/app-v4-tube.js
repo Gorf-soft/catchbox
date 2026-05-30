@@ -95,6 +95,9 @@
     // Phase 6-U94 (2026-05-27): _removeSendEmptyState 호출 _제거_ — CSS `:has()` 가 hide 처리.
     //   원인: 진입 직후 _scrollToBottom() 호출 → empty-state DOM 영구 제거 → 복원 X.
     let _suppressPcScrollUntil = 0;
+    // 2026-05-31: 초기 진입 윈도우 — 이 시간 안엔 이미지 로드 재스크롤 _무조건_ 바닥
+    //   (첫 입장 = 항상 바닥). 이후엔 _isNearBottom 가드 (위로 스크롤 시 안 튕김).
+    let _initLoadUntil = 0;
     function _scrollToBottom() {
       const b = document.getElementById('chat-body');
       if (!b) return;
@@ -103,6 +106,13 @@
     }
     T._suppressScrollNow = function(){ _suppressPcScrollUntil = Date.now() + 80; };
     T._isScrollSuppressed = function(){ return Date.now() < _suppressPcScrollUntil; };
+    // 2026-05-31: 사용자가 _최하단 근처_ 인지 (150px 이내). 이미지 lazy load 재스크롤은
+    //   이때만 — 위로 스크롤해 과거 보는 중엔 안 튕기게 (스크롤 튕김 버그 fix).
+    function _isNearBottom() {
+      const b = document.getElementById('chat-body');
+      if (!b) return true;
+      return (b.scrollHeight - b.scrollTop - b.clientHeight) < 150;
+    }
 
     // ---- API ----------------------------------------------------------
     async function _api(path, opts) {
@@ -1363,12 +1373,17 @@
         // Stage 3 (2026-04-18): 최하단 스크롤 — 이미지 lazy load 로 높이가 나중에
         //   늘어날 수 있어서 3회 시도 (즉시 / 다음 frame / 300ms 후).
         //   또한 이미지별 onload 에서도 재스크롤 걸어서 로드 완료 시 보정.
+        // 초기 진입 = _무조건_ 바닥. 이미지 lazy load 로 높이 늘어나므로 3회 시도.
+        _initLoadUntil = Date.now() + 1500;   // 진입 1.5초 = 초기 로드 윈도우
         _scrollToBottom();
         requestAnimationFrame(() => { _scrollToBottom(); });
         setTimeout(() => { _scrollToBottom(); }, 300);
-        // 썸네일이 로드될 때마다 최하단 재보정 (loadTimeline 직후 1회 한정)
+        // 썸네일 로드 시 최하단 재보정 — 초기 윈도우 안엔 무조건, 이후엔 near-bottom 일 때만.
+        //   2026-05-31 fix: 초기 진입은 항상 바닥 / 위로 스크롤해 과거 볼 땐 안 튕김.
         body.querySelectorAll('.tl-thumb-cell img').forEach(img => {
-          if (!img.complete) img.addEventListener('load', _scrollToBottom, { once: true });
+          if (!img.complete) img.addEventListener('load', function () {
+            if (Date.now() < _initLoadUntil || _isNearBottom()) _scrollToBottom();
+          }, { once: true });
         });
       } catch (e) {
         console.warn('[Tube] loadTimeline failed:', e);
