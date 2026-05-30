@@ -124,6 +124,30 @@ def _safe_folder_name(name: str) -> str:
     return name
 
 
+def _resolve_rel_target(base_dir: Path, relpath: str):
+    """폴더 보내기 (webkitdirectory) 의 상대경로 보존.
+
+    2026-05-31: 갤럭시 "폴더 보내기" → 파일이 webkitRelativePath ("일본여행/IMG.jpg")
+    를 multipart filename 으로 전송. 이를 _평면 prefix_ ("일본여행_IMG.jpg") 대신
+    _실제 하위 폴더_ (base_dir/일본여행/IMG.jpg) 로 복원 = 폰 폴더명 그대로 PC 에.
+
+    반환: (target_subdir, safe_basename)
+      - '/' 없으면 (사진/파일 보내기) → (base_dir, safe_filename) — 기존과 동일.
+      - 각 경로 컴포넌트 _safe_folder_name sanitize → traversal('..') 방지.
+    """
+    rel = (relpath or "").replace("\\", "/")
+    parts = [p for p in rel.split("/") if p not in ("", ".", "..")]
+    if not parts:
+        return base_dir, _safe_filename(relpath)
+    dirs, base = parts[:-1], parts[-1]
+    target = base_dir
+    for d in dirs:
+        safe_d = _safe_folder_name(d)
+        if safe_d:
+            target = target / safe_d
+    return target, _safe_filename(base)
+
+
 def _claim_target(directory: Path, name: str) -> Path:
     """파일명 충돌 시 _(1), _(2) 추가하면서 atomic create (O_EXCL = race-free)."""
     base = Path(name)
@@ -562,8 +586,9 @@ async def mobile_chat_precheck(request: Request, body: PrecheckRequest):
         skip = []
         upload = []
         for item in body.items:
-            safe_name = _safe_filename(item.name)
-            existing = target_dir / safe_name
+            # 2026-05-31: 폴더 보내기 상대경로 보존 → 업로드 저장 위치와 동일 키로 체크.
+            sub_dir, safe_name = _resolve_rel_target(target_dir, item.name)
+            existing = sub_dir / safe_name
             if existing.exists() and existing.is_file():
                 try:
                     if existing.stat().st_size == item.size:
@@ -651,8 +676,12 @@ async def mobile_chat_upload(request: Request):
         if not hasattr(f, "filename") or not f.filename:
             continue
         orig_client_name = f.filename  # _safe_filename 변환 전 원본 보존
-        safe_name = _safe_filename(f.filename)
-        target = _claim_target(session_dir, safe_name)
+        # 2026-05-31: 폴더 보내기 → webkitRelativePath ("폴더/파일") 를 _하위 폴더_ 로 복원.
+        #   사진/파일 보내기 ('/' 없음) → session_dir 직접 저장 (기존 동일).
+        sub_dir, safe_name = _resolve_rel_target(session_dir, f.filename)
+        if sub_dir is not session_dir:
+            sub_dir.mkdir(parents=True, exist_ok=True)
+        target = _claim_target(sub_dir, safe_name)
         fsize = 0
         try:
             async with aiofiles.open(target, "wb") as buffer:
