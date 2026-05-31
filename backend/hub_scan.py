@@ -1,0 +1,167 @@
+"""
+backend/hub_scan.py — 폴더 스캔 -> 확장자 분류 -> hub_index 채우기.
+
+LAZY 원칙 (2026-05-31): 디렉토리 워크 + os.stat 만. 파일을 열지 않는다.
+   EXIF 정밀화 / 썸네일 / ffprobe = 여기서 전혀 안 함 (on-demand 로 나중에).
+   -> 10만 개 폴더도 메타만 후딱 (격자는 mtime 순으로 즉시 뜸).
+
+path-only: 원본 파일 절대 안 건드림 (스캔=읽기 메타만). 분류는 확장자 결정론.
+
+함수:
+  classify_ext(ext) -> 'photo'|'video'|'audio'|'doc'|'other'
+  scan_source(index, source_id, root, progress_cb=None) -> dict   # 증분 스캔
+  add_and_scan(index, path, label=None, progress_cb=None) -> dict  # 등록+스캔 래퍼
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+logger = logging.getLogger("catchbox.hub_scan")
+
+# 확장자 -> 타입 (결정론적. "멍청하고 항상 맞는")
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
+              ".tiff", ".tif", ".heic", ".heif", ".avif"}
+VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".3gp",
+              ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".vob", ".f4v"}
+AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg",
+              ".opus", ".wma", ".aiff", ".alac"}
+DOC_EXTS = {".txt", ".pdf", ".doc", ".docx", ".hwp", ".hwpx", ".ppt", ".pptx",
+            ".xls", ".xlsx", ".csv", ".md", ".rtf", ".odt", ".ods", ".odp",
+            ".srt", ".vtt", ".ass"}
+# 그 외(.zip .rar .7z 등) = 'other' -> 사이드바에서 문서 메뉴에 흡수
+
+# 스캔에서 건너뛸 시스템 파일/폴더 (사용자 콘텐츠 아님)
+_SKIP_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
+_SKIP_DIRS = {"system volume information", "$recycle.bin", ".git",
+              "node_modules", "__pycache__"}
+
+
+def classify_ext(ext: str) -> str:
+    e = (ext or "").lower()
+    if e in IMAGE_EXTS:
+        return "photo"
+    if e in VIDEO_EXTS:
+        return "video"
+    if e in AUDIO_EXTS:
+        return "audio"
+    if e in DOC_EXTS:
+        return "doc"
+    return "other"
+
+
+def _iter_files(root: Path):
+    """os.scandir 재귀 워크. 파일 entry 만 yield. 접근 불가 폴더는 조용히 skip.
+    파일을 열지 않는다 (entry.stat 은 디렉토리 메타라 디스크 추가 read 거의 0).
+    """
+    stack = [str(root)]
+    while stack:
+        d = stack.pop()
+        try:
+            it = os.scandir(d)
+        except (PermissionError, FileNotFoundError, NotADirectoryError, OSError):
+            continue
+        with it:
+            for entry in it:
+                try:
+                    name_lower = entry.name.lower()
+                    if entry.is_dir(follow_symlinks=False):
+                        if name_lower in _SKIP_DIRS:
+                            continue
+                        stack.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        if name_lower in _SKIP_FILES:
+                            continue
+                        yield entry
+                except OSError:
+                    continue
+
+
+def scan_source(index, source_id: int, root, *,
+                progress_cb: Optional[Callable[[int], None]] = None,
+                batch_size: int = 2000) -> dict:
+    """한 출처 폴더를 증분 스캔.
+    - 새/변경 파일 -> upsert (메타만). 안 변한 파일도 upsert 하지만 hub_index 의
+      ON CONFLICT 가 mtime 동일 시 날짜/치수/플래그를 보존하므로 무해.
+    - 인덱스엔 있는데 디스크에서 사라진 파일 -> 인덱스 행만 제거 (원본은 이미 없음).
+    progress_cb(누적개수) 는 batch 단위 호출 (UI 진행률용).
+    반환: {scanned, removed, source_id}
+    """
+    root = Path(root)
+    existing = index.list_paths_for_source(source_id)  # {path: mtime}
+    seen = set()
+    batch = []
+    count = 0
+    now = int(time.time())
+    root_str = str(root)
+
+    for entry in _iter_files(root):
+        try:
+            st = entry.stat()
+        except OSError:
+            continue
+        p = str(Path(entry.path))
+        seen.add(p)
+        ext = os.path.splitext(entry.name)[1].lower()
+        mtime = int(st.st_mtime)
+        try:
+            rel = os.path.relpath(p, root_str).replace("\\", "/")
+        except ValueError:
+            rel = entry.name
+        batch.append({
+            "source_id": source_id,
+            "path": p,
+            "rel": rel,
+            "filename": entry.name,
+            "ext": ext,
+            "type": classify_ext(ext),
+            "size": int(st.st_size),
+            "mtime": mtime,
+            "taken_at": mtime,   # LAZY: mtime 우선, EXIF 정밀화는 나중에 on-demand
+            "added_at": now,
+        })
+        count += 1
+        if len(batch) >= batch_size:
+            index.upsert_items_batch(batch)
+            batch.clear()
+            if progress_cb:
+                try:
+                    progress_cb(count)
+                except Exception:
+                    pass
+
+    if batch:
+        index.upsert_items_batch(batch)
+        if progress_cb:
+            try:
+                progress_cb(count)
+            except Exception:
+                pass
+
+    # 삭제 감지: 인덱스에 있었지만 이번 스캔에서 못 본 경로
+    gone = [p for p in existing.keys() if p not in seen]
+    removed = index.remove_items_by_paths(gone) if gone else 0
+
+    index.touch_source_scanned(source_id)
+    logger.info("scan_source #%s: scanned=%d removed=%d (%s)",
+                source_id, count, removed, root_str)
+    return {"scanned": count, "removed": removed, "source_id": source_id}
+
+
+def add_and_scan(index, path, label: Optional[str] = None,
+                 progress_cb: Optional[Callable[[int], None]] = None) -> dict:
+    """폴더 등록 + 즉시 스캔 (= "폴더 던지기" 의 백엔드 한 방).
+    반환: scan_source 결과 + {label, path}.
+    """
+    root = Path(path)
+    if not root.is_dir():
+        raise NotADirectoryError(f"폴더가 아니거나 없음: {path}")
+    source_id = index.add_source(str(root), label or root.name)
+    result = scan_source(index, source_id, root, progress_cb=progress_cb)
+    result["label"] = label or root.name
+    result["path"] = str(root)
+    return result

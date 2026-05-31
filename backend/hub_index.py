@@ -1,0 +1,407 @@
+"""
+backend/hub_index.py — v1 로컬 허브 SQLite 메타 인덱스.
+
+⚠️ prewarm (backend/prewarm/store.py) 와 무관 — import / 실행 / 의존 0.
+   prewarm = eager 사전처리(공유링크 생성 즉시 호스트가 전부 미리 처리 = 게스트 빠른 로딩용).
+   그게 PC 리소스 드레인의 주범 → v1 로컬은 게스트 없으니 eager 안 씀.
+   여기서 빌린 것은 sqlite3 *코딩 위생*(WAL / row_factory / contextmanager / 버전관리)뿐 =
+   "파이썬에서 SQLite 잘 쓰는 법"이라는 범용 패턴이지 prewarm 의 정체성(eager) 이 아님.
+
+저장:  data/catchbox.db
+테이블:
+  sources — 등록된 출처 폴더 (소수). 던진 폴더 = 출처 박스.
+  items   — 모든 파일 = "바로가기"(참조) 한 행씩. id = item_id 앵커.
+
+설계 원칙 (2026-05-31 기획회의 확정):
+  · 가상 분류 / path-only : 원본 파일 절대 안 건드림 (절대규칙). `path` 칸 = "지금 어디 있나"
+                            (외부에서 파일 이동 시 이 칸만 갱신, 나머지 메타·플래그는 보존).
+  · item_id 앵커          : 댓글·사용자앨범(v1.1+)이 path 가 아니라 id 에 붙음 → 파일 이동에도 안 깨짐.
+  · 분류 = 확장자 결정론   : `type` 값은 호출자(스캐너)가 확장자로 결정 ('photo'|'video'|'audio'|'doc'|'other').
+                            이 모듈은 데이터 입출력만 — 파일 스캔/분류/썸네일 로직 없음 (LAZY).
+  · 삭제함 = is_hidden 플래그 (파일 불변). 30일 뒤 purge_hidden() 으로 _인덱스 행만_ 제거.
+  · 확장   = additive (shares/albums...) + ALTER. PRAGMA user_version 로 in-place 마이그레이션.
+
+이 모듈은 순수 데이터 계층이다. 무거운 작업(EXIF 정밀화·썸네일·ffprobe)은 호출하지 않는다 —
+그건 on-demand 로 다른 모듈이 하고, 결과만 update_item_meta() 로 여기에 캐시한다.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterable, Optional
+
+logger = logging.getLogger("catchbox.hub_index")
+
+# 분류 type 값 (호출자=스캐너가 확장자로 결정). 사이드바 매핑은 프론트/ API 레이어 책임:
+#   📷 사진 = photo  /  🎬 영상 = video + audio  /  📄 문서 = doc + other
+ITEM_TYPES = ("photo", "video", "audio", "doc", "other")
+
+DB_FILENAME = "catchbox.db"
+
+
+_UPSERT_SQL = """
+INSERT INTO items
+    (source_id, path, rel, filename, ext, type, size, mtime,
+     taken_at, width, height, duration, added_at,
+     is_favorite, is_hidden, hidden_at)
+VALUES
+    (:source_id, :path, :rel, :filename, :ext, :type, :size, :mtime,
+     :taken_at, :width, :height, :duration, :added_at,
+     0, 0, NULL)
+ON CONFLICT(path) DO UPDATE SET
+    source_id = excluded.source_id,
+    rel       = excluded.rel,
+    filename  = excluded.filename,
+    ext       = excluded.ext,
+    type      = excluded.type,
+    size      = excluded.size,
+    mtime     = excluded.mtime,
+    -- 파일이 실제로 바뀐 경우(mtime 변동)에만 날짜/치수 갱신.
+    -- 안 바뀌었으면 lazy 로 정밀화된 EXIF taken_at / 치수를 보존한다.
+    taken_at  = CASE WHEN items.mtime != excluded.mtime THEN excluded.taken_at ELSE items.taken_at END,
+    width     = CASE WHEN items.mtime != excluded.mtime THEN excluded.width    ELSE items.width    END,
+    height    = CASE WHEN items.mtime != excluded.mtime THEN excluded.height   ELSE items.height   END,
+    duration  = CASE WHEN items.mtime != excluded.mtime THEN excluded.duration ELSE items.duration END
+    -- added_at / is_favorite / is_hidden / hidden_at = 절대 안 건드림 (사용자 의도 보존)
+"""
+
+
+class HubIndex:
+    """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
+
+    SCHEMA_VERSION = 1
+
+    def __init__(self, data_dir):
+        """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
+        catchbox.db 는 data_dir/catchbox.db 에 생성된다.
+        """
+        self.db_path = Path(data_dir) / DB_FILENAME
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._init_schema()
+
+    # ── 연결 ────────────────────────────────────────────────
+    @contextmanager
+    def _conn(self):
+        with self._lock:
+            conn = sqlite3.connect(str(self.db_path), timeout=10, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            try:
+                yield conn
+            finally:
+                conn.close()
+
+    # ── 스키마 / 마이그레이션 ──────────────────────────────────
+    def _init_schema(self):
+        with self._conn() as c:
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS sources (
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    path            TEXT UNIQUE NOT NULL,   -- 폴더 절대경로
+                    label           TEXT,
+                    added_at        INTEGER,
+                    last_scanned_at INTEGER
+                )
+            """)
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS items (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,   -- item_id 앵커
+                    source_id   INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+                    path        TEXT UNIQUE NOT NULL,    -- 절대경로 (참조). 이동 시 이 칸만 갱신.
+                    rel         TEXT,                    -- 출처 기준 상대경로 (폴더구조 보존)
+                    filename    TEXT,
+                    ext         TEXT,
+                    type        TEXT NOT NULL,           -- photo|video|audio|doc|other (확장자 결정론)
+                    size        INTEGER,
+                    mtime       INTEGER,
+                    taken_at    INTEGER,                 -- 정렬 키. 초기=mtime, lazy 로 EXIF 정밀화
+                    width       INTEGER,
+                    height      INTEGER,
+                    duration    REAL,                    -- 영상/오디오 길이(초)
+                    added_at    INTEGER,                 -- 캐치박스에 들어온 시각 → 🆕 판정
+                    is_favorite INTEGER NOT NULL DEFAULT 0,   -- ⭐
+                    is_hidden   INTEGER NOT NULL DEFAULT 0,    -- 🗑 삭제함 (숨김, 파일 불변)
+                    hidden_at   INTEGER                   -- 숨긴 시각 → 30일 뒤 인덱스에서만 제거
+                )
+            """)
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_added      ON items(added_at DESC)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_source     ON items(source_id)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_hidden     ON items(is_hidden)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_favorite   ON items(is_favorite)")
+
+            # ── 버전 기반 마이그레이션 (Q5: 이관 아니라 in-place) ──
+            cur_v = c.execute("PRAGMA user_version").fetchone()[0]
+            if cur_v == 0:
+                # 갓 만든 DB 또는 v1 이전. 현재 스키마가 곧 v1.
+                c.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+            elif cur_v < self.SCHEMA_VERSION:
+                self._run_migrations(c, cur_v)
+                c.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+            # cur_v > SCHEMA_VERSION (다운그레이드) = 그냥 둠 (additive 라 호환).
+
+    def _run_migrations(self, c, from_version: int):
+        """미래 마이그레이션 자리. 예) v1→v2 에서 ALTER TABLE items ADD COLUMN ...
+        지금은 v1 이라 비어있음.
+        """
+        logger.info("hub_index migrate from v%s → v%s", from_version, self.SCHEMA_VERSION)
+        # if from_version < 2: c.execute("ALTER TABLE items ADD COLUMN content_hash TEXT")
+        return
+
+    # ── 출처(소스) ───────────────────────────────────────────
+    def add_source(self, path: str, label: Optional[str] = None) -> int:
+        """폴더 등록. 이미 같은 path 있으면 기존 id 반환 (중복 등록 무해)."""
+        now = int(time.time())
+        norm = str(Path(path))
+        lbl = label or Path(norm).name
+        with self._conn() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO sources (path, label, added_at) VALUES (?, ?, ?)",
+                (norm, lbl, now),
+            )
+            row = c.execute("SELECT id FROM sources WHERE path=?", (norm,)).fetchone()
+            return int(row["id"])
+
+    def get_sources(self) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM sources ORDER BY added_at DESC, id DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    def get_source(self, source_id: int) -> Optional[dict]:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+            return dict(row) if row else None
+
+    def remove_source(self, source_id: int) -> int:
+        """폴더 등록 해제. items 는 FK CASCADE 로 함께 제거 (인덱스만 — 원본 파일 불변)."""
+        with self._conn() as c:
+            cur = c.execute("DELETE FROM sources WHERE id=?", (source_id,))
+            return cur.rowcount
+
+    def touch_source_scanned(self, source_id: int) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE sources SET last_scanned_at=? WHERE id=?",
+                      (int(time.time()), source_id))
+
+    # ── 아이템 입력 (스캐너가 호출) ────────────────────────────
+    def _row_params(self, *, source_id, path, rel, filename, ext, type,
+                    size, mtime, taken_at=None, width=None, height=None,
+                    duration=None, added_at=None) -> dict:
+        if type not in ITEM_TYPES:
+            type = "other"
+        return {
+            "source_id": source_id,
+            "path": str(Path(path)),
+            "rel": rel or "",
+            "filename": filename or Path(path).name,
+            "ext": (ext or Path(path).suffix).lower(),
+            "type": type,
+            "size": int(size or 0),
+            "mtime": int(mtime or 0),
+            # taken_at 초기값 = mtime (LAZY: EXIF 정밀화는 나중에 update_item_meta).
+            "taken_at": int(taken_at) if taken_at is not None else int(mtime or 0),
+            "width": width,
+            "height": height,
+            "duration": duration,
+            "added_at": int(added_at) if added_at is not None else int(time.time()),
+        }
+
+    def upsert_item(self, **kwargs) -> int:
+        """단일 파일 추가/갱신. path UNIQUE 기준. 반환 = item_id.
+        충돌(이미 존재) 시 메타만 갱신하고 added_at/플래그는 보존.
+        """
+        params = self._row_params(**kwargs)
+        with self._conn() as c:
+            c.execute(_UPSERT_SQL, params)
+            row = c.execute("SELECT id FROM items WHERE path=?", (params["path"],)).fetchone()
+            return int(row["id"])
+
+    def upsert_items_batch(self, rows: Iterable[dict]) -> int:
+        """대량 입력 (스캔). rows = upsert_item 과 같은 키의 dict 들.
+        단일 트랜잭션으로 묶어 빠르게 (10만 개도 수 초). 반환 = 시도한 행 수.
+        """
+        params_list = [self._row_params(**r) for r in rows]
+        if not params_list:
+            return 0
+        with self._conn() as c:
+            c.execute("BEGIN")
+            try:
+                c.executemany(_UPSERT_SQL, params_list)
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+        return len(params_list)
+
+    def update_item_meta(self, item_id: int, *, taken_at=None, width=None,
+                         height=None, duration=None) -> None:
+        """on-demand 로 추출한 EXIF/치수/길이를 캐시 (LAZY 정밀화). 준 값만 갱신."""
+        with self._conn() as c:
+            c.execute("""
+                UPDATE items SET
+                    taken_at = COALESCE(?, taken_at),
+                    width    = COALESCE(?, width),
+                    height   = COALESCE(?, height),
+                    duration = COALESCE(?, duration)
+                WHERE id=?
+            """, (taken_at, width, height, duration, item_id))
+
+    # ── 아이템 조회 ──────────────────────────────────────────
+    def get_item(self, item_id: int) -> Optional[dict]:
+        """썸네일/원본 서빙용: item_id → path 등."""
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+            return dict(row) if row else None
+
+    def get_item_by_path(self, path: str) -> Optional[dict]:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM items WHERE path=?", (str(Path(path)),)).fetchone()
+            return dict(row) if row else None
+
+    def query_items(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
+                    favorite: bool = False, only_hidden: bool = False,
+                    include_hidden: bool = False, order: str = "taken",
+                    limit: int = 50, offset: int = 0) -> list[dict]:
+        """메인 격자 조회.
+        types        : ['photo'] 또는 ['video','audio'] 등. None=전체 타입.
+        source_id    : 특정 출처 박스만.
+        favorite     : True → ⭐ 만.
+        only_hidden  : True → 🗑 삭제함 뷰 (숨김만).
+        include_hidden: True → 숨김 포함 (기본은 숨김 제외).
+        order        : 'taken'(촬영/수정일) | 'added'(추가순, 🆕 최근).
+        """
+        where, params = [], {}
+        if only_hidden:
+            where.append("is_hidden = 1")
+        elif not include_hidden:
+            where.append("is_hidden = 0")
+        if types:
+            marks = ",".join(f":t{i}" for i in range(len(types)))
+            where.append(f"type IN ({marks})")
+            for i, t in enumerate(types):
+                params[f"t{i}"] = t
+        if source_id is not None:
+            where.append("source_id = :sid")
+            params["sid"] = source_id
+        if favorite:
+            where.append("is_favorite = 1")
+
+        wsql = (" WHERE " + " AND ".join(where)) if where else ""
+        order_col = "added_at" if order == "added" else "COALESCE(taken_at, mtime)"
+        params["lim"] = int(limit)
+        params["off"] = int(offset)
+        sql = (f"SELECT * FROM items{wsql} "
+               f"ORDER BY {order_col} DESC, id DESC LIMIT :lim OFFSET :off")
+        with self._conn() as c:
+            rows = c.execute(sql, params).fetchall()
+            return [dict(r) for r in rows]
+
+    def count_items(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
+                    favorite: bool = False, only_hidden: bool = False,
+                    include_hidden: bool = False) -> int:
+        where, params = [], {}
+        if only_hidden:
+            where.append("is_hidden = 1")
+        elif not include_hidden:
+            where.append("is_hidden = 0")
+        if types:
+            marks = ",".join(f":t{i}" for i in range(len(types)))
+            where.append(f"type IN ({marks})")
+            for i, t in enumerate(types):
+                params[f"t{i}"] = t
+        if source_id is not None:
+            where.append("source_id = :sid")
+            params["sid"] = source_id
+        if favorite:
+            where.append("is_favorite = 1")
+        wsql = (" WHERE " + " AND ".join(where)) if where else ""
+        with self._conn() as c:
+            return int(c.execute(f"SELECT COUNT(*) FROM items{wsql}", params).fetchone()[0])
+
+    def list_paths_for_source(self, source_id: int) -> dict:
+        """스캔 diff 용: {path: mtime}. 인덱스엔 있는데 디스크에 없는 파일 = 삭제 감지."""
+        with self._conn() as c:
+            rows = c.execute("SELECT path, mtime FROM items WHERE source_id=?",
+                             (source_id,)).fetchall()
+            return {r["path"]: r["mtime"] for r in rows}
+
+    # ── 플래그 / 정리 ────────────────────────────────────────
+    def set_favorite(self, item_id: int, value: bool) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE items SET is_favorite=? WHERE id=?",
+                      (1 if value else 0, item_id))
+
+    def set_hidden(self, item_id: int, value: bool) -> None:
+        """🗑 박스에서 빼기 = 숨김(파일 불변). 되돌리기 = value False."""
+        now = int(time.time())
+        with self._conn() as c:
+            if value:
+                c.execute("UPDATE items SET is_hidden=1, hidden_at=? WHERE id=?", (now, item_id))
+            else:
+                c.execute("UPDATE items SET is_hidden=0, hidden_at=NULL WHERE id=?", (item_id,))
+
+    def remove_items_by_paths(self, paths: Iterable[str]) -> int:
+        """디스크에서 사라진 파일의 인덱스 행 제거 (원본은 이미 없음 — 우리가 안 지움)."""
+        plist = [str(Path(p)) for p in paths]
+        if not plist:
+            return 0
+        total = 0
+        with self._conn() as c:
+            c.execute("BEGIN")
+            try:
+                for i in range(0, len(plist), 500):
+                    chunk = plist[i:i + 500]
+                    marks = ",".join("?" * len(chunk))
+                    cur = c.execute(f"DELETE FROM items WHERE path IN ({marks})", chunk)
+                    total += cur.rowcount
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+        return total
+
+    def purge_hidden(self, older_than_days: int = 30) -> int:
+        """삭제함 30일 경과분 = 인덱스 행만 제거 (원본 파일은 절대 안 건드림)."""
+        cutoff = int(time.time()) - 86400 * older_than_days
+        with self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM items WHERE is_hidden=1 AND hidden_at IS NOT NULL AND hidden_at < ?",
+                (cutoff,))
+            return cur.rowcount
+
+    # ── 통계 (홈/디버그) ─────────────────────────────────────
+    def stats(self) -> dict:
+        with self._conn() as c:
+            total = c.execute("SELECT COUNT(*) FROM items WHERE is_hidden=0").fetchone()[0]
+            by_type = {r["type"]: r["cnt"] for r in c.execute(
+                "SELECT type, COUNT(*) cnt FROM items WHERE is_hidden=0 GROUP BY type").fetchall()}
+            fav = c.execute("SELECT COUNT(*) FROM items WHERE is_favorite=1 AND is_hidden=0").fetchone()[0]
+            hidden = c.execute("SELECT COUNT(*) FROM items WHERE is_hidden=1").fetchone()[0]
+            sources = c.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
+            return {
+                "total": total, "by_type": by_type,
+                "favorites": fav, "hidden": hidden, "sources": sources,
+            }
+
+
+# ── 모듈 싱글톤 (앱 wiring 용) ───────────────────────────────
+_instance: Optional[HubIndex] = None
+_instance_lock = threading.Lock()
+
+
+def get_hub_index(data_dir) -> HubIndex:
+    """data_dir 기준 싱글톤. main.py 부팅 시 1회 호출 → 이후 어디서든 재사용."""
+    global _instance
+    with _instance_lock:
+        if _instance is None:
+            _instance = HubIndex(data_dir)
+            logger.info("HubIndex ready at %s", _instance.db_path)
+        return _instance
