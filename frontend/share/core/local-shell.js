@@ -68,6 +68,39 @@ function _applyTheme(theme) {            // 'dark' | 'light'
   _applyTitlebar(theme !== "light");
 }
 
+// ＋가져오기 → 폰에서 (QR 모달). 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입. (Phase D-2d-2)
+async function _openImportQr() {
+  const old = document.getElementById("cbx-qr-modal");
+  if (old) old.remove();
+  const back = document.createElement("div");
+  back.id = "cbx-qr-modal";
+  back.className = "cbx-modal-back";
+  back.innerHTML =
+    `<div class="cbx-modal-card">` +
+    `<button class="cbx-modal-close" type="button" aria-label="닫기">×</button>` +
+    `<div class="cbx-qr-title">폰에서 가져오기</div>` +
+    `<div class="cbx-qr-sub">같은 Wi-Fi 에서 폰 카메라로<br>아래 QR 을 스캔하세요</div>` +
+    `<div class="cbx-qr-img"><img alt="QR" /></div>` +
+    `<div class="cbx-qr-url">불러오는 중…</div>` +
+    `</div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
+  back.querySelector(".cbx-modal-close").addEventListener("click", close);
+  document.addEventListener("keydown", function esc(e) {
+    if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); }
+  });
+  try {
+    const r = await fetch("/api/mobile/qrcode-info", { cache: "no-store" });
+    const j = await r.json();
+    back.querySelector(".cbx-qr-img img").src = j.qr_image_url || "/api/mobile/qrcode";
+    back.querySelector(".cbx-qr-url").textContent = j.url || "";
+  } catch (e) {
+    back.querySelector(".cbx-qr-img img").src = "/api/mobile/qrcode";
+    back.querySelector(".cbx-qr-url").textContent = "";
+  }
+}
+
 function _navItem({ id, ico, label, soon }) {
   const btn = document.createElement("button");
   btn.className = "cbx-nav-item" + (soon ? " is-soon" : "");
@@ -210,10 +243,68 @@ export function installLocalShell() {
   };
 
   [...ITEMS, ...BOTTOM].forEach(it => {
-    if (it.divider) return;
+    if (it.divider || it.id === "import") return;   // import 는 아래 팝오버로 별도 처리
     const btn = aside.querySelector(`.cbx-nav-item[data-id="${it.id}"]`);
     if (btn) btn.addEventListener("click", _onItem(it));
   });
+
+  // ＋가져오기 팝오버 (폰 QR / 폴더). settings 팝오버와 같은 패턴, 버튼 위에 띄움.
+  const importBtn = aside.querySelector('.cbx-nav-item[data-id="import"]');
+  if (importBtn) {
+    importBtn.classList.remove("is-soon");   // 이제 실제 동작
+    const ipop = document.createElement("div");
+    ipop.className = "cbx-settings-pop cbx-import-pop";
+    ipop.hidden = true;
+    ipop.innerHTML =
+      `<div class="cbx-pop-title">가져오기</div>` +
+      `<button class="cbx-pop-opt" type="button" data-imp="phone"><span class="cbx-nav-ico">📱</span>폰에서 (QR)</button>` +
+      `<button class="cbx-pop-opt" type="button" data-imp="folder"><span class="cbx-nav-ico">📁</span>폴더 가져오기</button>`;
+    document.body.appendChild(ipop);
+
+    const _closeImp = () => { ipop.hidden = true; document.removeEventListener("mousedown", _onOutImp, true); };
+    const _onOutImp = (e) => { if (!ipop.contains(e.target) && !importBtn.contains(e.target)) _closeImp(); };
+    importBtn.addEventListener("click", () => {
+      if (ipop.hidden) {
+        const r = importBtn.getBoundingClientRect();   // 버튼 바로 위에 앵커
+        ipop.style.left = Math.round(r.left) + "px";
+        ipop.style.bottom = Math.round(window.innerHeight - r.top + 6) + "px";
+        ipop.hidden = false;
+        setTimeout(() => document.addEventListener("mousedown", _onOutImp, true), 0);
+      } else { _closeImp(); }
+    });
+
+    // 폰에서 (QR) — 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입
+    ipop.querySelector('[data-imp="phone"]').addEventListener("click", () => {
+      _closeImp();
+      _openImportQr();
+    });
+
+    // 폴더 가져오기 — 네이티브 선택창 → add_source + 스캔 → 사진(홈)으로 격자 재로드
+    ipop.querySelector('[data-imp="folder"]').addEventListener("click", async () => {
+      _closeImp();
+      if (!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder)) {
+        _toast("폴더 선택은 앱에서만 돼요"); return;
+      }
+      let path = null;
+      try { path = await window.pywebview.api.pick_folder("사진 폴더 선택"); }
+      catch (e) { console.warn("[hub] pick_folder failed", e); }
+      if (!path) return;   // 취소
+      _toast("폴더 추가 중…");
+      try {
+        const r = await apiClient.addSource(path);
+        if (r && r.ok) {
+          _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`);
+          setLocalFilter({ type: "photo" });
+          document.body.dataset.hubView = "";
+          _setActive("photo");
+          await viewRouter.switch("grid");
+          window.scrollTo({ top: 0 });
+        } else {
+          _toast(r && r.error === "not_a_dir" ? "폴더가 아니에요" : "폴더 추가 실패");
+        }
+      } catch (e) { console.warn("[hub] addSource failed", e); _toast("폴더 추가 실패"); }
+    });
+  }
 
   // 기본 활성 = 사진 (어댑터 기본 필터 type=photo 와 일치)
   _setActive("photo");

@@ -196,6 +196,33 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
   font-weight: 600;
 }
 
+/* ── ＋가져오기 폰 QR 모달 (Phase D-2d-2) ── */
+.cbx-modal-back {
+  position: fixed; inset: 0; z-index: 1400;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex; align-items: center; justify-content: center;
+}
+.cbx-modal-card {
+  position: relative;
+  background: var(--rail-bg); color: var(--rail-text);
+  border: 1px solid var(--rail-border); border-radius: 16px;
+  padding: 28px 32px; width: 320px; max-width: 88vw;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.cbx-modal-close {
+  position: absolute; top: 10px; right: 10px;
+  border: 0; background: transparent; color: var(--rail-sub);
+  font-size: 22px; line-height: 1; cursor: pointer;
+  width: 34px; height: 34px; border-radius: 8px;
+}
+.cbx-modal-close:hover { background: var(--rail-hover-bg); }
+.cbx-qr-title { font-size: 17px; font-weight: 700; color: var(--rail-active-text); margin-bottom: 6px; }
+.cbx-qr-sub { font-size: 12.5px; color: var(--rail-sub); margin-bottom: 18px; line-height: 1.45; }
+.cbx-qr-img { background: #fff; border-radius: 12px; padding: 12px; display: inline-block; }
+.cbx-qr-img img { display: block; width: 200px; height: 200px; }
+.cbx-qr-url { margin-top: 14px; font-size: 12px; color: var(--rail-sub); word-break: break-all; }
+
 /* ── 풀스크린 로컬 툴바 정리 (Phase D-2b) ── */
 /* 3024×4032 치수 배지 · 4K원본 배지 · ⬇다운로드(→더보기로 이동) 숨김 */
 body.cbx-local .fs-meta,

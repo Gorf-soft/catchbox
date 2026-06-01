@@ -340,3 +340,25 @@ async def main_rescan(request: Request):
         "before": before, "after": after,
         "scanned": scanned, "removed": removed, "sources": len(sources),
     }
+
+
+@router.post("/main/add-source")
+async def main_add_source(request: Request, path: str = Body(..., embed=True)):
+    """＋가져오기 → 폴더 추가 = add_source + 즉시 재귀 스캔 (path-only, 원본 불변).
+    pywebview pick_folder 가 준 _실제 경로_. 멱등(이미 등록된 폴더면 기존 id). (Phase D-2d)"""
+    idx = _get_index(request)
+    from backend.hub_scan import add_and_scan
+    try:
+        r = add_and_scan(idx, path)
+    except NotADirectoryError:
+        return JSONResponse({"ok": False, "error": "not_a_dir"}, status_code=400)
+    except Exception as e:
+        logger.error("add-source failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "add_failed"}, status_code=500)
+    return {
+        "ok": True,
+        "sourceId": r.get("source_id"),
+        "scanned": r.get("scanned", 0),
+        "label": r.get("label"),
+        "path": r.get("path"),
+    }

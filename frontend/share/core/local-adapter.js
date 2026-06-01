@@ -159,6 +159,14 @@ export function installLocalAdapter() {
     const r = await fetch("/api/main/rescan", { method: "POST" });
     return r.json();
   };
+  // 폴더 추가 — ＋가져오기 → 폴더 (pick_folder 경로 → add_source+스캔). (Phase D-2d)
+  apiClient.addSource = async (path) => {
+    const r = await fetch("/api/main/add-source", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+    return r.json();
+  };
 
   // ── 소셜 = no-op (로컬엔 게스트 없음, v1 잠재움) ──────────
   apiClient.getSocialFeed = async () => ({ ok: true, reactions: {}, comments: [] });
