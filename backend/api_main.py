@@ -129,7 +129,9 @@ async def main_photos(
     idx = _get_index(request)
     types = _resolve_types(type)
     only_hidden = (view == "trash")
-    order = "added" if view == "recent" else "taken"
+    # 허브 기본 = 최근 추가순(added) — 넣으면/받으면 맨 위에 떠서 재스캔이 눈에 보임
+    #   (2026-06-01 사용자 결정: 옛 '촬영일순' 기본을 뒤집음). 'taken'=촬영일순(D-4 타임라인 옵션).
+    order = "taken" if view == "taken" else "added"
     offset = (page - 1) * limit
 
     try:
@@ -308,3 +310,33 @@ async def main_info(request: Request, id: int = Query(...)):
             logger.debug("main_info exif read failed: %s", e)
 
     return {"ok": True, "info": info, "exif": exif}
+
+
+@router.post("/main/rescan")
+async def main_rescan(request: Request):
+    """사용자 행동(새로고침/창 포커스) 시 등록 소스를 1회 재스캔.
+    🔴 배경 감시 데몬 아님 — _요청 시점에만_ os.scandir+stat(LAZY, 파일 안 엶).
+       (리소스 트라우마 = 상시 감시 프로세스. 행동-트리거 1회 스캔은 정상.)
+    경로 없는 소스(외장하드 분리 등)는 조용히 skip — DB 행 보존(재연결 시 복귀).
+    changed=True 면 프론트가 격자 새로고침. (Phase D-2c-pre, 4.8 결함#1 해소)"""
+    idx = _get_index(request)
+    from backend.hub_scan import scan_source
+    before = idx.count_items(include_hidden=True)
+    scanned = removed = 0
+    sources = idx.get_sources()
+    for s in sources:
+        try:
+            if not Path(s["path"]).is_dir():
+                continue
+            r = scan_source(idx, s["id"], s["path"])
+            scanned += r.get("scanned", 0)
+            removed += r.get("removed", 0)
+        except Exception as e:
+            logger.debug("rescan source %s failed: %s", s.get("id"), e)
+    after = idx.count_items(include_hidden=True)
+    return {
+        "ok": True,
+        "changed": (after != before),
+        "before": before, "after": after,
+        "scanned": scanned, "removed": removed, "sources": len(sources),
+    }

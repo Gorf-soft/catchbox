@@ -43,6 +43,8 @@ async function bootstrap() {
     // Phase D-2a: 무채색 사이드바 셸 (접기/테마 + 매체 4필터). 격자 렌더 전에 설치.
     const { installLocalShell } = await import("./core/local-shell.js");
     installLocalShell();
+    // Phase D-2c-pre: 진입 시 1회 재스캔 → 새로고침=항상 최신 (격자 로드 전).
+    try { await apiClient.rescan(); } catch (e) { console.warn("[hub] rescan failed", e); }
   }
 
   const { token, key } = parseUrl();

@@ -154,6 +154,11 @@ export function installLocalAdapter() {
     const r = await fetch(`/api/main/info?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
     return r.json();
   };
+  // 재스캔 — 새로고침/창 포커스 시 1회 (배경 데몬 아님). (Phase D-2c-pre)
+  apiClient.rescan = async () => {
+    const r = await fetch("/api/main/rescan", { method: "POST" });
+    return r.json();
+  };
 
   // ── 소셜 = no-op (로컬엔 게스트 없음, v1 잠재움) ──────────
   apiClient.getSocialFeed = async () => ({ ok: true, reactions: {}, comments: [] });

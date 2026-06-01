@@ -12,6 +12,7 @@
  *   - ⭐📦🗑·가져오기·채팅 = 보이되 "다음 단계" 토스트 (가짜 동작 X — 절대규칙대로 노출만)
  */
 
+import { apiClient }     from "./api-client.js";
 import { viewRouter }    from "./view-router.js";
 import { setLocalFilter } from "./local-adapter.js";
 
@@ -216,4 +217,24 @@ export function installLocalShell() {
 
   // 기본 활성 = 사진 (어댑터 기본 필터 type=photo 와 일치)
   _setActive("photo");
+
+  // 창 포커스/가시성 복귀 시 1회 재스캔 → 변경 있으면 격자 갱신.
+  //   🔴 배경 감시 데몬 아님 (사용자 행동=복귀 시점만). 3초 쓰로틀.
+  //   풀스크린 감상 중이면 뷰 안 끊음 (닫을 때 어차피 격자 새로고침됨).
+  let _lastRescan = (typeof performance !== "undefined") ? performance.now() : 0;
+  const _rescanOnReturn = async () => {
+    const now = (typeof performance !== "undefined") ? performance.now() : Date.now();
+    if (now - _lastRescan < 3000) return;
+    _lastRescan = now;
+    try {
+      const r = await apiClient.rescan();
+      if (r && r.changed && !document.querySelector(".fs-root")) {
+        await viewRouter.switch("grid");
+      }
+    } catch (e) { /* 무시 */ }
+  };
+  window.addEventListener("focus", _rescanOnReturn);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") _rescanOnReturn();
+  });
 }
