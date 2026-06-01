@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Request, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 
 logger = logging.getLogger("catchbox.api_main")
 
@@ -158,3 +158,34 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
     if not ok or not cache_path.is_file():
         return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
     return _serve_thumb_file(cache_path)
+
+
+@router.get("/main/stream")
+async def main_stream(request: Request, id: int = Query(...), download: int = Query(0)):
+    """원본 파일 스트림 (FileResponse — Range/sendfile 자동).
+    이미지/영상/오디오/문서 모두. download=1 이면 attachment 로 다운로드.
+    원본 없으면(이동/삭제/외장하드 분리) 404 — 뷰어 철학.
+    ※ HEIC '큰 보기' 는 stream(원본) 이 아니라 preview(1600px webp) 가 담당
+       (브라우저가 HEIC 원본 직접 못 열기 때문). stream 은 다운로드/영상재생용.
+    """
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+
+    abs_path = Path(it["path"])
+    if not abs_path.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+
+    fname = it.get("filename") or abs_path.name
+    headers = {}
+    if download:
+        # RFC 5987 — 한글/특수문자 파일명 안전
+        from urllib.parse import quote
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(fname)}"
+    # filename 인자: download 일 때만 (inline 재생 시엔 None — 브라우저 inline 처리)
+    return FileResponse(
+        str(abs_path),
+        headers=headers,
+        filename=(fname if download else None),
+    )
