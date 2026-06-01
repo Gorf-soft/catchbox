@@ -26,6 +26,12 @@ let _state = null;
 // 사진 표시 상태
 let _photos = [];
 let _idx = 0;
+
+// 풀스크린 이어-로딩 — 격자 lazy-load(50장) 한계 돌파 (2026-06-02 버그수정)
+const _FS_PAGE_SIZE = 50;
+let _fsNextPage = 1;
+let _fsHasMore = false;
+let _fsLoadingMore = false;
 let _imgEl = null;
 let _videoEl = null;
 let _preloadHost = null;
@@ -48,6 +54,9 @@ let _touchActive = false;
 // 키보드 / wheel / 리스너 정리용
 let _onKeyDown = null;
 let _onWheel = null;
+let _onPanMove = null;   // 줌 상태 좌클릭 드래그 = 팬 (2026-06-02 버그수정)
+let _onPanUp = null;
+let _panMoved = false;   // 드래그로 실제 이동했는지 → 직후 click(메뉴토글) 무시용
 let _hideTimer = null;
 
 function _esc(s) {
@@ -158,6 +167,21 @@ function _applyTransform() {
     );
   }
   target.style.transformOrigin = "center center";
+  target.style.cursor = (_scale > 1.05) ? "grab" : "";   // 확대 시 잡기 커서
+}
+
+// 팬 범위 제한 — 확대 이미지가 화면 밖으로 완전히 빠지지 않게.
+//   transformOrigin=center 라 이동 한계 = (확대크기 - 무대크기)/2.
+function _clampPan() {
+  if (!_imgEl || _imgEl.hidden) return;
+  const stage = _imgEl.parentElement;
+  if (!stage) return;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const rect = _imgEl.getBoundingClientRect();   // 변환 후 화면상 크기(=확대크기)
+  const maxX = Math.max(0, (rect.width - sw) / 2);
+  const maxY = Math.max(0, (rect.height - sh) / 2);
+  _tx = Math.max(-maxX, Math.min(maxX, _tx));
+  _ty = Math.max(-maxY, Math.min(maxY, _ty));
 }
 
 function _resetZoom(animate = true) {
@@ -442,8 +466,10 @@ async function _loadVideoWithStatus(p) {
 function _updateArrows() {
   const prev = _container?.querySelector(".fs-arrow-prev");
   const next = _container?.querySelector(".fs-arrow-next");
-  if (prev) prev.style.visibility = _idx > 0 ? "visible" : "hidden";
-  if (next) next.style.visibility = _idx < _photos.length - 1 ? "visible" : "hidden";
+  // 루프 네비게이션 — 사진 2장 이상이면 양방향 항상 가능(끝↔처음 순환).
+  const many = _photos.length > 1;
+  if (prev) prev.style.visibility = many ? "visible" : "hidden";
+  if (next) next.style.visibility = many ? "visible" : "hidden";
 }
 
 // Phase D-2b: 로컬 ⭐즐겨찾기/🗑삭제 버튼 상태 — 사진 전환마다 갱신.
@@ -492,6 +518,11 @@ function _goTo(newIdx) {
   if (clamped === _idx && _imgEl && _imgEl.src) return;
   _idx = clamped;
   _state.set({ currentPhotoIdx: _idx });
+
+  // 끝 10장 이내로 들어오면 다음 페이지 미리 로딩 (격자 lazy-load 한계 돌파)
+  if (_fsHasMore && !_fsLoadingMore && _idx >= _photos.length - 10) {
+    _fsLoadMore();
+  }
 
   const p = _photos[_idx];
   if (!p) return;
@@ -614,8 +645,60 @@ function _goTo(newIdx) {
   }
 }
 
-function _goNext() { _lastDir = "next"; _goTo(_idx + 1); }
-function _goPrev() { _lastDir = "prev"; _goTo(_idx - 1); }
+// 풀스크린 이어-로딩 — 격자가 보여준 50장 끝에서 다음 페이지를 직접 받아 _photos 에 append.
+//   (버그: 격자 lazy-load 가 50장만 줘서 풀스크린 다음 이동이 막혔음. 2026-06-02)
+//   격자와 동일한 apiClient.getPhotos 재사용(같은 _filter) + 격자 상태 동기화.
+async function _fsLoadMore() {
+  if (_fsLoadingMore || !_fsHasMore || !_state) return;
+  _fsLoadingMore = true;
+  try {
+    const { photos, hasMore } = await apiClient.getPhotos(
+      _state.get("token"), _state.get("key"),
+      { page: _fsNextPage, limit: _FS_PAGE_SIZE, subfolder: _state.get("currentSubfolder") },
+    );
+    const existing = new Set(_photos.map(p => p.id));
+    const fresh = (photos || []).filter(p => !existing.has(p.id));
+    if (fresh.length) {
+      _photos = _photos.concat(fresh);
+      if (_state) _state.set({ photos: _photos, hasMore });
+      window._gridState = _photos;   // 격자와 동기화(돌아갔을 때 일관)
+      _updateArrows();               // 다음 화살표 다시 노출
+    }
+    _fsHasMore = !!hasMore;
+    _fsNextPage += 1;
+  } catch (e) {
+    console.warn("[fullscreen] load more failed", e);
+    _fsHasMore = false;
+  } finally {
+    _fsLoadingMore = false;
+  }
+}
+
+// 반디뷰식 루프 네비게이션 — 끝/처음에서 안 끊기고 안내 후 순환 (2026-06-02 사용자 요청).
+async function _goNext() {
+  _lastDir = "next";
+  if (_idx < _photos.length - 1) { _goTo(_idx + 1); return; }
+  // 마지막 로딩분 끝 — 더 받을 게 있으면 받아서 진행
+  if (_fsHasMore) {
+    await _fsLoadMore();
+    if (_idx < _photos.length - 1) { _goTo(_idx + 1); return; }
+    if (_fsHasMore) return;   // 아직 더 있다고 표시되면 루프 보류(희귀)
+  }
+  // 진짜 끝 → 처음으로 순환 (도착 페이지 기준 토스트)
+  if (_photos.length > 1) {
+    _fsToast("첫 페이지입니다");
+    _goTo(0);
+  }
+}
+function _goPrev() {
+  _lastDir = "prev";
+  if (_idx > 0) { _goTo(_idx - 1); return; }
+  // 첫 사진에서 이전 → 마지막으로 순환 (도착 페이지 기준 토스트)
+  if (_photos.length > 1) {
+    _fsToast("마지막 페이지입니다");
+    _goTo(_photos.length - 1);
+  }
+}
 
 // 액션 dispatch
 async function _onAction(act) {
@@ -664,6 +747,15 @@ async function _onAction(act) {
     return;
   }
   if (act === "download" && p) {
+    // 로컬: 백엔드가 Downloads 폴더로 복사 (pywebview <a download> 무시 회피).
+    if (apiClient.downloadToDownloads) {
+      try {
+        const r = await apiClient.downloadToDownloads(p.path);
+        _fsToast(r && r.ok ? `다운로드 폴더에 저장됨 · ${r.name}` : "다운로드 실패");
+      } catch (e) { console.warn("[fullscreen] download failed", e); _fsToast("다운로드 실패"); }
+      return;
+    }
+    // 게스트(실제 브라우저): 기존 <a download>
     try {
       const url = apiClient.getPhotoUrlOriginal(_state.get("token"), _state.get("key"), p.path);
       const a = document.createElement("a");
@@ -673,6 +765,13 @@ async function _onAction(act) {
       a.click();
       a.remove();
     } catch (e) { console.warn("[fullscreen] download failed", e); }
+    return;
+  }
+  if (act === "reveal" && p && apiClient.revealOriginal) {
+    try {
+      const r = await apiClient.revealOriginal(p.path);
+      if (!r || !r.ok) _fsToast("원본 위치를 열 수 없어요 (이동/삭제됐을 수 있음)");
+    } catch (e) { console.warn("[fullscreen] reveal failed", e); }
     return;
   }
   if (act === "favorite" && p && apiClient.setFavorite) {
@@ -722,11 +821,17 @@ function _toggleMoreMenu() {
   const menu = document.createElement("div");
   menu.id = "fs-more-menu";
   menu.className = "fs-more-menu";
-  menu.innerHTML = `<button class="fs-more-item" type="button" data-more="download">⬇&nbsp; 원본 내려받기</button>`;
+  menu.innerHTML = `
+    <button class="fs-more-item" type="button" data-more="download">⬇&nbsp; 다운로드 폴더에 저장</button>
+    <button class="fs-more-item" type="button" data-more="reveal">📂&nbsp; 원본 위치 열기</button>`;
   document.body.appendChild(menu);
   menu.querySelector('[data-more="download"]').addEventListener("click", () => {
     menu.remove();
     _onAction("download");
+  });
+  menu.querySelector('[data-more="reveal"]').addEventListener("click", () => {
+    menu.remove();
+    _onAction("reveal");
   });
   setTimeout(() => {
     const close = (e) => {
@@ -854,6 +959,12 @@ export const fullscreenView = {
       : (state.get("photos") || []);
     _idx = Math.max(0, Math.min(_photos.length - 1, params.startIdx || 0));
 
+    // 이어-로딩 상태 초기화 — 격자가 hasMore 면 풀스크린이 이어서 받음.
+    //   (guest 가 전체목록 한번에 넘기면 hasMore!==true → 추가 로딩 안 함.)
+    _fsHasMore = state.get("hasMore") === true;
+    _fsNextPage = Math.floor(_photos.length / _FS_PAGE_SIZE) + 1;
+    _fsLoadingMore = false;
+
     if (_photos.length === 0) {
       container.innerHTML = `<div class="placeholder">사진이 없어요</div>`;
       return;
@@ -945,6 +1056,7 @@ export const fullscreenView = {
     let _clickTimer = null;
     stage.addEventListener("click", (e) => {
       if (e.target.closest(".fs-arrow")) return;  // 화살표는 위 capture 에서 처리됨
+      if (_panMoved) { _panMoved = false; return; }  // 팬 드래그 직후 click(메뉴토글) 무시
       const now = Date.now();
       if (now - _lastClickTs < 280) {
         // 더블클릭/더블탭 — single 예약 취소 + zoom 토글
@@ -972,6 +1084,39 @@ export const fullscreenView = {
         _toggleUiPersistent();
       }, 280);
     });
+
+    // ── PC 좌클릭 드래그 = 팬 (확대 상태에서만) ──────────
+    //   2026-06-02 버그수정: 팬 상태변수(_isPanning/_panSx…)만 선언돼 있고
+    //   실제 드래그 핸들러가 미배선이라 "확대 후 이동 불가" 였음. 여기서 배선.
+    stage.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;                              // 좌클릭만
+      if (_scale <= 1.05 || !_imgEl || _imgEl.hidden) return;  // 확대 상태에서만
+      if (e.target.closest(".fs-arrow") || e.target.closest(".fs-header")) return;
+      _isPanning = true;
+      _panMoved = false;
+      _panSx = e.clientX; _panSy = e.clientY;
+      _panTx0 = _tx; _panTy0 = _ty;
+      _imgEl.style.transition = "";          // 드래그 중 transition 끔(즉시 추종)
+      _imgEl.style.cursor = "grabbing";
+      e.preventDefault();                    // 이미지 기본 드래그(ghost) 방지
+    });
+    _onPanMove = (e) => {
+      if (!_isPanning) return;
+      const dx = e.clientX - _panSx;
+      const dy = e.clientY - _panSy;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) _panMoved = true;
+      _tx = _panTx0 + dx;
+      _ty = _panTy0 + dy;
+      _clampPan();
+      _applyTransform();
+    };
+    _onPanUp = () => {
+      if (!_isPanning) return;
+      _isPanning = false;
+      if (_imgEl) _imgEl.style.cursor = (_scale > 1.05) ? "grab" : "";
+    };
+    window.addEventListener("mousemove", _onPanMove);
+    window.addEventListener("mouseup", _onPanUp);
 
     // ── 모바일 스와이프 (유일한 gesture) ─────────────────
     stage.addEventListener("touchstart", (e) => {
@@ -1032,6 +1177,8 @@ export const fullscreenView = {
 
   unmount() {
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
+    if (_onPanMove) window.removeEventListener("mousemove", _onPanMove);
+    if (_onPanUp) window.removeEventListener("mouseup", _onPanUp);
     clearTimeout(_hideTimer);
     if (_pcAutoTimer) { clearTimeout(_pcAutoTimer); _pcAutoTimer = null; }
     if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
@@ -1056,13 +1203,19 @@ export const fullscreenView = {
     _state = null;
     _photos = [];
     _idx = 0;
+    _fsHasMore = false;
+    _fsLoadingMore = false;
+    _fsNextPage = 1;
     _imgEl = null;
     _videoEl = null;
     _preloadHost = null;
     _scale = 1; _tx = 0; _ty = 0;
     _isPanning = false;
+    _panMoved = false;
     _touchActive = false;
     _onKeyDown = null;
     _onWheel = null;
+    _onPanMove = null;
+    _onPanUp = null;
   },
 };

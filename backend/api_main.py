@@ -10,6 +10,7 @@ Phase B "photos 칸" (2026-06-01): GET /api/main/photos 만. (meta/thumb/stream/
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Optional
@@ -185,7 +186,9 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
             if not ffmpeg:
                 return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
             poster = cache_dir / f"{id}.poster.webp"
-            if _build_sprite(ffmpeg, abs_path, poster, seek_sec=1.0) and poster.is_file():
+            # 🔴 2026-06-02: to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
+            built = await asyncio.to_thread(_build_sprite, ffmpeg, abs_path, poster, 1.0)
+            if built and poster.is_file():
                 return _serve_thumb_file(poster)
             return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
         except Exception as e:
@@ -204,7 +207,9 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
     target = 1600 if is_preview else _IMAGE_THUMB_MAX_W
     cache_path = _preview_cache_path(base) if is_preview else _thumb_webp_path(base)
 
-    ok = _generate_image_thumb(abs_path, cache_path, target=target)
+    # 🔴 2026-06-02: to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프를
+    #   막으면 다른 요청(다음장·프리페치·preview)이 다 멈춤("3장 보이고 한참 멈춤"). 스레드로.
+    ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target)
     if not ok or not cache_path.is_file():
         return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
     return _serve_thumb_file(cache_path)
@@ -215,8 +220,13 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
     """원본 파일 스트림 (FileResponse — Range/sendfile 자동).
     이미지/영상/오디오/문서 모두. download=1 이면 attachment 로 다운로드.
     원본 없으면(이동/삭제/외장하드 분리) 404 — 뷰어 철학.
-    ※ HEIC '큰 보기' 는 stream(원본) 이 아니라 preview(1600px webp) 가 담당
-       (브라우저가 HEIC 원본 직접 못 열기 때문). stream 은 다운로드/영상재생용.
+
+    🔴 2026-06-02 로컬 원본 inline 복원 (사용자 결정):
+      게스트는 인터넷이라 원본이 무거웠지만, _로컬 허브는 디스크_ 라 원본도 즉시.
+      → 풀스크린에서 _진짜 원본_ 을 보여준다 (PC 주인이 자기 사진 원본 못 보던 모순 해소).
+      단 브라우저(WebView2/Chromium)가 inline 으로 _못 여는_ 포맷(HEIC 등)만
+      풀해상도 webp 변환본으로 서빙. 그 외(jpg/png/webp/gif/bmp/avif)=원본 파일 그대로.
+      download=1 은 _언제나_ raw 원본 (변환 없음).
     """
     idx = _get_index(request)
     it = idx.get_item(id)
@@ -226,6 +236,28 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
     abs_path = Path(it["path"])
     if not abs_path.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+
+    # 인라인 이미지인데 브라우저가 못 여는 포맷 → 풀해상도 webp 변환본 (캐시).
+    if not download and it.get("type") == "photo":
+        ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
+        _NON_DISPLAYABLE = {"heic", "heif", "tif", "tiff"}
+        if ext in _NON_DISPLAYABLE:
+            from backend.api_share import _generate_image_thumb, _serve_thumb_file
+            cache_dir = _hub_cache_dir(request)
+            # target 크게 → _generate_image_thumb 의 thumbnail() 은 _축소만_ 하므로
+            #   원본 해상도 유지(업스케일 X). HEIC 12MP → webp Q85 ~1~2MB.
+            full_path = cache_dir / f"{id}.full.webp"
+            # to_thread — HEIC 디코드+인코딩(동기 PIL)이 이벤트 루프 막지 않게.
+            full_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, full_path, 100000)
+            if full_ok and full_path.is_file():
+                return _serve_thumb_file(full_path)
+            # 풀해상도 변환 실패 → 1600 preview 폴백 (main_thumb 와 동일 캐시 파일 재사용)
+            prev_path = cache_dir / f"{id}.preview.webp"
+            prev_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, prev_path, 1600)
+            if prev_ok and prev_path.is_file():
+                return _serve_thumb_file(prev_path)
+            # 그래도 실패 → 404 (raw HEIC 줘봤자 브라우저가 못 엶)
+            return JSONResponse({"ok": False, "error": "convert_failed"}, status_code=404)
 
     fname = it.get("filename") or abs_path.name
     headers = {}
@@ -239,6 +271,64 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
         headers=headers,
         filename=(fname if download else None),
     )
+
+
+@router.post("/main/download")
+async def main_download(request: Request, id: int = Body(..., embed=True)):
+    """로컬 다운로드 — 원본을 사용자 Downloads 폴더로 복사 (PC 주인 전용).
+    pywebview(WebView2) 가 <a download> 를 무시해서, 같은 PC 의 백엔드가 직접 복사.
+    동명 파일은 ' (n)' 부여. (게스트는 CF 패스스루에 /api/main/* 이 없어 도달 불가.)"""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+
+    import shutil
+    downloads = Path.home() / "Downloads"
+    try:
+        downloads.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        downloads = Path.home()
+    fname = it.get("filename") or src.name
+    dst = downloads / fname
+    if dst.exists():
+        stem, suf = dst.stem, dst.suffix
+        n = 1
+        while (downloads / f"{stem} ({n}){suf}").exists():
+            n += 1
+        dst = downloads / f"{stem} ({n}){suf}"
+    try:
+        await asyncio.to_thread(shutil.copy2, str(src), str(dst))
+    except Exception as e:
+        logger.warning("[main] download copy failed: %s", e)
+        return JSONResponse({"ok": False, "error": "copy_failed"}, status_code=500)
+    return {"ok": True, "name": dst.name, "path": str(dst)}
+
+
+@router.post("/main/reveal")
+async def main_reveal(request: Request, id: int = Body(..., embed=True)):
+    """원본 위치를 탐색기에서 열기 (파일 선택된 채). PC 주인 전용."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    import os
+    import subprocess
+    try:
+        # Windows: explorer /select,<path> — 파일 선택된 채 폴더 열기 (Popen=비대기).
+        await asyncio.to_thread(
+            subprocess.Popen, ["explorer", "/select,", os.path.normpath(str(src))]
+        )
+    except Exception as e:
+        logger.warning("[main] reveal failed: %s", e)
+        return JSONResponse({"ok": False, "error": "reveal_failed"}, status_code=500)
+    return {"ok": True}
 
 
 @router.post("/main/favorite")

@@ -120,15 +120,15 @@ export function installLocalAdapter() {
   apiClient.getThumbUrl = (t, k, path, size = 400) =>
     `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;
   apiClient.getPhotoPreviewUrl = (t, k, path) =>
-    `/api/main/thumb?id=${ID(path)}&size=preview`;
-  // ⚠️ 'inline 보기' 원본은 _preview(1600 webp)_ 로 리다이렉트.
-  //   이유: fullscreen 이 PC 에서 300ms 뒤 원본을 자동 swap 하는데(getPhotoUrl),
-  //     HEIF 원본을 그대로 주면 브라우저가 못 열어 X박스(이전/다음 이동 시 발생).
-  //   로컬 설계: "큰 보기 = preview webp, stream 원본 = 다운로드 전용"(2026-06-01).
-  //   → fullscreen 0줄 수정, 어댑터에서 원본 inline 을 preview 로 흡수.
+    `/api/main/thumb?id=${ID(path)}&size=preview`;   // 1600px — 즉시 표시용(깜빡임 0)
+  // 🔴 2026-06-02: 'inline 보기 원본' = _진짜 원본_ stream (로컬=디스크라 즉시).
+  //   브라우저가 못 여는 HEIC 등은 백엔드 stream 이 풀해상도 webp 로 자동 변환(api_main).
+  //   → fullscreen 기계장치(preview 즉시 → 원본 자동 swap, 데스크탑 한정)가
+  //     _진짜 원본_ 으로 작동. 폰은 데스크탑 게이트로 preview 유지(원본 자동로드 X).
+  //   (옛 설계: 원본 inline 을 preview 로 흡수 → PC 주인이 자기 원본 못 보던 모순. 폐기.)
   apiClient.getPhotoUrl = (t, k, path) =>
-    `/api/main/thumb?id=${ID(path)}&size=preview`;
-  // 다운로드(attachment)는 진짜 원본 stream (원본 파일 받기).
+    `/api/main/stream?id=${ID(path)}`;
+  // 다운로드(attachment)는 raw 원본 파일 그대로 (HEIC 도 .heic 원본).
   apiClient.getPhotoUrlOriginal = (t, k, path) =>
     `/api/main/stream?id=${ID(path)}&download=1`;
   apiClient.getVideoUrl = (t, k, path) =>
@@ -165,6 +165,22 @@ export function installLocalAdapter() {
     const r = await fetch("/api/main/add-source", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
+    });
+    return r.json();
+  };
+  // ⬇ 다운로드 — 원본을 Downloads 폴더로 복사 (pywebview <a download> 무시 회피). idLike = item_id.
+  apiClient.downloadToDownloads = async (idLike) => {
+    const r = await fetch("/api/main/download", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike) }),
+    });
+    return r.json();
+  };
+  // 📂 원본 위치 열기 — 탐색기에서 파일 선택된 채 폴더 열기. (2026-06-02)
+  apiClient.revealOriginal = async (idLike) => {
+    const r = await fetch("/api/main/reveal", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike) }),
     });
     return r.json();
   };
