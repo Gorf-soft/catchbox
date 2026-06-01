@@ -13,8 +13,9 @@
  */
 
 import { apiClient }     from "./api-client.js";
+import { stateStore }    from "./state-store.js";
 import { viewRouter }    from "./view-router.js";
-import { setLocalFilter } from "./local-adapter.js";
+import { setLocalFilter, getLocalFilter } from "./local-adapter.js";
 
 const COLLAPSE_KEY = "cbx_hub_collapsed";
 const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
@@ -342,4 +343,34 @@ export function installLocalShell() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") _rescanOnReturn();
   });
+
+  // Phase D-final-2: 모바일 히어로 도착 시 백엔드(_mobile_chat_upload)가 evaluate_js 로 호출.
+  //   채팅의 "도착 즉시 썸네일" 출구를 그리드에 동일 적용 (WS 대신 evaluate_js = 검증된 경로).
+  //   - 이미 사진 그리드면 → _재로드 없이_ 맨 앞에 prepend (실시간 차오름).
+  //   - 다른 페이지/필터면 → 사진으로 전환 (DB 최신이라 새 사진이 위에 뜸).
+  window.cbxGridArrived = async (items) => {
+    if (!Array.isArray(items) || !items.length) return;
+    const mapped = items
+      .filter(it => it && it.type === "photo")
+      .map(it => ({
+        id: String(it.id), path: String(it.id), type: it.type,
+        width: it.width, height: it.height, filename: it.filename,
+      }));
+    if (!mapped.length) return;
+    const f = getLocalFilter() || {};
+    const onPhotoGrid = stateStore.get("view") === "grid"
+      && f.type === "photo" && !f.favorite && f.view !== "trash";
+    if (onPhotoGrid) {
+      try {
+        const { gridView } = await import("../views/grid-view.js");
+        if (gridView.prependItems) gridView.prependItems(mapped);
+      } catch (e) { /* 무시 */ }
+    } else {
+      setLocalFilter({ type: "photo" });
+      document.body.dataset.hubView = "";
+      _setActive("photo");
+      await viewRouter.switch("grid");
+      window.scrollTo({ top: 0 });
+    }
+  };
 }

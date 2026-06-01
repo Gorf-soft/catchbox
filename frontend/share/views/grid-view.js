@@ -16,6 +16,7 @@ import { thumbGridCell }   from "../components/thumb-grid-cell.js";
 import { justifiedLayout } from "../core/justified-layout.js";
 
 let _mounted = null;
+let _state = null;   // mount 시 보관 — prependItems(실시간 차오름) 에서 사용
 let _page = 1;
 let _loading = false;
 let _hasMore = true;
@@ -103,6 +104,13 @@ function _appendCells(container, token, key, photos, state) {
   // justified-layout 으로 row 단위 위치/크기 계산 (Flickr / 구글 포토식)
   _applyJustifiedLayout(gridEl);
 
+  _bindCells(gridEl, state);
+  // Fix 2026-05-29: 영상 hover 순환 폐기 (사용자 명시 "1장 스틸만").
+  //   sprite idx=0 한 장만 표시 — getVideoSpriteUrl(...,0) 가 이미 cell src.
+}
+
+// 셀 클릭 바인딩 (미바인딩만) — _appendCells / prependItems 공용.
+function _bindCells(gridEl, state) {
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
     el.addEventListener("click", async (e) => {
@@ -123,8 +131,6 @@ function _appendCells(container, token, key, photos, state) {
       viewRouter.switch("fullscreen", { startIdx: Math.max(0, idx) });
     });
   });
-  // Fix 2026-05-29: 영상 hover 순환 폐기 (사용자 명시 "1장 스틸만").
-  //   sprite idx=0 한 장만 표시 — getVideoSpriteUrl(...,0) 가 이미 cell src.
 }
 
 // 2026-05-30 (3 AI 만장일치): containerWidth 안정화.
@@ -220,6 +226,7 @@ function _scheduleRelayout(gridEl) {
 export const gridView = {
   async mount(container, state, params = {}) {
     _mounted = container;
+    _state = state;
     _page = 1;
     _hasMore = true;
     _lastScrollTop = 0;
@@ -338,6 +345,33 @@ export const gridView = {
     window.addEventListener("resize", _onResize, { passive: true });
   },
 
+  // 실시간 차오름 (Phase D-final-2) — WS 도착 아이템을 _재로드 없이_ 격자 맨 앞에 끼움.
+  //   채팅의 "도착 즉시 썸네일" 출구를 그리드에 동일 적용. items = 어댑터 포맷(id/path/type/...).
+  prependItems(items) {
+    if (!_mounted || !_state) return;
+    const gridEl = _mounted.querySelector(".gv-grid");
+    if (!gridEl) return;
+    const existing = new Set((window._gridState || []).map(p => String(p.id)));
+    const fresh = (items || []).filter(p => p && !existing.has(String(p.id)));
+    if (!fresh.length) return;
+    // 최신이 위 (added-order) → _gridState 앞에 추가
+    window._gridState = [...fresh, ...(window._gridState || [])];
+    _state.set({ photos: window._gridState });
+    const token = _state.get("token"), key = _state.get("key");
+    const selectMode = !!_state.get("selectMode");
+    const html = fresh.map(p => {
+      const thumbUrl = p.type === "video"
+        ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
+        : apiClient.getThumbUrl(token, key, p.path, 800);
+      return thumbGridCell.render({ photo: p, thumbUrl, selected: false, selectMode });
+    }).join("");
+    gridEl.insertAdjacentHTML("afterbegin", html);
+    _applyJustifiedLayout(gridEl);
+    _bindCells(gridEl, _state);
+    const endEl = _mounted.querySelector("#gv-end");
+    if (endEl) endEl.hidden = true;
+  },
+
   unmount() {
     if (_mounted && _scrollHandler) {
       _mounted.removeEventListener("scroll", _scrollHandler);
@@ -354,6 +388,7 @@ export const gridView = {
       _mounted.innerHTML = "";
       _mounted = null;
     }
+    _state = null;
     _scrollHandler = null;
     _page = 1;
     _hasMore = true;

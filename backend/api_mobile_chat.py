@@ -826,6 +826,48 @@ async def mobile_chat_upload(request: Request):
         except Exception:
             logger.exception("catchlink timeline append failed (session=%s)", session_id)
 
+    # Phase D-final-1 (2026-06-01): 도착 _즉시_ hub_index 반영 (재스캔 안 기다림 → 1분 지연 해결).
+    #   채팅·모바일히어로 둘 다 이 엔드포인트 → 저장된 inbox_base 가 속한 등록 소스를 증분 스캔.
+    #   thread 로 (event loop 안 막음). 채팅의 "도착 즉시 처리" 출구를 그리드에도 동일 적용.
+    try:
+        _state = request.app.state.app_state
+        _idx = getattr(_state, "_hub_index", None)
+        if _idx is not None and saved_count > 0:
+            from backend.hub_scan import scan_source
+            from starlette.concurrency import run_in_threadpool
+            _inbox = os.path.normpath(str(inbox_base))
+            _best = None
+            for _s in _idx.get_sources():
+                _sp = os.path.normpath(_s["path"])
+                if _inbox == _sp or _inbox.startswith(_sp + os.sep) or _sp.startswith(_inbox + os.sep) or _sp == _inbox:
+                    if _best is None or len(_sp) > len(os.path.normpath(_best["path"])):
+                        _best = _s
+            if _best:
+                await run_in_threadpool(scan_source, _idx, _best["id"], _best["path"])
+                logger.info("[hub] arrival ingest: source #%s scanned (saved=%s)", _best["id"], saved_count)
+                # Phase D-final-2: 모바일 히어로(from_send) 도착 → 사진 그리드 실시간 반영.
+                #   채팅(from_send=False)은 채팅뷰 summon 이 처리하므로 여기선 제외(중복 전환 방지).
+                #   WS 대신 evaluate_js (채팅 summon 과 동일한 검증된 경로) 로 hub 에 직접 주입.
+                if from_send:
+                    try:
+                        _rows = _idx.query_items(source_id=_best["id"], order="added", limit=max(1, saved_count))
+                        _payload = [{
+                            "id": _r["id"], "type": _r["type"],
+                            "width": _r.get("width"), "height": _r.get("height"),
+                            "filename": _r.get("filename"),
+                        } for _r in _rows]
+                        _win = _state.webview_window
+                        if _win and _payload:
+                            import json as _json
+                            _win.evaluate_js(
+                                "window.cbxGridArrived && window.cbxGridArrived("
+                                + _json.dumps(_payload) + ")"
+                            )
+                    except Exception:
+                        logger.debug("[hub] cbxGridArrived eval failed", exc_info=True)
+    except Exception:
+        logger.debug("[hub] arrival ingest failed", exc_info=True)
+
     # Windows 네이티브 알림 (받기 토스트)
     try:
         state = request.app.state.app_state
