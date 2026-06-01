@@ -11,6 +11,7 @@ Phase B "photos 칸" (2026-06-01): GET /api/main/photos 만. (meta/thumb/stream/
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Request, Query
@@ -39,6 +40,14 @@ def _get_index(request: Request):
         idx = get_hub_index(state.data_dir)
         state._hub_index = idx
     return idx
+
+
+def _hub_cache_dir(request: Request) -> Path:
+    """썸네일 캐시 디렉토리 — 게스트 share_cache 와 _분리_ (data/hub_cache)."""
+    state = request.app.state.app_state
+    d = Path(state.data_dir) / "hub_cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def _resolve_types(type_param: Optional[str]) -> Optional[list]:
@@ -114,3 +123,38 @@ async def main_photos(
         "hasMore": has_more,
         "total": total,
     }
+
+
+@router.get("/main/thumb")
+async def main_thumb(request: Request, id: int = Query(...), size: str = Query("")):
+    """on-demand 썸네일. 사진만 생성 (api_share 의 검증된 함수 재사용).
+    원본 없으면(이동/삭제/외장하드 분리) 404 — 뷰어 철학 "원본 없으면 안 보여줌".
+    영상/음악/문서 = 404 (프론트가 타입 아이콘 표시 — 그건 다음 칸).
+    """
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+
+    abs_path = Path(it["path"])
+    if not abs_path.is_file():
+        # 원본이 디스크에 없음 → 404 (DB 행·캐시는 보존, 재연결 시 다시 보임)
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+
+    if it["type"] != "photo":
+        return JSONResponse({"ok": False, "error": "no_thumb_for_type"}, status_code=404)
+
+    from backend.api_share import (
+        _generate_image_thumb, _thumb_webp_path, _preview_cache_path,
+        _serve_thumb_file, _IMAGE_THUMB_MAX_W,
+    )
+    cache_dir = _hub_cache_dir(request)
+    base = cache_dir / f"{id}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
+    is_preview = (size == "preview")
+    target = 1600 if is_preview else _IMAGE_THUMB_MAX_W
+    cache_path = _preview_cache_path(base) if is_preview else _thumb_webp_path(base)
+
+    ok = _generate_image_thumb(abs_path, cache_path, target=target)
+    if not ok or not cache_path.is_file():
+        return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
+    return _serve_thumb_file(cache_path)

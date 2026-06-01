@@ -150,6 +150,19 @@ logging.basicConfig(
 )
 logger = logging.getLogger("catchbox")
 
+# ── HEIC/HEIF 지원 (2026-06-01): pillow-heif 를 PIL 에 등록 ──
+#   아이폰 사진 = 거의 다 HEIC. register 안 하면 PIL 이 HEIC 를 못 열어
+#   썸네일/preview/원본 변환 전부 실패(404). 부팅 시 1회 등록하면
+#   _generate_image_thumb 등 모든 PIL.open 경로가 HEIC 를 자동 인식.
+#   ⚠️ 빌드(PyInstaller) 시 pillow_heif 네이티브(libheif) hidden-import 필요
+#      — [[feedback_pyinstaller_pil_plugins]] 사건과 동류. dev 모드엔 영향 없음.
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    logger.info("[img] pillow-heif registered — HEIC/HEIF 지원 ON")
+except Exception as e:
+    logger.warning(f"[img] pillow-heif 등록 실패 (HEIC 썸네일 불가): {e}")
+
 
 # ---------------------------------------------------------------------------
 # Windows asyncio ProactorEventLoop 의 알려진 cosmetic 에러 silencer
