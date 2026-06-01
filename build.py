@@ -7,8 +7,10 @@ Phase 6-U42 (2026-05-26): 빌드 크래시 진단 강화 — 모든 출력을 _b
   단계_ 확인 가능. + 사전 검증 (add-data 파일 존재 여부) 으로 잘못된 인자 _빌드 시작 전_ 차단.
 """
 
+import glob
 import shutil
 import sys
+import sysconfig
 import traceback
 from pathlib import Path
 
@@ -21,6 +23,26 @@ OUTPUT_DIR = DIST_DIR / "CatchBox"
 ENTRY_POINT = ROOT_DIR / "main.py"
 # 2026-05-12: v2 자산으로 교체. app.ico = Windows 실행 파일 아이콘 (.exe)
 ICON_PATH = ROOT_DIR / "assets" / "v2" / "system" / "app.ico"
+
+
+# ---------------------------------------------------------------------------
+# HEIC/HEIF 네이티브 탐색 (2026-06-02)
+#   main.py 가 `import pillow_heif` 로 아이폰 HEIC 썸네일 지원.
+#   네이티브가 site-packages _루트_ 에 흩어져 있어(delvewheel 방식) PyInstaller
+#   정적분석이 못 잡음 → 명시적으로 --add-binary. [[feedback_pyinstaller_pil_plugins]]
+#     · _pillow_heif.cp310-win_amd64.pyd  (별도 top-level 확장 모듈)
+#     · libheif-<hash>.dll                (해시명 네이티브 라이브러리)
+# ---------------------------------------------------------------------------
+def _find_heif_natives():
+    """pillow-heif 네이티브(_pillow_heif*.pyd + libheif*.dll) 절대경로 목록."""
+    bases = {sysconfig.get_paths().get("purelib"), sysconfig.get_paths().get("platlib")}
+    found = []
+    for base in bases:
+        if not base:
+            continue
+        for pat in ("_pillow_heif*.pyd", "libheif*.dll"):
+            found.extend(glob.glob(str(Path(base) / pat)))
+    return sorted(set(found))
 
 # ---------------------------------------------------------------------------
 # PyInstaller 옵션
@@ -76,6 +98,8 @@ def build():
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-primary-black.svg",
         ROOT_DIR / "assets" / "alert.wav",
         ICON_PATH,
+        # 🔴 2026-06-02: 영상 썸네일/변환 — Phase D 라이브 기능 (ffmpeg.exe 필수).
+        ROOT_DIR / "ffmpeg" / "bin" / "ffmpeg.exe",
     ]
     _missing = [p for p in _add_data_files if not p.exists()]
     if _missing:
@@ -85,12 +109,28 @@ def build():
         sys.exit(1)
     print(f"✅ 자산 검증 완료 ({len(_add_data_files)}개 파일/폴더)")
 
+    # 🔴 2026-06-02: HEIC(pillow-heif) 네이티브 사전 검증 — 없으면 _빌드는 되지만_
+    #   아이폰 HEIC 썸네일이 런타임에 _조용히_ 404 (main.py try/except 가 삼킴).
+    #   silent 실패가 더 위험 → 여기서 명시적으로 차단.
+    _heif_natives = _find_heif_natives()
+    if not _heif_natives:
+        print("❌ pillow-heif 네이티브(_pillow_heif*.pyd / libheif*.dll) 미발견 — 빌드 중단.")
+        print("   → pip install pillow-heif 확인. (아이폰 HEIC 썸네일에 필수)")
+        sys.exit(1)
+    print(f"✅ HEIC 네이티브 검증 완료 ({len(_heif_natives)}개):")
+    for _n in _heif_natives:
+        print(f"   + {Path(_n).name}")
+
     # Phase 6-U41 (2026-05-26): v1 가벼운 출시 빌드.
-    #   사용자 요청 3가지:
+    #   사용자 요청:
     #     1. data/ 제외 — PyInstaller add-data 에 _애초에 없음_ 이라 자동 제외 ✓
-    #     2. 이미지 = 트레이 아이콘 + 게스트 공유 페이지 필수 4개만 (옛 assets 200+ 폐기)
-    #     3. ffmpeg/ 제외 — 영상 썸네일 안 만들음 (사용자 결정)
+    #     2. 이미지 = 트레이 아이콘 + 게스트 공유 페이지 필수 파일만 (옛 assets 200+ 폐기)
     #   추가: v4 sub-router 모듈 hidden-import 제거 (U33 에서 폐기), tkinter 제외
+    #   🔴 2026-06-02 정정: ffmpeg = _번들함_ (아래 add-data). Phase D 영상 썸네일이
+    #     검증된 라이브 기능 → _build_sprite(첫프레임 WebP) 가 ffmpeg.exe 필요.
+    #     (옛 "ffmpeg 제외" 주석은 폐기. ffprobe.exe 는 미포함이지만 코드에
+    #      `ffmpeg -i` stderr-parse fallback 있어 영상 동작 OK.)
+    #   🔴 2026-06-02 추가: HEIC(pillow-heif) hidden-import + 네이티브 add-binary.
     args = [
         str(ENTRY_POINT),
         "--noconfirm",
@@ -114,8 +154,9 @@ def build():
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
-        # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite.
-        #   ffprobe.exe 도 함께 (bin 디렉토리 통째). 없으면 share_stream_api 폴백.
+        # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite/포스터.
+        #   bin/ 통째 번들. 현재 ffmpeg.exe 만 존재(ffprobe.exe 없음) — 코드에
+        #   `ffmpeg -i` stderr-parse fallback 있어 동작 OK. ffmpeg 자체 없으면 폴백.
         f"--add-data={ROOT_DIR / 'ffmpeg' / 'bin'};ffmpeg/bin",
         # hidden imports — 런타임 동적 import
         "--hidden-import=pystray",
@@ -132,6 +173,12 @@ def build():
         "--hidden-import=PIL.BmpImagePlugin",
         "--hidden-import=PIL.TiffImagePlugin",
         "--hidden-import=PIL._webp",
+        # HEIC/HEIF (아이폰 사진) — 네이티브 libheif 는 정적분석 안 잡힘.
+        #   hidden-import + collect-all + 아래 _find_heif_natives() add-binary 3중 보강.
+        "--hidden-import=pillow_heif",
+        "--hidden-import=_pillow_heif",
+        "--hidden-import=pillow_heif.HeifImagePlugin",
+        "--collect-all=pillow_heif",
         "--hidden-import=winotify",
         "--hidden-import=win11toast",
         "--hidden-import=webview",
@@ -208,6 +255,12 @@ def build():
         "--exclude-module=mutagen",
         "--exclude-module=feedparser",
     ]
+
+    # 🔴 2026-06-02: HEIC 네이티브를 _번들 루트_ 에 명시 첨부 (collect-all 이 놓치는
+    #   site-packages 루트의 _pillow_heif*.pyd / libheif*.dll). dst="." = _internal 루트.
+    for _native in _heif_natives:
+        args.append(f"--add-binary={_native};.")
+    print(f"📎 HEIC 네이티브 {len(_heif_natives)}개 add-binary 첨부")
 
     print("\n📦 PyInstaller 실행 중...\n")
     try:
@@ -325,9 +378,10 @@ def build():
 
     print(f"\n   ✅ 정리 완료: {cleaned_files}개 파일 삭제, {cleaned_mb:.1f} MB 절감")
 
-    # Phase 6-U41 (2026-05-26): ffmpeg 번들링 폐기 — 사용자 결정 "영상 썸네일 안 만듦".
-    #   ~97MB 절감. catchbox.py 의 _find_bundled_binary 가 PATH 도 검색하지만,
-    #   사용자가 시스템 ffmpeg 안 깔면 _영상 썸네일만_ 안 됨 (다른 기능 무관).
+    # 🔴 2026-06-02 정정: ffmpeg 은 _번들함_ (위 add-data). Phase D 영상 썸네일/HEVC
+    #   변환이 라이브 기능이라 ffmpeg.exe 필요. (옛 "ffmpeg 번들링 폐기" 주석 폐기 —
+    #   당시엔 영상 썸네일 미구현이었음.) catchbox.py 의 _find_bundled_binary 가
+    #   번들 ffmpeg/bin 우선 검색, 없으면 시스템 PATH 폴백.
 
     # ------------------------------------------------------------------
     # 완료
