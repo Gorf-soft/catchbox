@@ -1367,6 +1367,21 @@ def create_app():
         # 호출은 모두 getattr(state, "_prewarm", None) is None 자동 skip.
         app_state._prewarm = None
 
+        # ── v1 로컬 허브 (2026-06-01): SQLite 인덱스 init + 기본 source 등록 ──
+        #   Phase B 배선 — 딱 2가지만:
+        #     1. hub_index(SQLite) 생성 → app_state._hub_index 에 보관
+        #     2. 받은파일함 + 나와의 채팅을 기본 source 로 등록 (멱등)
+        #   ⚠️ 스캔/WS/API 는 _다음 칸_ — 여기 욱여넣지 말 것 (2026-06-01 단계별 원칙).
+        try:
+            from backend.hub_index import get_hub_index
+            from backend.hub_sources import register_default_sources
+            app_state._hub_index = get_hub_index(app_state.data_dir)
+            logger.info(f"[hub] index ready: {app_state._hub_index.db_path}")
+            regd = register_default_sources(app_state._hub_index)
+            logger.info(f"[hub] default sources registered: {len(regd)}")
+        except Exception as e:
+            logger.error(f"[hub] init failed: {e}", exc_info=True)
+
         # Phase 8 (2026-04-26): 절전 모드 차단 백그라운드 스레드 시작.
         # 공유 활성 중 PC sleep 시 게스트가 접속 못하므로 SetThreadExecutionState
         # 로 시스템 슬립 차단. settings.prevent_sleep_when_sharing 으로 사용자 제어.
