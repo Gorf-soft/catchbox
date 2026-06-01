@@ -603,6 +603,46 @@ async def mobile_chat_precheck(request: Request, body: PrecheckRequest):
     return {"skip": skip, "upload": upload}
 
 
+# ── Phase D-final 안정화 (2026-06-01): 모바일히어로 전송완료 판정 + 창 소환 (백엔드 디바운스) ──
+#   채팅은 broadcast_new→summon 으로 창을 띄우지만, 모바일히어로는 evaluate_js 만 해서
+#   숨김/최소화 시 창이 안 떴음. 또 프론트 setTimeout 은 창 숨김 시 throttle 됨.
+#   → 백엔드에서 배치마다 1.5초 디바운스 → 완료 시 window.show + 전면화 + 사진 렌더.
+_arrival_timer = None
+
+
+def _do_arrival_flush(app_state):
+    """전송 완료 → 창 소환(숨김/최소화 복원 + 전면화) + 사진 그리드 렌더."""
+    win = getattr(app_state, "webview_window", None)
+    if not win:
+        return
+    try: win.show()        # pywebview 정식 un-hide (WebView2 제대로 깨움)
+    except Exception: pass
+    try: win.restore()     # 최소화 복원
+    except Exception: pass
+    try:
+        from backend.native_notify import bring_to_front
+        bring_to_front("grid")   # 전면화 (AttachThreadInput 트릭)
+    except Exception:
+        pass
+    try:
+        win.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
+    except Exception:
+        logger.debug("arrival flush evaluate_js failed", exc_info=True)
+
+
+def _schedule_arrival_flush(app_state):
+    """배치마다 호출 — 1.5초 무도착이면(전송완료) 위를 실행. 백엔드 디바운스라 창 숨김 무관."""
+    global _arrival_timer
+    try:
+        loop = asyncio.get_running_loop()
+    except Exception:
+        return
+    if _arrival_timer:
+        try: _arrival_timer.cancel()
+        except Exception: pass
+    _arrival_timer = loop.call_later(1.5, _do_arrival_flush, app_state)
+
+
 @router.post("/mobile-chat/upload")
 async def mobile_chat_upload(request: Request):
     """모바일 → PC 보내기 (강화판, 2026-05-20 catchbox/src 이식).
@@ -826,47 +866,17 @@ async def mobile_chat_upload(request: Request):
         except Exception:
             logger.exception("catchlink timeline append failed (session=%s)", session_id)
 
-    # Phase D-final-1 (2026-06-01): 도착 _즉시_ hub_index 반영 (재스캔 안 기다림 → 1분 지연 해결).
-    #   채팅·모바일히어로 둘 다 이 엔드포인트 → 저장된 inbox_base 가 속한 등록 소스를 증분 스캔.
-    #   thread 로 (event loop 안 막음). 채팅의 "도착 즉시 처리" 출구를 그리드에도 동일 적용.
-    try:
-        _state = request.app.state.app_state
-        _idx = getattr(_state, "_hub_index", None)
-        if _idx is not None and saved_count > 0:
-            from backend.hub_scan import scan_source
-            from starlette.concurrency import run_in_threadpool
-            _inbox = os.path.normpath(str(inbox_base))
-            _best = None
-            for _s in _idx.get_sources():
-                _sp = os.path.normpath(_s["path"])
-                if _inbox == _sp or _inbox.startswith(_sp + os.sep) or _sp.startswith(_inbox + os.sep) or _sp == _inbox:
-                    if _best is None or len(_sp) > len(os.path.normpath(_best["path"])):
-                        _best = _s
-            if _best:
-                await run_in_threadpool(scan_source, _idx, _best["id"], _best["path"])
-                logger.info("[hub] arrival ingest: source #%s scanned (saved=%s)", _best["id"], saved_count)
-                # Phase D-final-2: 모바일 히어로(from_send) 도착 → 사진 그리드 실시간 반영.
-                #   채팅(from_send=False)은 채팅뷰 summon 이 처리하므로 여기선 제외(중복 전환 방지).
-                #   WS 대신 evaluate_js (채팅 summon 과 동일한 검증된 경로) 로 hub 에 직접 주입.
-                if from_send:
-                    try:
-                        _rows = _idx.query_items(source_id=_best["id"], order="added", limit=max(1, saved_count))
-                        _payload = [{
-                            "id": _r["id"], "type": _r["type"],
-                            "width": _r.get("width"), "height": _r.get("height"),
-                            "filename": _r.get("filename"),
-                        } for _r in _rows]
-                        _win = _state.webview_window
-                        if _win and _payload:
-                            import json as _json
-                            _win.evaluate_js(
-                                "window.cbxGridArrived && window.cbxGridArrived("
-                                + _json.dumps(_payload) + ")"
-                            )
-                    except Exception:
-                        logger.debug("[hub] cbxGridArrived eval failed", exc_info=True)
-    except Exception:
-        logger.debug("[hub] arrival ingest failed", exc_info=True)
+    # 🔴 Phase D-final 안정화 (2026-06-01): 전송 중엔 hub 작업 _0_.
+    #   이전: 배치마다 scan_source(폴더 전체 walk=O(n²)) + 썸네일 렌더 → 디스크 읽기/쓰기 경합
+    #         → 1937장이 55초(원래 30~40초) + 중간 깜빡임 + 불안정(중단/누락/영상깨짐 위험).
+    #   지금: 배치마다 _가벼운 ping_ 만(스캔·썸네일·렌더 0). 프론트가 ping 끊기면(=전송완료)
+    #         그때 한 번에 rescan(DB 최신) + 사진 렌더. 썸네일은 전송 끝난 뒤 생성 → 경합 0.
+    #   채팅(from_send=False)은 채팅뷰 summon 이 표시 담당(catchlink). 여기 ping 은 모바일히어로만.
+    if from_send and saved_count > 0:
+        try:
+            _schedule_arrival_flush(request.app.state.app_state)
+        except Exception:
+            logger.debug("[hub] schedule arrival flush failed", exc_info=True)
 
     # Windows 네이티브 알림 (받기 토스트)
     try:

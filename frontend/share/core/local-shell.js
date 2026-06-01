@@ -348,29 +348,20 @@ export function installLocalShell() {
   //   채팅의 "도착 즉시 썸네일" 출구를 그리드에 동일 적용 (WS 대신 evaluate_js = 검증된 경로).
   //   - 이미 사진 그리드면 → _재로드 없이_ 맨 앞에 prepend (실시간 차오름).
   //   - 다른 페이지/필터면 → 사진으로 전환 (DB 최신이라 새 사진이 위에 뜸).
-  window.cbxGridArrived = async (items) => {
-    if (!Array.isArray(items) || !items.length) return;
-    const mapped = items
-      .filter(it => it && it.type === "photo")
-      .map(it => ({
-        id: String(it.id), path: String(it.id), type: it.type,
-        width: it.width, height: it.height, filename: it.filename,
-      }));
-    if (!mapped.length) return;
+  // 🔴 Phase D-final 안정화: 전송 완료 시 _백엔드_(_do_arrival_flush)가 창 소환 후 이걸 호출.
+  //   rescan(DB 최신) + 사진 그리드 렌더. 전송완료 판정/창소환은 백엔드가 담당
+  //   (창 숨김 시 프론트 setTimeout 이 throttle 돼 불안정 → 백엔드 디바운스로 옮김).
+  window.cbxArrivalFlush = async () => {
+    try { await apiClient.rescan(); } catch (e) { /* 무시 */ }
     const f = getLocalFilter() || {};
     const onPhotoGrid = stateStore.get("view") === "grid"
       && f.type === "photo" && !f.favorite && f.view !== "trash";
-    if (onPhotoGrid) {
-      try {
-        const { gridView } = await import("../views/grid-view.js");
-        if (gridView.prependItems) gridView.prependItems(mapped);
-      } catch (e) { /* 무시 */ }
-    } else {
+    if (!onPhotoGrid) {
       setLocalFilter({ type: "photo" });
       document.body.dataset.hubView = "";
       _setActive("photo");
-      await viewRouter.switch("grid");
-      window.scrollTo({ top: 0 });
     }
+    try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }  // 재로드 → 새 사진 위(DB 최신)
+    window.scrollTo({ top: 0 });
   };
 }
