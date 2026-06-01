@@ -1758,6 +1758,19 @@ def create_app():
     async def serve_album_v6(token: str, request: Request):
         return _serve_v6_album(token, request, count_access=True)
 
+    # ── v1 로컬 허브 (2026-06-01): /main — PC 주인이 자기 라이브러리 보기 ──
+    #   같은 share/index.html SPA 재사용 (새 그리드 X). bootstrap 이 path=/main
+    #   감지 → 로컬 어댑터 설치 → /api/main/* 호출 (token/key 없음).
+    #   ⚠️ 어제(4.8) 버그: _ALBUM_HTML(미정의) 참조 → NameError 500.
+    #      정확한 패턴 = FRONTEND_DIR/share/index.html + _NO_STORE_HEADERS (위 /album 과 동일).
+    #   lan_only 미들웨어가 외부 접근은 차단 → 로컬 전용 정합.
+    @app.get("/main")
+    async def serve_local_hub(request: Request):
+        return FileResponse(
+            str(FRONTEND_DIR / "share" / "index.html"),
+            headers=_NO_STORE_HEADERS,
+        )
+
     # Inject shared state
     app.state.app_state = app_state
 

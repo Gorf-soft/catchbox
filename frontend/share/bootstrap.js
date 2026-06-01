@@ -29,9 +29,21 @@ function parseUrl() {
 
 async function bootstrap() {
   stateStore.detectEnv();
+
+  // v1 로컬 허브 모드: path=/main 또는 ?local=1 → 로컬 어댑터 설치.
+  //   apiClient 메서드를 런타임 교체 → token/key 대신 /api/main/* (item_id 기반).
+  //   게스트 공유 SPA(grid/fullscreen)를 그대로 재사용 (0줄 수정).
+  const _u = new URL(location.href);
+  const isLocal = _u.pathname === "/main" || _u.searchParams.get("local") === "1";
+  if (isLocal) {
+    const { installLocalAdapter } = await import("./core/local-adapter.js");
+    installLocalAdapter();
+  }
+
   const { token, key } = parseUrl();
 
-  if (!token || !key) {
+  // 게스트 모드인데 token/key 없으면 안내 후 종료 (로컬 모드는 통과)
+  if (!isLocal && (!token || !key)) {
     document.getElementById("viewContainer").innerHTML = `
       <div class="placeholder">
         <div style="text-align:center;padding:40px;">
@@ -43,14 +55,16 @@ async function bootstrap() {
     return;
   }
 
-  // 게스트 식별 — guestId 자동 발급 / guestName cookie 30일
+  // 게스트 식별 (로컬 모드에선 무의미하지만 무해)
   const guestId = guestIdentity.getId();
   const guestName = guestIdentity.getName();
   stateStore.set({ token, key, guestId, guestName });
 
-  // WS 청취 — share_reaction / share_comment 자동 state 반영
-  try { notificationManager.start(stateStore); } catch (e) {
-    console.warn("[bootstrap] WS subscribe failed", e);
+  // WS 청취 — 게스트 모드만 (로컬은 adapter.subscribeWS 가 no-op)
+  if (!isLocal) {
+    try { notificationManager.start(stateStore); } catch (e) {
+      console.warn("[bootstrap] WS subscribe failed", e);
+    }
   }
 
   try {
@@ -69,37 +83,42 @@ async function bootstrap() {
     });
   } catch (e) {
     console.error("[bootstrap] getMeta failed", e);
-    document.getElementById("viewContainer").innerHTML = `
-      <div class="placeholder">
-        <div style="text-align:center;padding:40px;">
-          <div style="font-size:24px;margin-bottom:12px;">😿</div>
-          <div>앨범을 불러올 수 없어요</div>
-          <div style="font-size:11px;color:#94A3B8;margin-top:8px;">호스트 PC 가 꺼져있거나 만료된 링크일 수 있어요</div>
-        </div>
-      </div>`;
-    return;
+    if (!isLocal) {
+      document.getElementById("viewContainer").innerHTML = `
+        <div class="placeholder">
+          <div style="text-align:center;padding:40px;">
+            <div style="font-size:24px;margin-bottom:12px;">😿</div>
+            <div>앨범을 불러올 수 없어요</div>
+            <div style="font-size:11px;color:#94A3B8;margin-top:8px;">호스트 PC 가 꺼져있거나 만료된 링크일 수 있어요</div>
+          </div>
+        </div>`;
+      return;
+    }
+    // 로컬 모드는 빈 라이브러리도 진입 가능 — 계속 진행
   }
 
-  // 헤더
-  const headerEl = document.getElementById("headerBar");
-  headerBar.mount(headerEl, async (act) => {
-    if (act === "upload") {
-      const { uploadModal } = await import("./components/upload-modal.js");
-      if (uploadModal.open) uploadModal.open(stateStore);
-    } else if (act === "select") {
-      const { selectMode } = await import("./core/select-mode.js");
-      if (selectMode.start) selectMode.start(stateStore);
-      else alert("선택 모드 (Phase 후속)");
-    } else if (act === "comments") {
-      const { commentsFeed } = await import("./components/comments-feed.js");
-      if (commentsFeed.open) commentsFeed.open(stateStore);
-      else alert("댓글기록 (Phase C-4)");
-    } else if (act === "more") {
-      alert("더보기 — 전체 저장 / 사진 선택 / 앨범 추가 (Phase 후속)");
-    } else if (act === "toggle") {
-      alert("햄버거 메뉴 (좁은 화면) Phase 후속");
-    }
-  });
+  // 헤더 — 게스트 모드만 (로컬은 사이드바 셸이 네비 담당 = Phase D, 지금은 헤더 숨김)
+  if (!isLocal) {
+    const headerEl = document.getElementById("headerBar");
+    headerBar.mount(headerEl, async (act) => {
+      if (act === "upload") {
+        const { uploadModal } = await import("./components/upload-modal.js");
+        if (uploadModal.open) uploadModal.open(stateStore);
+      } else if (act === "select") {
+        const { selectMode } = await import("./core/select-mode.js");
+        if (selectMode.start) selectMode.start(stateStore);
+        else alert("선택 모드 (Phase 후속)");
+      } else if (act === "comments") {
+        const { commentsFeed } = await import("./components/comments-feed.js");
+        if (commentsFeed.open) commentsFeed.open(stateStore);
+        else alert("댓글기록 (Phase C-4)");
+      } else if (act === "more") {
+        alert("더보기 — 전체 저장 / 사진 선택 / 앨범 추가 (Phase 후속)");
+      } else if (act === "toggle") {
+        alert("햄버거 메뉴 (좁은 화면) Phase 후속");
+      }
+    });
+  }
 
   // 뷰 라우터 init + 진입
   const vc = document.getElementById("viewContainer");
