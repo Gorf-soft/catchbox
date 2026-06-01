@@ -2968,11 +2968,24 @@ def start():
     #   이전: 1280x820 큰 frame + app.html + hide() 임시방편 (탐색기 우클릭 시 z-order 튀어나옴).
     #   현재: _create_tray_view_window 와 _동일한_ 480x820 tray-view 인자로 첫 윈도우 생성.
     #         이게 곧 _tray_view_window 가 됨 (alias). app.html 의존 0, 부팅 시간 단축.
-    _TRAY_WIN_W, _TRAY_WIN_H = 480, 820
-    _tray_start_x, _tray_start_y = _compute_tray_bottom_right(_TRAY_WIN_W, _TRAY_WIN_H)
+    # Phase D-1 (2026-06-01): 트레이뷰 폐기 → hub 가 얼굴. 부팅 창 = 표준 OS 창.
+    #   480×820 프레임리스 우하단 트레이 → 1280×800 OS테두리 중앙(닫기/이동/리사이즈).
+    #   사용자 결정: "프레임리스=커스텀이라 범용성↓, OS테두리=안정. 표준창." 트레이뷰에서
+    #   가져올 자산은 채팅 하나뿐(hub 에 앨범 붙인 방식으로 추후 이식).
+    _HUB_WIN_W, _HUB_WIN_H = 1280, 800
+    # 화면 _정중앙_ 배치 (논리 픽셀). _get_primary_workarea = physical → DPI scale 로 나눔.
+    #   _compute_safe_position 은 세로가 위쪽(40~100px)이라 정중앙 아님 → 직접 계산.
+    #   작업영역(taskbar 제외) 기준이라 작업표시줄을 안 가림.
+    try:
+        _hub_scale = _get_dpi_scale() or 1.0
+        _wa_x, _wa_y, _wa_w, _wa_h = _get_primary_workarea()
+        _hub_x = int(_wa_x / _hub_scale + (_wa_w / _hub_scale - _HUB_WIN_W) / 2)
+        _hub_y = int(_wa_y / _hub_scale + (_wa_h / _hub_scale - _HUB_WIN_H) / 2)
+    except Exception:
+        _hub_x, _hub_y = None, None  # 실패 시 pywebview 기본 위치
     logger.debug(
-        f"[boot] primary window (=tray-view) pos: ({_tray_start_x},{_tray_start_y}) "
-        f"{_TRAY_WIN_W}x{_TRAY_WIN_H} (DPI scale={_get_dpi_scale():.2f})"
+        f"[boot] primary window (=hub) {_HUB_WIN_W}x{_HUB_WIN_H} "
+        f"center=({_hub_x},{_hub_y}) (DPI scale={_get_dpi_scale():.2f})"
     )
 
     # 4. 윈도우 즉시 생성 (서버 불필요 — 인라인 splash HTML)
@@ -2984,14 +2997,13 @@ def start():
     window = webview.create_window(
         title="CatchBox",
         html=_splash_html,
-        width=_TRAY_WIN_W,
-        height=_TRAY_WIN_H,
-        x=_tray_start_x,
-        y=_tray_start_y,
-        min_size=(380, 600),
-        frameless=True,
-        easy_drag=False,                  # ★ D9-q: easy_drag 와 .cm-rz 충돌 차단
-        resizable=False,                  # OS resize 차단 → .cm-rz JS handle 만 작동
+        width=_HUB_WIN_W,
+        height=_HUB_WIN_H,
+        x=_hub_x,                         # ★ Phase D-1: 화면 정중앙 (None 이면 OS 기본)
+        y=_hub_y,
+        min_size=(900, 600),             # 사이드바+격자 최소 가독 폭
+        frameless=False,                  # ★ Phase D-1: OS 테두리 (닫기/최소화/최대화/이동)
+        resizable=True,                   # ★ 표준 창 — 사용자가 자유롭게 크기 조절
         on_top=False,
         js_api=_v4_bridge,
     )
@@ -3057,15 +3069,15 @@ def start():
         # 5-c. GUI 루프가 시작될 때까지 대기 (load_url 호출 안전 보장)
         _gui_ready.wait(timeout=10)
 
-        # 5-d. 서버 준비 완료 → tray-view 페이지로 네비게이트.
-        #   Phase 6-D5 (2026-05-24): legacy main window 폐기. 첫 윈도우가 곧 tray-view 이므로
-        #   load_url 도 `/tray-view` 직행. 옛 `/` (app.html) 은 _절대_ 로드 안 됨.
+        # 5-d. 서버 준비 완료 → hub(/main) 페이지로 네비게이트.
+        #   Phase D-1 (2026-06-01): 트레이뷰 폐기 → hub 가 얼굴. 옛 `/tray-view` 대신 `/main`.
+        #   /main = share/index.html + local-adapter (Phase C 검증된 격자/풀스크린 재사용).
         logger.info(
-            f"Server ready — navigating tray-view window "
+            f"Server ready — navigating hub window to /main "
             f"(port {port}, nav_host={_nav_host}, probe_ok={_probe_ok})"
         )
         try:
-            window.load_url(f"http://{_nav_host}:{port}/tray-view")
+            window.load_url(f"http://{_nav_host}:{port}/main")
         except Exception as e:
             logger.warning(f"load_url failed: {e}")
 
@@ -3073,7 +3085,7 @@ def start():
         #   - hide() 는 옛 큰 메인을 숨기는 임시방편이었음 (탐색기 우클릭 z-order 버그).
         #   - 첫 윈도우 자체가 tray-view 라 그대로 보이면 됨.
         #   - _create_tray_view_window() 2번 호출 시 _이중 윈도우_ 발생 → 호출 제거.
-        logger.info("[boot] tray-view active as primary window")
+        logger.info("[boot] hub (/main) active as primary window")
 
         # Phase 6-D7 (2026-05-24): 트레이 시작 코드 _제거_ — webview.create_window 직후
         #   별도 thread (_start_tray_async) 가 _이미_ 띄움. background_init 종료 시점엔
