@@ -67,6 +67,8 @@ function _applyTheme(theme) {            // 'dark' | 'light'
   document.body.dataset.hubTheme = theme;
   localStorage.setItem(THEME_KEY, theme);
   _applyTitlebar(theme !== "light");
+  // 채팅 iframe(tray-view) 도 같은 테마로 동기화 (마운트 중일 때만 효과). (2026-06-02)
+  try { if (window.cbxSyncChatTheme) window.cbxSyncChatTheme(theme); } catch (e) {}
 }
 
 // ＋가져오기 → 폰에서 (QR 모달). 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입. (Phase D-2d-2)

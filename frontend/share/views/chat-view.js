@@ -9,11 +9,32 @@
  */
 
 let _mounted = null;
+let _iframe = null;
+
+// 현재 hub 테마 ('dark'|'light') — local-shell 이 body.dataset.hubTheme 으로 관리.
+function _hubTheme() {
+  return document.body.dataset.hubTheme === "light" ? "light" : "dark";
+}
+// 채팅 iframe(tray-view) 테마 동기화 — 같은 출처라 내부 <html data-theme> 직접 set.
+//   tray-view 는 :root[data-theme] + localStorage 'cb-theme' 로 다크/라이트 swap.
+function _applyChatTheme(theme) {
+  theme = theme === "light" ? "light" : "dark";
+  if (!_iframe) return;
+  try {
+    const w = _iframe.contentWindow;
+    if (!w || !w.document) return;
+    w.document.documentElement.setAttribute("data-theme", theme);
+    try { w.localStorage.setItem("cb-theme", theme); } catch (_) {}
+  } catch (_) { /* 접근 불가(로드 전/교차출처) 무시 */ }
+}
+// hub 테마 토글 시 local-shell._applyTheme 가 호출 (iframe 마운트 중에만 효과).
+window.cbxSyncChatTheme = _applyChatTheme;
 
 export const chatView = {
   mount(container, state, params = {}) {
     _mounted = container;
     const iframe = document.createElement("iframe");
+    _iframe = iframe;
     iframe.className = "cv-iframe";
     iframe.src = "/tray-view";
     iframe.title = "채팅";
@@ -37,6 +58,8 @@ export const chatView = {
             ".send-empty-state{display:none!important;}";
           doc.head.appendChild(st);
         }
+        // 3) hub 테마(다크/라이트)와 동기화
+        _applyChatTheme(_hubTheme());
       } catch (e) { /* 접근 불가 시 사용자가 iframe 내 [채팅] 클릭 */ }
     });
     container.innerHTML = "";
@@ -45,5 +68,6 @@ export const chatView = {
 
   unmount() {
     if (_mounted) { _mounted.innerHTML = ""; _mounted = null; }
+    _iframe = null;
   },
 };
