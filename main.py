@@ -962,6 +962,31 @@ class _V4WindowBridge:
             logger.debug(f"[tray-view] hide failed: {e}")
         return {"ok": False}
 
+    def set_dark_titlebar(self, is_dark: bool = True):
+        """Phase D-2a (2026-06-01): hub 라이트/다크 테마 시 OS 타이틀바 색 동기화.
+        Win32 DWM DWMWA_USE_IMMERSIVE_DARK_MODE 토글. hub JS 테마 토글이 호출.
+        Win11/Win10 2004+ = attr 20, 옛 빌드 = 19. SWP_FRAMECHANGED 로 즉시 리페인트."""
+        try:
+            import ctypes
+            hwnd = _find_catchbox_hwnd()
+            if not hwnd:
+                return {"ok": False, "reason": "hwnd not found"}
+            val = ctypes.c_int(1 if is_dark else 0)
+            for attr in (20, 19):  # 20 먼저, 실패(비-0 HRESULT) 시 19
+                res = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)
+                )
+                if res == 0:
+                    break
+            # 타이틀바 즉시 리페인트 (SWP_NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED)
+            ctypes.windll.user32.SetWindowPos(
+                hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0020
+            )
+            return {"ok": True, "is_dark": bool(is_dark)}
+        except Exception as e:
+            logger.debug(f"[titlebar] set_dark_titlebar failed: {e}")
+            return {"ok": False}
+
 
 _v4_bridge = _V4WindowBridge()
 

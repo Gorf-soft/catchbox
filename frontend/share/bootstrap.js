@@ -40,6 +40,9 @@ async function bootstrap() {
   if (isLocal) {
     const { installLocalAdapter } = await import("./core/local-adapter.js");
     installLocalAdapter();
+    // Phase D-2a: 무채색 사이드바 셸 (접기/테마 + 매체 4필터). 격자 렌더 전에 설치.
+    const { installLocalShell } = await import("./core/local-shell.js");
+    installLocalShell();
   }
 
   const { token, key } = parseUrl();

@@ -1,0 +1,197 @@
+/**
+ * styles/local-shell.css — PC hub 무채색 사이드바 (Phase D-2a).
+ *
+ * 🔴 디자인 범위 재정의 (2026-06-01): System Blue 아님. PC hub = 무채색 content-first.
+ *   다크 = 흰색 포인트 / 라이트 = 검정 포인트. 이모지 회색조(grayscale). 버튼 안 튐.
+ *   = 구글포토 톤 (회색조 크롬 + 사진이 주인공). 격자/풀스크린 배경은 사진 위해 유지.
+ *
+ * 구조: 사이드바 = position:fixed (윈도우 스크롤 보존 → 그리드 페이지네이션 무영향).
+ *       #app 에 padding-left 로 콘텐츠를 밀어냄.
+ */
+
+body.cbx-local {
+  --rail-w: 240px;
+  --rail-w-collapsed: 56px;
+
+  /* 다크 (기본) — 격자(#000)와 살짝 구분되는 off-black */
+  --rail-bg: #0e0e10;
+  --rail-text: #e8e8ea;
+  --rail-sub: #9aa0a6;
+  --rail-active-bg: rgba(255, 255, 255, 0.10);
+  --rail-active-text: #ffffff;        /* 다크 = 흰 포인트 */
+  --rail-hover-bg: rgba(255, 255, 255, 0.055);
+  --rail-border: rgba(255, 255, 255, 0.08);
+}
+
+body.cbx-local[data-hub-theme="light"] {
+  --rail-bg: #ffffff;
+  --rail-text: #202124;
+  --rail-sub: #5f6368;
+  --rail-active-bg: rgba(0, 0, 0, 0.075);
+  --rail-active-text: #000000;        /* 라이트 = 검정 포인트 */
+  --rail-hover-bg: rgba(0, 0, 0, 0.04);
+  --rail-border: rgba(0, 0, 0, 0.10);
+
+  /* 콘텐츠(격자/헤더 텍스트)도 라이트로 — 사진 배경 흰색 */
+  --cb-bg: #ffffff;
+  --cb-ink: #202124;
+  --cb-sub: #5f6368;
+  --cb-surface: #f1f3f4;
+}
+
+/* 콘텐츠를 사이드바 폭만큼 밀기 (사이드바 fixed) */
+body.cbx-local #app {
+  padding-left: var(--rail-w);
+  transition: padding-left .18s ease;
+}
+body.cbx-local.cbx-rail-collapsed #app {
+  padding-left: var(--rail-w-collapsed);
+}
+
+/* 로컬 모드 헤더 숨김 (네비는 사이드바가 담당) */
+body.cbx-local .header-bar { display: none; }
+
+/* 격자 상단 "내 캐치박스" 제목 숨김 (2026-06-01: 의미없이 공간만 먹음.
+   큐레이션 영역은 Phase E 에서 별도 설계). */
+body.cbx-local .gv-header { display: none; }
+
+/* ── 사이드바 본체 ── */
+.cbx-sidebar {
+  position: fixed; top: 0; left: 0; bottom: 0;
+  width: var(--rail-w);
+  z-index: 50;                         /* 풀스크린(1000)·플로팅(80) 아래 = 풀스크린이 덮음 */
+  display: flex; flex-direction: column;
+  padding: 10px 10px 12px;
+  background: var(--rail-bg);
+  border-right: 1px solid var(--rail-border);
+  color: var(--rail-text);
+  user-select: none;
+  overflow: hidden;
+  transition: width .18s ease, background .2s ease, border-color .2s ease;
+}
+body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed); }
+
+/* 브랜드 + 접기 토글 */
+.cbx-brand {
+  display: flex; align-items: center; gap: 8px;
+  height: 48px; padding: 0 4px; margin-bottom: 6px;
+  flex: 0 0 auto;
+}
+.cbx-rail-btn {
+  flex: 0 0 auto;
+  width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; cursor: pointer;
+  color: var(--rail-text);
+  border-radius: 8px;
+  font-size: 18px; line-height: 1;
+  transition: background .15s ease;
+}
+.cbx-rail-btn:hover { background: var(--rail-hover-bg); }
+.cbx-brand-text {
+  font-size: 17px; font-weight: 700; letter-spacing: -0.4px;
+  color: var(--rail-active-text);      /* 다크=흰 로고 / 라이트=검정 로고 */
+  white-space: nowrap;
+}
+
+/* ── 네비 ── */
+.cbx-nav { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
+.cbx-nav-spacer { flex: 1 1 auto; min-height: 12px; }
+.cbx-divider { height: 1px; background: var(--rail-border); margin: 8px; flex: 0 0 auto; }
+
+.cbx-nav-item {
+  display: flex; align-items: center; gap: 13px;
+  padding: 9px 12px;
+  border: 0; background: transparent; cursor: pointer;
+  border-radius: 10px;
+  color: var(--rail-text);
+  font-size: 14px; font-weight: 500; letter-spacing: -0.3px;
+  white-space: nowrap; text-align: left; width: 100%;
+  transition: background .14s ease, color .14s ease;
+}
+.cbx-nav-item:hover { background: var(--rail-hover-bg); }
+.cbx-nav-item.is-active {
+  background: var(--rail-active-bg);
+  color: var(--rail-active-text);
+  font-weight: 600;
+}
+.cbx-nav-ico {
+  flex: 0 0 auto; width: 22px; text-align: center;
+  font-size: 17px; line-height: 1;
+  filter: grayscale(1);                /* 이모지 색 제거 (무채색 규칙) */
+  opacity: .72;
+  transition: opacity .14s ease;
+}
+.cbx-nav-item:hover .cbx-nav-ico,
+.cbx-nav-item.is-active .cbx-nav-ico { opacity: 1; }
+.cbx-nav-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+
+/* 미배선(soon) 항목 — 항상 노출(절대규칙), 살짝 흐리게 */
+.cbx-nav-item.is-soon { color: var(--rail-sub); }
+
+/* ── 하단 유틸 + 테마 토글 ── */
+.cbx-bottom {
+  flex: 0 0 auto;
+  display: flex; flex-direction: column; gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rail-border);
+}
+.cbx-theme-toggle { color: var(--rail-sub); margin-top: 2px; }
+
+/* ── 접힘 상태 — 밀도 ~50% 축소 (2026-06-01 사용자) ── */
+body.cbx-local.cbx-rail-collapsed .cbx-nav-label,
+body.cbx-local.cbx-rail-collapsed .cbx-brand-text { display: none; }
+body.cbx-local.cbx-rail-collapsed .cbx-sidebar { padding: 6px 5px 8px; }
+body.cbx-local.cbx-rail-collapsed .cbx-nav { gap: 0; }
+body.cbx-local.cbx-rail-collapsed .cbx-bottom { gap: 0; padding-top: 5px; }
+body.cbx-local.cbx-rail-collapsed .cbx-nav-item { justify-content: center; padding: 5px 0; gap: 0; }
+body.cbx-local.cbx-rail-collapsed .cbx-nav-ico { width: auto; }
+body.cbx-local.cbx-rail-collapsed .cbx-brand { justify-content: center; padding: 0; height: 40px; margin-bottom: 2px; }
+body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
+
+/* ── 토스트 (미배선 안내) ── */
+#cbx-toast {
+  position: fixed; left: 50%; bottom: 36px;
+  transform: translateX(-50%) translateY(8px);
+  background: rgba(20, 20, 22, 0.92); color: #fff;
+  padding: 10px 16px; border-radius: 10px;
+  font-size: 13px; letter-spacing: -0.2px;
+  z-index: 1100; opacity: 0; pointer-events: none;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
+  transition: opacity .2s ease, transform .2s ease;
+}
+#cbx-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ── 설정 팝오버 (테마 등 — 자주 안 쓰는 기능은 펼침형) ──
+   사이드바 overflow:hidden 에 안 잘리게 body 에 부착 + fixed. */
+.cbx-settings-pop {
+  position: fixed; left: 12px; bottom: 56px;
+  z-index: 1200; width: 196px;
+  background: var(--rail-bg);
+  border: 1px solid var(--rail-border);
+  border-radius: 12px;
+  padding: 8px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.36);
+}
+.cbx-settings-pop[hidden] { display: none; }
+.cbx-pop-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
+  color: var(--rail-sub); padding: 4px 8px 6px;
+}
+.cbx-pop-opt {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 10px; border: 0; background: transparent; cursor: pointer;
+  border-radius: 8px; color: var(--rail-text);
+  font-size: 13.5px; font-weight: 500; text-align: left;
+  transition: background .14s ease, color .14s ease;
+}
+.cbx-pop-opt .cbx-nav-ico {
+  flex: 0 0 auto; width: 18px; text-align: center;
+  font-size: 15px; filter: grayscale(1); opacity: .8;
+}
+.cbx-pop-opt:hover { background: var(--rail-hover-bg); }
+.cbx-pop-opt.is-active {
+  background: var(--rail-active-bg);
+  color: var(--rail-active-text);
+  font-weight: 600;
+}

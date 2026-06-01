@@ -1,0 +1,216 @@
+/**
+ * core/local-shell.js — v1 로컬 허브 사이드바 셸 (Phase D-2a).
+ *
+ * PC hub(/main) 전용 무채색 사이드바. 게스트 공유엔 안 뜸 (로컬 모드에서만 설치).
+ * 디자인: 2026-06-01 범위 재정의 — System Blue 아님, 무채색 content-first.
+ *   다크=흰 포인트 / 라이트=검정 포인트, 이모지 회색조, 버튼 안 튐 (구글포토 톤).
+ *
+ * D-2a 범위:
+ *   - 사이드바 골격 (7 고정 메뉴 _항상 노출_ = 절대규칙) + 하단 유틸(가져오기/채팅)
+ *   - 접기(collapse) + 테마(다크/라이트) 구조 — localStorage 영속 (원래 D-5, 골격에 미리 박음)
+ *   - 📷🎬🎵📄 매체 4메뉴 → setLocalFilter + viewRouter.switch("grid") _실작동_
+ *   - ⭐📦🗑·가져오기·채팅 = 보이되 "다음 단계" 토스트 (가짜 동작 X — 절대규칙대로 노출만)
+ */
+
+import { viewRouter }    from "./view-router.js";
+import { setLocalFilter } from "./local-adapter.js";
+
+const COLLAPSE_KEY = "cbx_hub_collapsed";
+const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
+
+// 매체 4메뉴(실작동) + 구분선 + 즐겨찾기/내박스/삭제함(다음 단계)
+const ITEMS = [
+  { id: "photo", ico: "📷", label: "사진",     type: "photo" },
+  { id: "video", ico: "🎬", label: "영상",     type: "video" },
+  { id: "audio", ico: "🎵", label: "음악",     type: "audio" },
+  { id: "doc",   ico: "📄", label: "문서",     type: "doc"   },
+  { divider: true },
+  { id: "fav",   ico: "⭐", label: "즐겨찾기", soon: true },
+  { id: "box",   ico: "📦", label: "내 박스",  soon: true },
+  { id: "trash", ico: "🗑", label: "삭제함",   soon: true },
+];
+// 하단 유틸 (다음 단계 — D-2d/D-2e 에서 배선)
+const BOTTOM = [
+  { id: "import", ico: "＋", label: "가져오기", soon: true },
+  { id: "chat",   ico: "💬", label: "채팅",     soon: true },
+];
+
+let _installed = false;
+
+function _toast(msg) {
+  let t = document.getElementById("cbx-toast");
+  if (!t) { t = document.createElement("div"); t.id = "cbx-toast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove("show"), 1700);
+}
+
+// OS 타이틀바 다크/라이트 동기화 (Win32 DWM — Python 브릿지).
+//   pywebview 창에서만 작동, 브라우저(?local=1)는 무시. api 준비 전이면 ready 대기.
+function _applyTitlebar(isDark) {
+  const call = () => {
+    try {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.set_dark_titlebar) {
+        window.pywebview.api.set_dark_titlebar(isDark);
+      }
+    } catch (e) { /* 브라우저 모드 — 무시 */ }
+  };
+  if (window.pywebview && window.pywebview.api) call();
+  else window.addEventListener("pywebviewready", call, { once: true });
+}
+
+// 테마 적용 = body 속성 + 영속 + OS 타이틀바까지 한 번에.
+function _applyTheme(theme) {            // 'dark' | 'light'
+  document.body.dataset.hubTheme = theme;
+  localStorage.setItem(THEME_KEY, theme);
+  _applyTitlebar(theme !== "light");
+}
+
+function _navItem({ id, ico, label, soon }) {
+  const btn = document.createElement("button");
+  btn.className = "cbx-nav-item" + (soon ? " is-soon" : "");
+  btn.type = "button";
+  btn.dataset.id = id;
+  btn.title = label;
+  btn.innerHTML =
+    `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>`;
+  return btn;
+}
+
+export function installLocalShell() {
+  if (_installed) return;
+  _installed = true;
+
+  // CSS 주입 (로컬 모드만 — 게스트 공유는 로드 안 함)
+  if (!document.getElementById("cbx-shell-css")) {
+    const link = document.createElement("link");
+    link.id = "cbx-shell-css";
+    link.rel = "stylesheet";
+    link.href = "/static/share/styles/local-shell.css";
+    document.head.appendChild(link);
+  }
+
+  // 저장된 테마/접힘 복원 (격자 렌더 _전_ 에 적용 → 깜빡임 방지)
+  const _savedTheme = localStorage.getItem(THEME_KEY) || "dark";
+  document.body.dataset.hubTheme = _savedTheme;
+  _applyTitlebar(_savedTheme !== "light");   // OS 타이틀바도 초기 동기화
+  document.body.classList.toggle("cbx-rail-collapsed",
+    localStorage.getItem(COLLAPSE_KEY) === "1");
+
+  // ── DOM ──
+  const aside = document.createElement("aside");
+  aside.className = "cbx-sidebar";
+
+  // 브랜드 + 접기 토글
+  const brand = document.createElement("div");
+  brand.className = "cbx-brand";
+  const collapseBtn = document.createElement("button");
+  collapseBtn.className = "cbx-rail-btn";
+  collapseBtn.type = "button";
+  collapseBtn.title = "사이드바 접기/펼치기";
+  collapseBtn.textContent = "☰";
+  const brandText = document.createElement("span");
+  brandText.className = "cbx-brand-text";
+  brandText.textContent = "캐치박스";
+  brand.append(collapseBtn, brandText);
+
+  // 네비 (매체 + 구분선 + 즐겨찾기/내박스/삭제함)
+  const nav = document.createElement("nav");
+  nav.className = "cbx-nav";
+  ITEMS.forEach(it => {
+    if (it.divider) {
+      const d = document.createElement("div");
+      d.className = "cbx-divider";
+      nav.appendChild(d);
+      return;
+    }
+    nav.appendChild(_navItem(it));
+  });
+
+  const spacer = document.createElement("div");
+  spacer.className = "cbx-nav-spacer";
+
+  // 하단 유틸 + 테마 토글
+  const bottom = document.createElement("div");
+  bottom.className = "cbx-bottom";
+  BOTTOM.forEach(it => bottom.appendChild(_navItem(it)));
+
+  // 설정 (자주 안 쓰는 기능 = 펼침형. 지금은 테마. 추후 항목 추가).
+  const settingsBtn = _navItem({ id: "settings", ico: "⚙", label: "설정" });
+  bottom.appendChild(settingsBtn);
+
+  aside.append(brand, nav, spacer, bottom);
+  document.body.appendChild(aside);
+
+  // ── 이벤트 ──
+  collapseBtn.addEventListener("click", () => {
+    const now = document.body.classList.toggle("cbx-rail-collapsed");
+    localStorage.setItem(COLLAPSE_KEY, now ? "1" : "0");
+    // 콘텐츠 폭이 바뀌므로 격자 재배치(justified-layout) 유도 = resize 발화.
+    //   즉시 1회 + 트랜지션(0.18s) 종료 후 1회 보정.
+    window.dispatchEvent(new Event("resize"));
+    setTimeout(() => window.dispatchEvent(new Event("resize")), 220);
+  });
+
+  // 설정 팝오버 (테마 선택). 사이드바 overflow:hidden 회피 위해 body 에 부착.
+  const pop = document.createElement("div");
+  pop.className = "cbx-settings-pop";
+  pop.hidden = true;
+  pop.innerHTML =
+    `<div class="cbx-pop-title">화면 테마</div>` +
+    `<button class="cbx-pop-opt" type="button" data-theme="dark"><span class="cbx-nav-ico">🌙</span>다크 모드</button>` +
+    `<button class="cbx-pop-opt" type="button" data-theme="light"><span class="cbx-nav-ico">☀️</span>라이트 모드</button>`;
+  document.body.appendChild(pop);
+
+  const _syncPopActive = () => {
+    const cur = document.body.dataset.hubTheme === "light" ? "light" : "dark";
+    pop.querySelectorAll(".cbx-pop-opt").forEach(o =>
+      o.classList.toggle("is-active", o.dataset.theme === cur));
+  };
+  const _onOutside = (e) => {
+    if (!pop.contains(e.target) && !settingsBtn.contains(e.target)) _closePop();
+  };
+  function _closePop() {
+    pop.hidden = true;
+    document.removeEventListener("mousedown", _onOutside, true);
+  }
+  settingsBtn.addEventListener("click", () => {
+    if (pop.hidden) {
+      _syncPopActive();
+      pop.hidden = false;
+      setTimeout(() => document.addEventListener("mousedown", _onOutside, true), 0);
+    } else {
+      _closePop();
+    }
+  });
+  pop.querySelectorAll(".cbx-pop-opt").forEach(opt => {
+    opt.addEventListener("click", () => {
+      _applyTheme(opt.dataset.theme === "light" ? "light" : "dark");
+      _syncPopActive();
+      _closePop();
+    });
+  });
+
+  const _setActive = (id) => {
+    aside.querySelectorAll(".cbx-nav-item").forEach(b =>
+      b.classList.toggle("is-active", b.dataset.id === id));
+  };
+
+  const _onItem = (it) => async () => {
+    if (it.soon) { _toast("‘" + it.label + "’ 은(는) 다음 단계에서 연결돼요"); return; }
+    setLocalFilter({ type: it.type });
+    _setActive(it.id);
+    await viewRouter.switch("grid");
+    window.scrollTo({ top: 0 });   // 필터 바꾸면 격자 위부터
+  };
+
+  [...ITEMS, ...BOTTOM].forEach(it => {
+    if (it.divider) return;
+    const btn = aside.querySelector(`.cbx-nav-item[data-id="${it.id}"]`);
+    if (btn) btn.addEventListener("click", _onItem(it));
+  });
+
+  // 기본 활성 = 사진 (어댑터 기본 필터 type=photo 와 일치)
+  _setActive("photo");
+}
