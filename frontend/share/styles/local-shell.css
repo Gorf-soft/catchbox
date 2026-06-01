@@ -162,6 +162,9 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 }
 #cbx-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* ── 채팅 = 기존 /tray-view iframe 임베드 (Phase D-2e) ── */
+.cv-iframe { display: block; width: 100%; height: 100vh; border: 0; }
+
 /* ── 설정 팝오버 (테마 등 — 자주 안 쓰는 기능은 펼침형) ──
    사이드바 overflow:hidden 에 안 잘리게 body 에 부착 + fixed. */
 .cbx-settings-pop {

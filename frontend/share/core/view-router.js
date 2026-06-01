@@ -34,6 +34,8 @@ export const viewRouter = {
       ({ gridView: viewModule } = await import("../views/grid-view.js"));
     } else if (viewName === "fullscreen") {
       ({ fullscreenView: viewModule } = await import("../views/fullscreen-view.js"));
+    } else if (viewName === "chat") {
+      ({ chatView: viewModule } = await import("../views/chat-view.js"));
     } else {
       _container.innerHTML = `<div class="placeholder">알 수 없는 뷰: ${viewName}</div>`;
       return;

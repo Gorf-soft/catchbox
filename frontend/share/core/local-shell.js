@@ -33,7 +33,7 @@ const ITEMS = [
 // 하단 유틸 (다음 단계 — D-2d/D-2e 에서 배선)
 const BOTTOM = [
   { id: "import", ico: "＋", label: "가져오기", soon: true },
-  { id: "chat",   ico: "💬", label: "채팅",     soon: true },
+  { id: "chat",   ico: "💬", label: "채팅",     view: "chat" },
 ];
 
 let _installed = false;
@@ -233,6 +233,11 @@ export function installLocalShell() {
 
   const _onItem = (it) => async () => {
     if (it.soon) { _toast("‘" + it.label + "’ 은(는) 다음 단계에서 연결돼요"); return; }
+    if (it.view) {                       // 채팅 등 별도 라우터 뷰 (필터 아님)
+      _setActive(it.id);
+      await viewRouter.switch(it.view);
+      return;
+    }
     const f = it.filter ? it.filter : { type: it.type };
     setLocalFilter(f);
     // 풀스크린 🗑/↩ 버튼이 현재 뷰를 알도록 (삭제함이면 복구 모드).

@@ -1,0 +1,47 @@
+/**
+ * views/chat-view.js — v1 로컬 허브 채팅 뷰 (Phase D-2e).
+ *
+ * 🔴 재구현 0 — 기존에 완성된 채팅(/tray-view: 입력·사진·라이트박스·실시간 전부 동작)을
+ *    hub 콘텐츠 영역에 iframe 으로 _그대로_ 띄운다. (사용자: "이 화면을 갖다 넣어")
+ *    같은 출처(localhost)라 로드 후 채팅 페인 nav 를 자동 클릭 → 바로 채팅으로 진입.
+ *
+ * D-2e-1 = 임베드 성공까지. (이후 tray-view nav 정리 등은 다음 단계)
+ */
+
+let _mounted = null;
+
+export const chatView = {
+  mount(container, state, params = {}) {
+    _mounted = container;
+    const iframe = document.createElement("iframe");
+    iframe.className = "cv-iframe";
+    iframe.src = "/tray-view";
+    iframe.title = "채팅";
+    iframe.addEventListener("load", () => {
+      // 같은 출처 → iframe 내부 제어 (tray-view 원본은 안 건드림, 주입만)
+      try {
+        const doc = iframe.contentWindow.document;
+        // 1) 채팅 페인 자동 선택
+        const chatNav = doc.querySelector('.nav-item[data-pane="chat"]');
+        if (chatNav) chatNav.click();
+        // 2) tray-view 자체 헤더 + 좌측 nav 숨김 → 채팅만 (hub 사이드바가 네비 담당)
+        if (!doc.getElementById("cbx-embed-css")) {
+          const st = doc.createElement("style");
+          st.id = "cbx-embed-css";
+          st.textContent =
+            "header.cb-drag-region{display:none!important;}" +
+            "nav.side{display:none!important;}" +
+            // .body 는 grid (nav폭 + 1fr). nav 숨기면 main 이 좁은 첫칸으로 감 → 1칸으로.
+            ".body{grid-template-columns:1fr!important;}";
+          doc.head.appendChild(st);
+        }
+      } catch (e) { /* 접근 불가 시 사용자가 iframe 내 [채팅] 클릭 */ }
+    });
+    container.innerHTML = "";
+    container.appendChild(iframe);
+  },
+
+  unmount() {
+    if (_mounted) { _mounted.innerHTML = ""; _mounted = null; }
+  },
+};
