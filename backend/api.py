@@ -373,3 +373,7 @@ router.include_router(_share_social_router)
 # Phase D v6 (2026-05-29): HEVC 자동 변환 + 영상 sprite — ffmpeg essentials.
 from backend.api_share_video import router as _share_video_router
 router.include_router(_share_video_router)
+
+# v1 로컬 허브 (2026-06-01): /api/main/* — PC 주인이 자기 라이브러리(SQLite) 보기.
+from backend.api_main import router as _main_router
+router.include_router(_main_router)
