@@ -124,10 +124,21 @@ function _renderShell(folderName) {
 }
 
 // 줌/팬 transform 적용
+//   ⚠️ fullscreen.css 의 .fs-photo{transform:none !important}(핀치줌 폐기 잔재) 가
+//      인라인 transform 을 이김 → setProperty 의 'important' priority 로 되이김
+//      (인라인 !important > 외부 !important). scale=1 일 땐 none 으로 되돌려 누적 방지.
 function _applyTransform() {
   const target = _imgEl && !_imgEl.hidden ? _imgEl : null;
   if (!target) return;
-  target.style.transform = `translate3d(${_tx}px, ${_ty}px, 0) scale(${_scale})`;
+  if (_scale <= 1.001 && _tx === 0 && _ty === 0) {
+    target.style.removeProperty("transform");   // 기본 상태 = CSS none 으로 복귀
+  } else {
+    target.style.setProperty(
+      "transform",
+      `translate3d(${_tx}px, ${_ty}px, 0) scale(${_scale})`,
+      "important",
+    );
+  }
   target.style.transformOrigin = "center center";
 }
 
@@ -624,6 +635,10 @@ async function _onAction(act) {
 function _showUiAutoHide() {
   clearTimeout(_hideTimer);
   _container?.classList.add("is-ui-visible");
+  // 로컬 허브(2026-06-01): 헤더 _상시 노출_ — 3초 자동숨김 안 함.
+  //   자동숨김은 모바일(좁은 화면) 발상. PC 큰 화면은 헤더 가릴 일 없고
+  //   자동숨김이 헤더/줌 클릭 오동작 유발. 출시 우선 → 로컬은 숨김 타이머 skip.
+  if (document.body.classList.contains("cbx-local")) return;
   _hideTimer = setTimeout(() => {
     if (_container) _container.classList.remove("is-ui-visible");
   }, 3000);
@@ -634,6 +649,16 @@ function _hideUi() {
 }
 function _toggleUiPersistent() {
   if (!_container) return;
+  // 로컬 허브 모드(2026-06-01): 헤더 _항상 노출+클릭_. single-click 토글 무력화.
+  //   게스트의 "중앙 클릭→메뉴 토글" 모델은 폰 감상용 / 로컬은 PC 큰화면이라
+  //   헤더 상시 클릭이 자연스러움. 토글이 헤더를 숨겨 "보이는데 안 눌림" + 더블클릭 줌
+  //   타이밍 꼬임의 원인. 로컬은 is-ui-visible 항상 유지 → 헤더 클릭 + 줌 둘 다 정상.
+  //   게스트 영향 0 (cbx-local 클래스는 로컬 어댑터만 추가).
+  if (document.body.classList.contains("cbx-local")) {
+    clearTimeout(_hideTimer);
+    _container.classList.add("is-ui-visible");
+    return;
+  }
   clearTimeout(_hideTimer);  // 자동 hide timer 제거 (영구 상태)
   if (_container.classList.contains("is-ui-visible")) {
     _container.classList.remove("is-ui-visible");
@@ -714,8 +739,26 @@ export const fullscreenView = {
       }
     }, true);
 
-    // PC 휠 = 이전/다음 사진 이동
+    // PC 휠 = 이전/다음 사진 이동 (한국 사용자 핵심 패턴 — 절대 유지).
+    //   Ctrl+휠 = 줌 인/아웃 (2026-06-01 추가). Ctrl 없으면 _기존 동작 100% 동일_.
     _onWheel = (e) => {
+      if (e.ctrlKey) {
+        // ── Ctrl+휠 = 줌 ──
+        e.preventDefault();
+        const p = _photos[_idx];
+        if (window.CB_DEBUG) console.log("[zoom] ctrl+wheel", {hasP: !!p, type: p?.type, hasImg: !!_imgEl, imgHidden: _imgEl?.hidden, scale: _scale});
+        if (!p || p.type === "video" || !_imgEl) return;
+        const STEP = 0.15;
+        const prev = _scale;
+        _scale = Math.min(5, Math.max(1, _scale + (e.deltaY < 0 ? STEP : -STEP)));
+        if (_scale <= 1.01) { _scale = 1; _tx = 0; _ty = 0; }  // 1배 복귀 시 팬 리셋
+        if (_scale !== prev) {
+          if (_scale > 1.05) _ensureOriginalLoaded("ctrl-wheel");
+          _applyTransform();
+        }
+        return;
+      }
+      // ── 기본 휠 = 이전/다음 (Ctrl 없을 때, 기존 그대로) ──
       if (Math.abs(e.deltaY) < 6) return;
       e.preventDefault();
       if (e.deltaY > 0) _goNext();
@@ -735,13 +778,14 @@ export const fullscreenView = {
         const p = _photos[_idx];
         if (p && p.type !== "video" && _imgEl) {
           if (_scale > 1.05) {
-            _scale = 1;
+            _scale = 1; _tx = 0; _ty = 0;   // 줌 아웃 시 팬도 리셋
           } else {
             _scale = 2.5;
             _ensureOriginalLoaded("double-tap");
           }
+          // _applyTransform 와 일관 (translate+scale) — Ctrl+휠 줌과 충돌 방지.
           _imgEl.style.transition = "transform 0.22s ease";
-          _imgEl.style.transform = `scale(${_scale})`;
+          _applyTransform();
           setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
         }
         return;

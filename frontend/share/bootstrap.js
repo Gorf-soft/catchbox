@@ -13,8 +13,10 @@ import { headerBar }           from "./core/header-bar.js";
 import { guestIdentity }       from "./core/guest-identity.js";
 import { notificationManager } from "./core/notification-manager.js";
 
-window.CB_DEBUG = window.CB_DEBUG || false;
-console.log("[cb-share] bootstrap start");
+// ?debug=1 로 디버그 로그 켜기 (콘솔 타이핑 불필요 — 크롬 paste 차단 우회).
+window.CB_DEBUG = window.CB_DEBUG
+  || new URL(location.href).searchParams.get("debug") === "1";
+console.log("[cb-share] bootstrap start", window.CB_DEBUG ? "(DEBUG ON)" : "");
 
 // URL parse
 function parseUrl() {

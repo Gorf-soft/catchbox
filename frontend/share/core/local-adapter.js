@@ -25,9 +25,43 @@ export function setLocalFilter(f) {
 }
 export function getLocalFilter() { return _filter; }
 
+// 로컬 모드 전용 CSS — 게스트 잔재 숨김 + 풀스크린 헤더 클릭 fix.
+//   별도 파일 안 만들고 동적 주입 (로컬 모드일 때만 로드).
+function _injectLocalCss() {
+  if (document.getElementById("cbx-local-css")) return;
+  document.body.classList.add("cbx-local");
+  const el = document.createElement("style");
+  el.id = "cbx-local-css";
+  el.textContent = `
+    /* 게스트 전용 잔재 숨김 (로컬엔 게스트 없음 — v1 소셜 잠재움) */
+    body.cbx-local #floatingMenu { display: none !important; }   /* 선택저장/댓글기록 */
+    body.cbx-local .gv-badge { display: none !important; }        /* "⊕ 캐치박스로 공유됨" */
+    body.cbx-local .fs-act[data-act="like"],
+    body.cbx-local .fs-act[data-act="comment"],
+    body.cbx-local .fs-act[data-act="upload"] { display: none !important; }  /* 풀스크린 좋아요/댓글/업로드 */
+
+    /* 풀스크린 헤더 = 로컬은 항상 클릭 가능 (게스트의 "중앙 눌러 토글" 모델 불필요).
+       원래: .is-fullscreen .fs-header { pointer-events:none } → is-ui-visible 일 때만 auto.
+       로컬: PC 큰 화면이라 헤더 상시 노출+클릭이 자연스러움. fullscreen JS 0줄 수정. */
+    body.cbx-local .view-container.is-fullscreen .fs-header { pointer-events: auto !important; }
+
+    /* 🔴 빈영역 클릭 이전/다음(좌우 30% 투명 화살표) 비활성 (2026-06-01 사용자).
+       원래 .fs-arrow 가 사진 위 좌/우 30% 를 invisible 로 덮어 click=이전/다음.
+       문제: 헤더/줌/다운로드 버튼 클릭을 가로채고 손가락 커서 유발.
+       로컬 = PC 큰 화면 → _휠 스크롤_(별개 핸들러)로 이전/다음(한국 사용자 핵심 패턴, 유지).
+       화살표 영역만 죽이면 헤더/줌 살아남 + 휠 이전다음 영향 0. fullscreen JS 0줄 수정. */
+    body.cbx-local .fs-arrow { pointer-events: none !important; }
+    /* 줌 잠금 해제는 _applyTransform 의 setProperty(...,'important') 가 처리
+       (CSS .fs-photo{transform:none !important} 를 인라인 !important 로 이김). */
+  `;
+  document.head.appendChild(el);
+}
+
 export function installLocalAdapter() {
   if (_installed) return;
   _installed = true;
+
+  _injectLocalCss();
 
   const ID = (p) => encodeURIComponent(String(p));  // p = item_id (문자열화됨)
 
@@ -86,8 +120,14 @@ export function installLocalAdapter() {
     `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;
   apiClient.getPhotoPreviewUrl = (t, k, path) =>
     `/api/main/thumb?id=${ID(path)}&size=preview`;
+  // ⚠️ 'inline 보기' 원본은 _preview(1600 webp)_ 로 리다이렉트.
+  //   이유: fullscreen 이 PC 에서 300ms 뒤 원본을 자동 swap 하는데(getPhotoUrl),
+  //     HEIF 원본을 그대로 주면 브라우저가 못 열어 X박스(이전/다음 이동 시 발생).
+  //   로컬 설계: "큰 보기 = preview webp, stream 원본 = 다운로드 전용"(2026-06-01).
+  //   → fullscreen 0줄 수정, 어댑터에서 원본 inline 을 preview 로 흡수.
   apiClient.getPhotoUrl = (t, k, path) =>
-    `/api/main/stream?id=${ID(path)}`;
+    `/api/main/thumb?id=${ID(path)}&size=preview`;
+  // 다운로드(attachment)는 진짜 원본 stream (원본 파일 받기).
   apiClient.getPhotoUrlOriginal = (t, k, path) =>
     `/api/main/stream?id=${ID(path)}&download=1`;
   apiClient.getVideoUrl = (t, k, path) =>
