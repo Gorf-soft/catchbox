@@ -133,7 +133,8 @@ export function installLocalAdapter() {
     `/api/main/stream?id=${ID(path)}&download=1`;
   apiClient.getVideoUrl = (t, k, path) =>
     `/api/main/stream?id=${ID(path)}`;
-  apiClient.getVideoSpriteUrl = () => "";  // 영상 포스터 = Phase E (지금 셀이 🎬 placeholder)
+  // 영상 포스터 = /api/main/thumb (라우트가 video 면 ffmpeg 첫프레임 추출 → webp 캐시).
+  apiClient.getVideoSpriteUrl = (t, k, path) => `/api/main/thumb?id=${ID(path)}`;
 
   // ── 로컬 액션 (즐겨찾기/삭제) — item_id POST (Phase D-2b) ──
   apiClient.setFavorite = async (id, value) => {

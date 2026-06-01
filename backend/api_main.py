@@ -173,6 +173,25 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
         # 원본이 디스크에 없음 → 404 (DB 행·캐시는 보존, 재연결 시 다시 보임)
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
 
+    cache_dir = _hub_cache_dir(request)
+
+    # 영상 → 첫 프레임 포스터 (ffmpeg, 1초 지점, WebP). 검증된 _build_sprite 재사용.
+    #   on-demand + 캐시 (사진 썸네일과 동일 정책). 전송 끝난 뒤 그리드 표시 때만 생성 → 경합 0.
+    if it["type"] == "video":
+        try:
+            from backend.api_share_video import _ffmpeg_paths, _build_sprite
+            from backend.api_share import _serve_thumb_file
+            ffmpeg, _ = _ffmpeg_paths()
+            if not ffmpeg:
+                return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
+            poster = cache_dir / f"{id}.poster.webp"
+            if _build_sprite(ffmpeg, abs_path, poster, seek_sec=1.0) and poster.is_file():
+                return _serve_thumb_file(poster)
+            return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
+        except Exception as e:
+            logger.debug("video poster failed: %s", e, exc_info=True)
+            return JSONResponse({"ok": False, "error": "poster_error"}, status_code=404)
+
     if it["type"] != "photo":
         return JSONResponse({"ok": False, "error": "no_thumb_for_type"}, status_code=404)
 
@@ -180,7 +199,6 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
         _generate_image_thumb, _thumb_webp_path, _preview_cache_path,
         _serve_thumb_file, _IMAGE_THUMB_MAX_W,
     )
-    cache_dir = _hub_cache_dir(request)
     base = cache_dir / f"{id}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
     is_preview = (size == "preview")
     target = 1600 if is_preview else _IMAGE_THUMB_MAX_W
