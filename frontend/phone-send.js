@@ -652,6 +652,13 @@
                 setSlot(slot, pct, "");
               }
               fileSent.set(info.file, info.sentBytes);
+              // Phase 6-U19+ (2026-06-02): 순수 전송시간 = 모든 _바이트_ 전송 완료 순간 고정.
+              //   onFileDone(서버 응답=저장 후) / onFileFinalizing(concat 직전) 보다 _빠른_
+              //   "바이트 전부 올라간" 시점 → 서버 저장·합치기(concat) 시간 모두 제외.
+              //   (가장 먼저 잡히는 freeze 가 이김 — !transferEndedAt 가드.)
+              if (!transferEndedAt && totalBytes > 0 && getLoaded() >= totalBytes) {
+                transferEndedAt = Date.now();
+              }
               updateUI(false);
             },
             onFileDone: function (info) {
