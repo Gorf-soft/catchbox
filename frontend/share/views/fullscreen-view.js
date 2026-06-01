@@ -693,7 +693,10 @@ async function _goNext() {
 function _goPrev() {
   _lastDir = "prev";
   if (_idx > 0) { _goTo(_idx - 1); return; }
-  // 첫 사진에서 이전 → 마지막으로 순환 (도착 페이지 기준 토스트)
+  // 첫 사진에서 이전 → 마지막으로 순환.
+  //   🔴 단 _전체가 다 로드된 경우만_ (lazy 로딩 중엔 _photos.length-1 이 '로드된 마지막'
+  //   일 뿐 진짜 끝이 아님 → 50번째를 끝으로 오인하는 버그. 2026-06-02 수정).
+  if (_fsHasMore) { _fsToast("첫 페이지입니다"); return; }
   if (_photos.length > 1) {
     _fsToast("마지막 페이지입니다");
     _goTo(_photos.length - 1);
