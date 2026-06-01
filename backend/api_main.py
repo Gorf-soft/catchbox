@@ -85,6 +85,36 @@ def _item_to_dict(it: dict) -> dict:
     }
 
 
+@router.get("/main/meta")
+async def main_meta(request: Request):
+    """사이드바 카운트용 라이브러리 통계.
+    by_type(photo/video/audio/doc/other) → 사이드바 메뉴(사진/영상/음악/문서) 매핑.
+    ⚠️ 문서 = doc + other 합산 (TYPE_GROUPS 규칙: 압축 등 기타도 📄문서 흡수).
+    """
+    idx = _get_index(request)
+    try:
+        st = idx.stats()
+    except Exception as e:
+        logger.error("main_meta stats failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "stats_failed"}, status_code=500)
+
+    bt = st.get("by_type", {})
+    groups = {
+        "photo": bt.get("photo", 0),
+        "video": bt.get("video", 0),
+        "audio": bt.get("audio", 0),
+        "doc": bt.get("doc", 0) + bt.get("other", 0),   # 문서 = doc + 기타 흡수
+    }
+    return {
+        "ok": True,
+        "total": st.get("total", 0),
+        "groups": groups,               # 사이드바 사진/영상/음악/문서 카운트
+        "favorites": st.get("favorites", 0),  # ⭐ 즐겨찾기
+        "hidden": st.get("hidden", 0),        # 🗑 삭제함
+        "sources": st.get("sources", 0),      # 📦 내 박스 개수
+    }
+
+
 @router.get("/main/photos")
 async def main_photos(
     request: Request,
