@@ -36,6 +36,8 @@ export const viewRouter = {
       ({ fullscreenView: viewModule } = await import("../views/fullscreen-view.js"));
     } else if (viewName === "chat") {
       ({ chatView: viewModule } = await import("../views/chat-view.js"));
+    } else if (viewName === "box") {
+      ({ boxView: viewModule } = await import("../views/box-view.js"));
     } else {
       _container.innerHTML = `<div class="placeholder">알 수 없는 뷰: ${viewName}</div>`;
       return;

@@ -470,3 +470,50 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
         "label": r.get("label"),
         "path": r.get("path"),
     }
+
+
+@router.get("/main/sources")
+async def main_sources(request: Request):
+    """📦 내 박스 — 등록된 출처 폴더 목록 + 박스별 장수 + 연결(존재) 여부.
+    원본 폴더가 없으면(외장하드 분리 등) exists=False → '연결 안 됨' 표시용.
+    isDefault(받은파일함/나와의채팅)는 제거 버튼 숨김 — 부팅 시 자동 재등록되므로."""
+    idx = _get_index(request)
+    try:
+        from backend.mobile_transfer import (
+            DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME,
+        )
+        default_labels = {DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME}
+    except Exception:
+        default_labels = {"받은파일함", "나와의 채팅"}
+
+    out = []
+    for s in idx.get_sources():
+        sid = s["id"]
+        p = s.get("path") or ""
+        try:
+            cnt = idx.count_items(source_id=sid)   # 비숨김(보이는) 항목 수
+        except Exception:
+            cnt = 0
+        out.append({
+            "id": sid,
+            "label": s.get("label") or (Path(p).name if p else f"source-{sid}"),
+            "path": p,
+            "count": cnt,
+            "exists": bool(p) and Path(p).is_dir(),
+            "isDefault": (s.get("label") in default_labels),
+            "lastScanned": s.get("last_scanned_at"),
+        })
+    return {"ok": True, "sources": out}
+
+
+@router.post("/main/remove-source")
+async def main_remove_source(request: Request, id: int = Body(..., embed=True)):
+    """출처 박스 제거 — _인덱스(DB)만_ 삭제 (items FK CASCADE).
+    🔴 원본 파일/폴더 0 영향 (뷰어 철학 · 사용자 데이터 삭제 금지 규칙).
+    기본 소스(받은파일함/나와의채팅)는 프론트가 제거 버튼을 숨기지만, 호출돼도
+    부팅 시 register_default_sources 가 재등록하므로 무해."""
+    idx = _get_index(request)
+    if not idx.get_source(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    removed = idx.remove_source(id)
+    return {"ok": True, "removed": int(removed)}

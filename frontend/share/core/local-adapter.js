@@ -168,6 +168,19 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 📦 내 박스 — 출처 목록(장수/연결여부/기본여부). (2026-06-02)
+  apiClient.getSources = async () => {
+    const r = await fetch("/api/main/sources", { cache: "no-store" });
+    return r.json();
+  };
+  // 출처 제거 — 인덱스만 삭제(원본 불변). idLike = source id.
+  apiClient.removeSource = async (idLike) => {
+    const r = await fetch("/api/main/remove-source", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike) }),
+    });
+    return r.json();
+  };
   // ⬇ 다운로드 — 원본을 Downloads 폴더로 복사 (pywebview <a download> 무시 회피). idLike = item_id.
   apiClient.downloadToDownloads = async (idLike) => {
     const r = await fetch("/api/main/download", {

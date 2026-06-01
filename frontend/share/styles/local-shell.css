@@ -165,6 +165,86 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 /* ── 채팅 = 기존 /tray-view iframe 임베드 (Phase D-2e) ── */
 .cv-iframe { display: block; width: 100%; height: 100vh; border: 0; }
 
+/* ── 📦 내 박스 (출처 목록, 평면 — 2026-06-02) ── */
+.cbx-box-view {
+  min-height: 100vh;
+  background: var(--rail-bg);
+  color: var(--rail-text);
+  padding: 28px clamp(16px, 4vw, 48px) 48px;
+  box-sizing: border-box;
+}
+.cbx-box-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 20px;
+}
+.cbx-box-title {
+  margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px;
+  color: var(--rail-active-text);
+}
+.cbx-box-title { font-size: 22px; }       /* 이모지 포함 제목 */
+.cbx-box-add {
+  border: 1px solid var(--rail-border); background: transparent;
+  color: var(--rail-text); cursor: pointer;
+  padding: 8px 14px; border-radius: 10px; font-size: 13px;
+  transition: background .14s ease;
+}
+.cbx-box-add:hover { background: var(--rail-hover-bg); }
+
+.cbx-box-list {
+  display: flex; flex-direction: column; gap: 2px;
+  max-width: 880px;
+}
+.cbx-box-row {
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 12px; border-radius: 12px;
+  transition: background .14s ease;
+}
+.cbx-box-row:hover { background: var(--rail-hover-bg); }
+.cbx-box-row.is-missing { opacity: 0.6; }
+.cbx-box-ico {
+  flex: 0 0 auto; width: 34px; height: 34px;
+  display: grid; place-items: center; font-size: 20px;
+  filter: grayscale(1);                 /* 무채색 톤 (구글포토 느낌) */
+}
+.cbx-box-main { flex: 1 1 auto; min-width: 0; }
+.cbx-box-label {
+  font-size: 15px; font-weight: 600; color: var(--rail-text);
+  display: flex; align-items: center; gap: 8px;
+}
+.cbx-box-warn {
+  font-size: 11px; font-weight: 600; color: #d98b2b;
+  border: 1px solid rgba(217, 139, 43, 0.4); border-radius: 999px;
+  padding: 1px 8px; filter: none;
+}
+.cbx-box-path {
+  font-size: 12px; color: var(--rail-sub);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: 2px; direction: rtl; text-align: left;   /* 긴 경로는 뒤(파일명쪽) 보이게 */
+}
+.cbx-box-count {
+  flex: 0 0 auto; font-size: 13px; color: var(--rail-sub);
+  min-width: 64px; text-align: right; font-variant-numeric: tabular-nums;
+}
+.cbx-box-acts { flex: 0 0 auto; display: flex; gap: 6px; }
+.cbx-box-btn {
+  border: 1px solid var(--rail-border); background: transparent;
+  color: var(--rail-text); cursor: pointer;
+  padding: 6px 12px; border-radius: 8px; font-size: 12px;
+  transition: background .14s ease, color .14s ease;
+}
+.cbx-box-btn:hover { background: var(--rail-hover-bg); }
+.cbx-box-remove { color: #e06b6b; border-color: rgba(224, 107, 107, 0.4); }
+.cbx-box-remove:hover { background: rgba(224, 107, 107, 0.12); }
+
+.cbx-box-empty {
+  padding: 48px 12px; text-align: center; color: var(--rail-sub);
+  font-size: 14px; line-height: 1.7;
+}
+.cbx-box-foot {
+  margin-top: 18px; font-size: 12px; color: var(--rail-sub);
+  max-width: 880px;
+}
+
 /* ── 설정 팝오버 (테마 등 — 자주 안 쓰는 기능은 펼침형) ──
    사이드바 overflow:hidden 에 안 잘리게 body 에 부착 + fixed. */
 .cbx-settings-pop {

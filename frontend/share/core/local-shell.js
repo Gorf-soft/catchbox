@@ -28,7 +28,7 @@ const ITEMS = [
   { id: "doc",   ico: "📄", label: "문서",     type: "doc"   },
   { divider: true },
   { id: "fav",   ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
-  { id: "box",   ico: "📦", label: "내 박스",  soon: true },
+  { id: "box",   ico: "📦", label: "내 박스",  view: "box" },
   { id: "trash", ico: "🗑", label: "삭제함",   filter: { view: "trash" } },
 ];
 // 하단 유틸 (다음 단계 — D-2d/D-2e 에서 배선)
