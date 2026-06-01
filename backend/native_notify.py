@@ -87,12 +87,16 @@ except Exception:
 # ---------------------------------------------------------------------------
 
 def _find_catchbox_hwnd() -> int:
-    """Find the CatchBox main window handle by title."""
+    """Find the CatchBox main window handle by title.
+    2026-06-01: hub 창 제목 = "CatchBox" (영문). 옛 트레이뷰 = "캐치박스". 둘 다 검색."""
     if not _WIN32_AVAILABLE:
         return 0
     try:
-        hwnd = user32.FindWindowW(None, "캐치박스")
-        return hwnd or 0
+        for _title in ("CatchBox", "캐치박스"):
+            hwnd = user32.FindWindowW(None, _title)
+            if hwnd:
+                return hwnd
+        return 0
     except Exception:
         return 0
 
@@ -178,6 +182,43 @@ def bring_to_front(channel: str = ""):
     except Exception as e:
         logger.debug(f"bring_to_front failed: {e}")
         return False
+
+
+# 2026-06-01: 채팅 도착 시 main.py 가 등록하는 소환 콜백 (app_state.webview_window 접근 필요 —
+#   pywebview show() 로 WebView2 제대로 깨우기 + 채팅뷰 전환). native_notify 는 중계만.
+_chat_arrival_callback = None
+
+
+def set_chat_arrival_callback(cb):
+    """main.py 등록 — 채팅 도착 시 hub 소환(창 show + 채팅뷰 전환)."""
+    global _chat_arrival_callback
+    _chat_arrival_callback = cb
+
+
+def summon_for_chat(channel: str = "chat"):
+    """채팅 도착 시 hub 창 소환. 등록된 콜백(main.py)이 pywebview show()+채팅뷰 전환 수행.
+    콜백 미등록 시에만 Win32 fallback (raw ShowWindow → 흰화면 위험)."""
+    if _chat_arrival_callback:
+        try:
+            _chat_arrival_callback()
+            return
+        except Exception as e:
+            logger.debug(f"chat_arrival_callback failed: {e}")
+    # fallback (콜백 미등록 — 정상 경로 아님)
+    if not _WIN32_AVAILABLE:
+        return
+    try:
+        hwnd = _find_catchbox_hwnd()
+        if not hwnd:
+            return
+        if int(user32.GetForegroundWindow() or 0) == int(hwnd):
+            return
+        if (not user32.IsWindowVisible(hwnd)) or user32.IsIconic(hwnd):
+            bring_to_front(channel)
+        else:
+            flash_taskbar()
+    except Exception as e:
+        logger.debug(f"summon_for_chat fallback failed: {e}")
 
 
 def is_app_active() -> bool:

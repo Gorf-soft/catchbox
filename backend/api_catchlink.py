@@ -961,6 +961,15 @@ async def broadcast_new(msg: Dict[str, Any]) -> None:
     except Exception:
         logger.debug("mobile_chat_mgr broadcast failed", exc_info=True)
 
+    # 채팅 도착(폰→PC) 시 hub 창 소환 — 숨김/최소화면 띄우고, 가려졌으면 작업표시줄 깜빡.
+    #   incoming(origin=mobile) 만. PC 자기 전송(origin=pc)은 소환 안 함. (2026-06-01)
+    if (msg.get("origin") or "") == "mobile":
+        try:
+            from backend.native_notify import summon_for_chat
+            summon_for_chat("chat")
+        except Exception:
+            logger.debug("summon_for_chat failed", exc_info=True)
+
 
 # ---------------------------------------------------------------------------
 # Pydantic 모델

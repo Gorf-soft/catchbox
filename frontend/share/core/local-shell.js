@@ -314,6 +314,15 @@ export function installLocalShell() {
   // 기본 활성 = 사진 (어댑터 기본 필터 type=photo 와 일치)
   _setActive("photo");
 
+  // 채팅 도착 시 백엔드(_summon_hub_for_chat)가 evaluate_js 로 호출 → 채팅 뷰로 전환.
+  //   이미 채팅 뷰면 skip (iframe 재로드 방지).
+  window.cbxShowChat = () => {
+    const chatBtn = aside.querySelector('.cbx-nav-item[data-id="chat"]');
+    if (chatBtn && chatBtn.classList.contains("is-active")) return;
+    _setActive("chat");
+    viewRouter.switch("chat");
+  };
+
   // 창 포커스/가시성 복귀 시 1회 재스캔 → 변경 있으면 격자 갱신.
   //   🔴 배경 감시 데몬 아님 (사용자 행동=복귀 시점만). 3초 쓰로틀.
   //   풀스크린 감상 중이면 뷰 안 끊음 (닫을 때 어차피 격자 새로고침됨).

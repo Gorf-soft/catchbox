@@ -32,7 +32,9 @@ export const chatView = {
             "header.cb-drag-region{display:none!important;}" +
             "nav.side{display:none!important;}" +
             // .body 는 grid (nav폭 + 1fr). nav 숨기면 main 이 좁은 첫칸으로 감 → 1칸으로.
-            ".body{grid-template-columns:1fr!important;}";
+            ".body{grid-template-columns:1fr!important;}" +
+            // 진입 시 온보딩 카드(나와의 채팅+QR) 깜빡임 제거 (사용자 요청 2026-06-01).
+            ".send-empty-state{display:none!important;}";
           doc.head.appendChild(st);
         }
       } catch (e) { /* 접근 불가 시 사용자가 iframe 내 [채팅] 클릭 */ }

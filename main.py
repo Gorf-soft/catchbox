@@ -2331,6 +2331,41 @@ def _tray_show_window():
     _toggle_tray_view_window()
 
 
+def _summon_hub_for_chat():
+    """채팅 도착(폰→PC) 시 hub 소환 (2026-06-01).
+    ① 채팅 뷰로 전환(받으면 채팅 보이게) ② 숨김/최소화면 pywebview show()+restore 로
+       _제대로_ 띄움(raw Win32 ShowWindow 의 흰화면 회피) + 전면화, 가려짐이면 작업표시줄 깜빡.
+       이미 앞이면 뷰 전환만."""
+    win = app_state.webview_window
+    if not win:
+        return
+    # ① 채팅 뷰 전환 (DOM 은 숨김 상태에도 살아있어 evaluate_js 동작)
+    try:
+        win.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
+    except Exception:
+        pass
+    # ② 창 상태별 소환
+    try:
+        import ctypes
+        from backend.native_notify import _find_catchbox_hwnd, flash_taskbar, bring_to_front
+        u = ctypes.windll.user32
+        hwnd = _find_catchbox_hwnd()
+        if not hwnd:
+            return
+        if int(u.GetForegroundWindow() or 0) == int(hwnd):
+            return  # 이미 앞 — 뷰 전환만으로 충분
+        if (not u.IsWindowVisible(hwnd)) or u.IsIconic(hwnd):
+            try: win.show()       # ★ pywebview show = WebView2 제대로 깨움 (흰화면 방지)
+            except Exception: pass
+            try: win.restore()
+            except Exception: pass
+            bring_to_front("chat")   # 전면화 (raw 는 이미 show 된 뒤라 흰화면 X)
+        else:
+            flash_taskbar()          # 가려짐 → 깜빡 (포커스 안 뺏음)
+    except Exception as e:
+        logger.debug(f"_summon_hub_for_chat failed: {e}")
+
+
 def _tray_toggle_ontop() -> bool:
     """Toggle always-on-top from tray. Returns new state."""
     window = app_state.webview_window
@@ -3057,6 +3092,13 @@ def start():
         set_post_focus_callback(_on_post_focus)
     except Exception as e:
         logger.debug(f"[v5.1] post_focus callback registration failed: {e}")
+
+    # 2026-06-01: 채팅 도착 시 hub 소환 콜백 등록 (창 show + 채팅뷰 전환).
+    try:
+        from backend.native_notify import set_chat_arrival_callback
+        set_chat_arrival_callback(_summon_hub_for_chat)
+    except Exception as e:
+        logger.debug(f"[chat] arrival callback registration failed: {e}")
 
     # 5. 서버 + 트레이를 백그라운드에서 병렬 시작
     _gui_ready = threading.Event()  # webview GUI 루프 시작 대기
