@@ -1379,6 +1379,25 @@ def create_app():
             logger.info(f"[hub] index ready: {app_state._hub_index.db_path}")
             regd = register_default_sources(app_state._hub_index)
             logger.info(f"[hub] default sources registered: {len(regd)}")
+
+            # 등록된 source 를 백그라운드 1회 스캔 → items 채우기.
+            #   LAZY: 메타만(파일 안 엶, ~0.04s/수십개). UI 안 막게 데몬 스레드.
+            #   증분: 이미 있는 파일 건너뜀, 사라진 파일 인덱스에서 제거.
+            #   ⚠️ 감시 데몬 아님 — 부팅 시 1회만. 이후는 새로고침/재부팅 시 재스캔(다음 칸).
+            def _hub_boot_scan():
+                try:
+                    from backend.hub_scan import scan_source
+                    hi = app_state._hub_index
+                    for s in hi.get_sources():
+                        try:
+                            r = scan_source(hi, s["id"], s["path"])
+                            logger.info(f"[hub] boot scan #{s['id']} {s.get('label')}: {r}")
+                        except Exception as e:
+                            logger.warning(f"[hub] boot scan #{s['id']} failed: {e}")
+                except Exception:
+                    logger.debug("[hub] boot scan thread error", exc_info=True)
+            import threading as _hub_th
+            _hub_th.Thread(target=_hub_boot_scan, name="hub-boot-scan", daemon=True).start()
         except Exception as e:
             logger.error(f"[hub] init failed: {e}", exc_info=True)
 
