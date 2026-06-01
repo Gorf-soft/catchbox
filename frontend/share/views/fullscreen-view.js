@@ -81,6 +81,24 @@ function _photoUrl(p) { return _photoPreviewUrl(p); }
 //   → 푸터 _전면 제거_. 액션은 헤더 우측에 통합.
 //   → 한 번 클릭 = UI 토글 (보임↔숨김), 3초 무동작 시 자동 숨김.
 function _renderShell(folderName) {
+  // Phase D-2b: 로컬 hub 전용 ⭐즐겨찾기/🗑삭제 버튼 (게스트엔 미렌더).
+  const isLocal = document.body.classList.contains("cbx-local");
+  const localActs = isLocal ? `
+          <button class="fs-act fs-act-share" data-act="share" aria-label="공유">
+            <span class="fs-act-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></span>
+          </button>
+          <button class="fs-act fs-act-fav" data-act="favorite" aria-label="즐겨찾기" id="fs-act-fav">
+            <span class="fs-act-icon">☆</span>
+          </button>
+          <button class="fs-act fs-act-trash" data-act="trash" aria-label="삭제함으로 이동" id="fs-act-trash">
+            <span class="fs-act-icon">🗑</span>
+          </button>
+          <button class="fs-act fs-act-zoom" data-act="zoom" aria-label="확대/축소">
+            <span class="fs-act-icon">🔍</span>
+          </button>
+          <button class="fs-act fs-act-info" data-act="info" aria-label="파일 정보">
+            <span class="fs-act-icon">ⓘ</span>
+          </button>` : "";
   return `
     <div class="fs-root">
       <header class="fs-header">
@@ -91,7 +109,7 @@ function _renderShell(folderName) {
           <button class="fs-act fs-act-original" data-act="original" aria-label="4K 원본" id="fs-act-original">
             <span class="fs-act-icon">4K</span>
             <span class="fs-act-label">원본</span>
-          </button>
+          </button>${localActs}
           <button class="fs-act" data-act="like" aria-label="좋아요">
             <span class="fs-act-icon">❤</span>
             <span class="fs-act-count" id="fs-like-count">0</span>
@@ -428,6 +446,45 @@ function _updateArrows() {
   if (next) next.style.visibility = _idx < _photos.length - 1 ? "visible" : "hidden";
 }
 
+// Phase D-2b: 로컬 ⭐즐겨찾기/🗑삭제 버튼 상태 — 사진 전환마다 갱신.
+//   게스트엔 버튼이 없어 모두 no-op (id 못 찾음). 삭제함 뷰에선 🗑 → ↩(복구).
+function _updateLocalActs(p) {
+  const favBtn = document.getElementById("fs-act-fav");
+  if (favBtn && p) {
+    const on = !!p.isFavorite;
+    favBtn.classList.toggle("is-on", on);
+    const ic = favBtn.querySelector(".fs-act-icon");
+    if (ic) ic.textContent = on ? "★" : "☆";
+  }
+  const trashBtn = document.getElementById("fs-act-trash");
+  if (trashBtn) {
+    const inTrash = document.body.dataset.hubView === "trash";
+    const ic = trashBtn.querySelector(".fs-act-icon");
+    if (ic) ic.textContent = inTrash ? "↩" : "🗑";
+    trashBtn.setAttribute("aria-label", inTrash ? "복구" : "삭제함으로 이동");
+  }
+}
+
+// 로컬 토스트 — local-shell.css 의 #cbx-toast 재사용 (로컬 모드에만 로드됨).
+function _fsToast(msg) {
+  let t = document.getElementById("cbx-toast");
+  if (!t) { t = document.createElement("div"); t.id = "cbx-toast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove("show"), 1600);
+}
+
+// 삭제/복구 후 현재 항목을 _photos 에서 빼고 다음으로 (없으면 격자로 닫기).
+function _removeCurrentAndAdvance() {
+  _photos.splice(_idx, 1);
+  if (_state) _state.set({ photos: _photos });
+  if (_photos.length === 0) { _onAction("close"); return; }
+  const target = Math.min(_idx, _photos.length - 1);
+  _idx = -1;                 // _goTo 의 동일-idx 가드 우회 → 강제 재렌더
+  _goTo(target);
+}
+
 // idx 변경 — 메인 진입점
 function _goTo(newIdx) {
   if (!Number.isFinite(newIdx)) return;
@@ -495,6 +552,7 @@ function _goTo(newIdx) {
 
   _updateMeta(p);
   _updateCounters(p.id);
+  _updateLocalActs(p);     // ⭐/🗑 상태 (로컬 전용, 게스트 no-op)
   _updateArrows();
   _updatePreloadWindow();
 
@@ -617,9 +675,126 @@ async function _onAction(act) {
     } catch (e) { console.warn("[fullscreen] download failed", e); }
     return;
   }
+  if (act === "favorite" && p && apiClient.setFavorite) {
+    try {
+      const next = !p.isFavorite;
+      await apiClient.setFavorite(p.id, next);
+      p.isFavorite = next;
+      _updateLocalActs(p);
+      _fsToast(next ? "⭐ 즐겨찾기에 추가" : "즐겨찾기 해제");
+    } catch (e) { console.warn("[fullscreen] favorite failed", e); }
+    return;
+  }
+  if (act === "trash" && p && apiClient.setHidden) {
+    const inTrash = document.body.dataset.hubView === "trash";
+    try {
+      await apiClient.setHidden(p.id, !inTrash);   // 일반→숨김 / 삭제함→복구
+      _fsToast(inTrash ? "복구했어요" : "삭제함으로 옮겼어요 (30일 보관)");
+      _removeCurrentAndAdvance();
+    } catch (e) { console.warn("[fullscreen] trash failed", e); }
+    return;
+  }
+  if (act === "zoom" && p && p.type !== "video") {
+    // 더블클릭 토글과 동일: 맞춤(1x) ↔ 확대(2.5x).
+    if (_scale > 1.05) { _scale = 1; _tx = 0; _ty = 0; }
+    else { _scale = 2.5; _ensureOriginalLoaded("zoom-btn"); }
+    _applyTransform();
+    return;
+  }
+  if (act === "info" && p) {
+    _openInfoPanel(p);
+    return;
+  }
+  if (act === "share") {
+    _fsToast("‘공유’ 는 다음 단계(내 박스 공유관리)에서 연결돼요");
+    return;
+  }
   if (act === "more") {
+    if (document.body.classList.contains("cbx-local")) { _toggleMoreMenu(); return; }
     alert("더보기 — 전체 저장 / 앨범 추가 (Phase 후속)");
   }
+}
+
+// Phase D-2b: 더보기 드롭다운 (로컬). 현재 = 원본 내려받기. 추후 항목 추가.
+function _toggleMoreMenu() {
+  const existing = document.getElementById("fs-more-menu");
+  if (existing) { existing.remove(); return; }
+  const menu = document.createElement("div");
+  menu.id = "fs-more-menu";
+  menu.className = "fs-more-menu";
+  menu.innerHTML = `<button class="fs-more-item" type="button" data-more="download">⬇&nbsp; 원본 내려받기</button>`;
+  document.body.appendChild(menu);
+  menu.querySelector('[data-more="download"]').addEventListener("click", () => {
+    menu.remove();
+    _onAction("download");
+  });
+  setTimeout(() => {
+    const close = (e) => {
+      if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", close, true); }
+    };
+    document.addEventListener("mousedown", close, true);
+  }, 0);
+}
+
+// Phase D-2b: 파일 정보 패널 (우측 슬라이드). DB 메타 + 현재 1장 EXIF.
+function _fmtBytes(n) {
+  if (!n && n !== 0) return "—";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
+function _fmtDate(epoch) {
+  if (!epoch) return "—";
+  try {
+    const d = new Date(epoch * 1000);
+    const p = (x) => String(x).padStart(2, "0");
+    return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  } catch { return "—"; }
+}
+async function _openInfoPanel(p) {
+  document.getElementById("fs-info-panel")?.remove();
+  let data = { info: {}, exif: {} };
+  try {
+    if (apiClient.getItemInfo) data = await apiClient.getItemInfo(p.id);
+  } catch (e) { console.warn("[fullscreen] info fetch failed", e); }
+  const info = data.info || {};
+  const exif = data.exif || {};
+
+  const row = (k, v) => v ? `<div class="fs-info-row"><div class="fs-info-k">${k}</div><div class="fs-info-v">${_esc(String(v))}</div></div>` : "";
+  const dims = (info.width && info.height) ? `${info.width} × ${info.height}` : "";
+  const typeLabel = { photo: "사진", video: "영상", audio: "음악", doc: "문서", other: "기타" }[info.type] || info.type || "";
+
+  let exifRows = "";
+  if (exif.camera || exif.datetime || exif.fnumber || exif.iso) {
+    exifRows = `<div class="fs-info-sec">EXIF</div>` +
+      row("카메라", exif.camera) +
+      row("촬영 일시", exif.datetime) +
+      row("조리개", exif.fnumber ? ("f/" + exif.fnumber) : "") +
+      row("ISO", exif.iso);
+  }
+
+  const panel = document.createElement("div");
+  panel.id = "fs-info-panel";
+  panel.className = "fs-info-panel";
+  panel.innerHTML = `
+    <div class="fs-info-head">
+      <div class="fs-info-title">파일 정보</div>
+      <button class="fs-info-close" type="button" aria-label="닫기">×</button>
+    </div>
+    <div class="fs-info-body">
+      ${row("파일명", info.filename)}
+      ${row("종류", typeLabel)}
+      ${row("해상도", dims)}
+      ${row("크기", _fmtBytes(info.size))}
+      ${row("날짜", _fmtDate(info.takenAt))}
+      ${info.exists === false ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f87171">원본 파일을 찾을 수 없어요</div></div>` : ""}
+      ${exifRows}
+    </div>`;
+  document.body.appendChild(panel);
+  requestAnimationFrame(() => panel.classList.add("is-open"));
+  const _close = () => { panel.classList.remove("is-open"); setTimeout(() => panel.remove(), 200); };
+  panel.querySelector(".fs-info-close").addEventListener("click", _close);
 }
 
 // 2026-05-30 (3 AI 만장일치): Fullscreen API 호출 폐기.

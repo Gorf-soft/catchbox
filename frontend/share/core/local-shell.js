@@ -25,9 +25,9 @@ const ITEMS = [
   { id: "audio", ico: "🎵", label: "음악",     type: "audio" },
   { id: "doc",   ico: "📄", label: "문서",     type: "doc"   },
   { divider: true },
-  { id: "fav",   ico: "⭐", label: "즐겨찾기", soon: true },
+  { id: "fav",   ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
   { id: "box",   ico: "📦", label: "내 박스",  soon: true },
-  { id: "trash", ico: "🗑", label: "삭제함",   soon: true },
+  { id: "trash", ico: "🗑", label: "삭제함",   filter: { view: "trash" } },
 ];
 // 하단 유틸 (다음 단계 — D-2d/D-2e 에서 배선)
 const BOTTOM = [
@@ -199,7 +199,10 @@ export function installLocalShell() {
 
   const _onItem = (it) => async () => {
     if (it.soon) { _toast("‘" + it.label + "’ 은(는) 다음 단계에서 연결돼요"); return; }
-    setLocalFilter({ type: it.type });
+    const f = it.filter ? it.filter : { type: it.type };
+    setLocalFilter(f);
+    // 풀스크린 🗑/↩ 버튼이 현재 뷰를 알도록 (삭제함이면 복구 모드).
+    document.body.dataset.hubView = f.view || "";
     _setActive(it.id);
     await viewRouter.switch("grid");
     window.scrollTo({ top: 0 });   // 필터 바꾸면 격자 위부터

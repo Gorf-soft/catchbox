@@ -195,3 +195,61 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
   color: var(--rail-active-text);
   font-weight: 600;
 }
+
+/* ── 풀스크린 로컬 툴바 정리 (Phase D-2b) ── */
+/* 3024×4032 치수 배지 · 4K원본 배지 · ⬇다운로드(→더보기로 이동) 숨김 */
+body.cbx-local .fs-meta,
+body.cbx-local .fs-act-original,
+body.cbx-local .fs-toolbar .fs-act[data-act="download"] { display: none !important; }
+/* 아이콘 간격 촘촘하게 + 이모지 회색조(무채색 톤) */
+/* ★ 기본 .fs-act 의 min-width:52px 가 버튼을 넓게 벌림 → 로컬에선 아이콘에 딱 맞게 */
+body.cbx-local .fs-toolbar { gap: 0; }
+body.cbx-local .fs-toolbar .fs-act { min-width: 0; padding: 6px 7px; }
+body.cbx-local .fs-toolbar .fs-act-icon { filter: grayscale(1); }
+body.cbx-local .fs-toolbar .fs-act-icon svg { display: block; }  /* 공유 SVG 세로 정렬 */
+body.cbx-local .fs-act-fav.is-on .fs-act-icon { filter: none; }  /* 채운 ★ 은 또렷 */
+
+/* 더보기 드롭다운 */
+.fs-more-menu {
+  position: fixed; top: 52px; right: 12px; z-index: 1300;
+  background: rgba(28, 28, 30, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px; padding: 6px; min-width: 172px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+}
+.fs-more-item {
+  display: flex; align-items: center; width: 100%;
+  padding: 9px 12px; border: 0; background: transparent; cursor: pointer;
+  color: #f0f0f2; font-size: 13.5px; border-radius: 7px; text-align: left;
+}
+.fs-more-item:hover { background: rgba(255, 255, 255, 0.08); }
+
+/* 파일 정보 패널 (우측 슬라이드) */
+.fs-info-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 320px; max-width: 86vw;
+  z-index: 1300;
+  background: rgba(20, 20, 22, 0.98);
+  border-left: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: -8px 0 34px rgba(0, 0, 0, 0.45);
+  display: flex; flex-direction: column; color: #e8e8ea;
+  transform: translateX(100%); transition: transform .2s ease;
+}
+.fs-info-panel.is-open { transform: translateX(0); }
+.fs-info-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 15px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.fs-info-title { font-size: 15px; font-weight: 700; }
+.fs-info-close {
+  border: 0; background: transparent; color: #bbb; font-size: 20px;
+  cursor: pointer; width: 32px; height: 32px; border-radius: 8px; line-height: 1;
+}
+.fs-info-close:hover { background: rgba(255, 255, 255, 0.08); }
+.fs-info-body { padding: 6px 18px 18px; overflow-y: auto; }
+.fs-info-row { padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.fs-info-k { font-size: 11px; color: #9aa0a6; margin-bottom: 3px; }
+.fs-info-v { font-size: 13.5px; color: #f0f0f2; word-break: break-all; }
+.fs-info-sec {
+  font-size: 11px; font-weight: 700; color: #9aa0a6;
+  margin: 18px 0 2px; letter-spacing: 0.4px;
+}

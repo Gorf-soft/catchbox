@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, Request, Query, Body
 from fastapi.responses import JSONResponse, FileResponse
 
 logger = logging.getLogger("catchbox.api_main")
@@ -219,3 +219,92 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
         headers=headers,
         filename=(fname if download else None),
     )
+
+
+@router.post("/main/favorite")
+async def main_set_favorite(
+    request: Request,
+    id: int = Body(...),
+    value: bool = Body(True),
+):
+    """⭐ 즐겨찾기 토글. item_id 앵커 — 파일 이동/불변. (Phase D-2b)"""
+    idx = _get_index(request)
+    if not idx.get_item(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    idx.set_favorite(id, value)
+    return {"ok": True, "id": id, "isFavorite": bool(value)}
+
+
+@router.post("/main/hidden")
+async def main_set_hidden(
+    request: Request,
+    id: int = Body(...),
+    value: bool = Body(True),
+):
+    """🗑 삭제함으로 이동(value=True) / 복구(value=False). 원본 파일 0 영향
+    (is_hidden 플래그만, 30일 후 purge_hidden 대상). (Phase D-2b)"""
+    idx = _get_index(request)
+    if not idx.get_item(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    idx.set_hidden(id, value)
+    return {"ok": True, "id": id, "isHidden": bool(value)}
+
+
+@router.get("/main/info")
+async def main_info(request: Request, id: int = Query(...)):
+    """파일 정보 패널용 메타. DB 값 + 사진이면 _현재 1장만_ 파일 열어 EXIF/치수.
+    ⚠️ 단건·사용자 트리거(정보 버튼 클릭 시점)라 LAZY 원칙·리소스 트라우마와 무관
+    (배경 대량 스캔 금지가 규칙이지, 보는 1장 읽기는 정상). (Phase D-2b)"""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+
+    abs_path = Path(it["path"])
+    exists = abs_path.is_file()
+    info = {
+        "filename": it.get("filename"),
+        "type": it.get("type"),
+        "ext": it.get("ext"),
+        "size": it.get("size"),
+        "width": it.get("width"),
+        "height": it.get("height"),
+        "takenAt": it.get("taken_at"),
+        "addedAt": it.get("added_at"),
+        "exists": exists,
+    }
+    exif = {}
+    if exists and it.get("type") == "photo":
+        try:
+            from PIL import Image, ExifTags
+            with Image.open(str(abs_path)) as img:
+                info["width"], info["height"] = img.size   # DB 가 null 이어도 실제 치수
+                raw = img.getexif()
+                if raw:
+                    name = {v: k for k, v in ExifTags.TAGS.items()}
+                    make = raw.get(name.get("Make"))
+                    model = raw.get(name.get("Model"))
+                    if make or model:
+                        exif["camera"] = (f"{make} {model}".strip() if make else str(model)).strip()
+                    # 촬영일시는 Exif sub-IFD(0x8769) 의 DateTimeOriginal(0x9003)
+                    try:
+                        sub = raw.get_ifd(0x8769)
+                        dto = sub.get(0x9003) or sub.get(0x9004)
+                        if dto:
+                            exif["datetime"] = str(dto)
+                        fnum = sub.get(0x829D)      # FNumber
+                        if fnum:
+                            exif["fnumber"] = float(fnum)
+                        iso = sub.get(0x8827)       # ISOSpeedRatings
+                        if iso:
+                            exif["iso"] = int(iso) if not isinstance(iso, (tuple, list)) else int(iso[0])
+                    except Exception:
+                        pass
+                    if not exif.get("datetime"):
+                        dt = raw.get(name.get("DateTime"))
+                        if dt:
+                            exif["datetime"] = str(dt)
+        except Exception as e:
+            logger.debug("main_info exif read failed: %s", e)
+
+    return {"ok": True, "info": info, "exif": exif}

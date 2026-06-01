@@ -111,6 +111,7 @@ export function installLocalAdapter() {
       duration: it.duration,
       size: it.size,
       filename: it.filename,
+      isFavorite: !!it.isFavorite,   // ⭐ 풀스크린 별 버튼 상태 (Phase D-2b)
     }));
     return { photos, hasMore: !!j.hasMore, total: j.total || 0 };
   };
@@ -133,6 +134,26 @@ export function installLocalAdapter() {
   apiClient.getVideoUrl = (t, k, path) =>
     `/api/main/stream?id=${ID(path)}`;
   apiClient.getVideoSpriteUrl = () => "";  // 영상 포스터 = Phase E (지금 셀이 🎬 placeholder)
+
+  // ── 로컬 액션 (즐겨찾기/삭제) — item_id POST (Phase D-2b) ──
+  apiClient.setFavorite = async (id, value) => {
+    const r = await fetch("/api/main/favorite", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(id), value: !!value }),
+    });
+    return r.json();
+  };
+  apiClient.setHidden = async (id, value) => {
+    const r = await fetch("/api/main/hidden", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(id), value: !!value }),
+    });
+    return r.json();
+  };
+  apiClient.getItemInfo = async (id) => {
+    const r = await fetch(`/api/main/info?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
+    return r.json();
+  };
 
   // ── 소셜 = no-op (로컬엔 게스트 없음, v1 잠재움) ──────────
   apiClient.getSocialFeed = async () => ({ ok: true, reactions: {}, comments: [] });
