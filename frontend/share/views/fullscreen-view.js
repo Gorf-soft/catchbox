@@ -703,6 +703,22 @@ function _goPrev() {
   }
 }
 
+// 진짜(OS) 전체화면 — Fullscreen API. 프레임 없이 화면 꽉 채움. (2026-06-02)
+function _toggleNativeFullscreen() {
+  if (document.fullscreenElement) { _exitNativeFullscreen(); return; }
+  const el = (_container && _container.querySelector(".fs-root")) || _container || document.documentElement;
+  try {
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) req.call(el);
+  } catch (_) { /* 미지원 환경 무시 */ }
+}
+function _exitNativeFullscreen() {
+  try {
+    const ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (ex && document.fullscreenElement) ex.call(document);
+  } catch (_) {}
+}
+
 // 액션 dispatch
 async function _onAction(act) {
   if (!_state) return;
@@ -1146,12 +1162,21 @@ export const fullscreenView = {
 
     // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {
-      // 입력칸 포커스 중엔 가로채지 않음 (Backspace 오작동 방지)
+      // 입력칸 포커스 중엔 가로채지 않음
       const t = e.target;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-      if (e.key === "Escape" || (e.key === "Backspace" && !typing)) {
-        e.preventDefault();   // Backspace 브라우저 뒤로가기 방지
-        _onAction("close");
+      if (typing) return;
+      if (e.key === "Enter") {           // Enter = 진짜(OS) 전체화면 토글
+        e.preventDefault();
+        _toggleNativeFullscreen();
+      } else if (e.key === "Escape") {
+        // 전체화면 중이면 _전체화면만 해제_(뷰어는 유지). 아니면 뷰어 닫기.
+        if (document.fullscreenElement) { e.preventDefault(); _exitNativeFullscreen(); }
+        else _onAction("close");
+      } else if (e.key === "Backspace") {
+        e.preventDefault();              // 브라우저 뒤로가기 방지
+        if (document.fullscreenElement) _exitNativeFullscreen();
+        else _onAction("close");
       } else if (e.key === "ArrowLeft") _goPrev();
       else if (e.key === "ArrowRight") _goNext();
     };
@@ -1184,6 +1209,7 @@ export const fullscreenView = {
   },
 
   unmount() {
+    _exitNativeFullscreen();   // 전체화면 중 닫으면 함께 해제
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     if (_onPanMove) window.removeEventListener("mousemove", _onPanMove);
     if (_onPanUp) window.removeEventListener("mouseup", _onPanUp);
