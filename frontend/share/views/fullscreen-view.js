@@ -19,6 +19,11 @@
 
 import { apiClient }      from "../core/api-client.js";
 import { resolutionBadge } from "../components/resolution-badge.js";
+import { shareCart }      from "../core/share-cart.js";
+
+// 선택(중립) 아이콘 — 단일 체크(✓ 선택 가능) / 더블 체크(✓✓ 선택됨). 그리드와 동일. (2026-06-02)
+const SELECT_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+const CHECK_SVG  = '<svg viewBox="0 0 24 24" width="20" height="18" fill="currentColor" aria-hidden="true"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.42zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>';
 
 let _container = null;
 let _state = null;
@@ -94,8 +99,8 @@ function _renderShell(folderName) {
   // Phase D-2b: 로컬 hub 전용 ⭐즐겨찾기/🗑삭제 버튼 (게스트엔 미렌더).
   const isLocal = document.body.classList.contains("cbx-local");
   const localActs = isLocal ? `
-          <button class="fs-act fs-act-share" data-act="share" aria-label="공유">
-            <span class="fs-act-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></span>
+          <button class="fs-act fs-act-cart" data-act="cart" aria-label="선택" id="fs-act-cart" title="선택 (공유·다운로드·삭제)">
+            <span class="fs-act-icon">${SELECT_SVG}</span>
           </button>
           <button class="fs-act fs-act-fav" data-act="favorite" aria-label="즐겨찾기" id="fs-act-fav">
             <span class="fs-act-icon">☆</span>
@@ -493,6 +498,19 @@ function _updateLocalActs(p) {
     if (ic) ic.textContent = inTrash ? "↩" : "🗑";
     trashBtn.setAttribute("aria-label", inTrash ? "복구" : "삭제함으로 이동");
   }
+  _updateCartBtn(p);
+}
+
+// 공유박스 담기 버튼 상태 — 현재 사진이 장바구니에 있으면 ✓(담김), 아니면 ➤.
+function _updateCartBtn(p) {
+  const btn = document.getElementById("fs-act-cart");
+  if (!btn) return;
+  const inCart = !!(p && shareCart.has(p.id));
+  btn.classList.toggle("is-on", inCart);
+  const ic = btn.querySelector(".fs-act-icon");
+  if (ic) ic.innerHTML = inCart ? CHECK_SVG : SELECT_SVG;
+  btn.setAttribute("aria-label", inCart ? "선택 해제" : "선택");
+  btn.setAttribute("title", inCart ? "선택됨 (눌러서 해제)" : "선택 (공유·다운로드·삭제)");
 }
 
 // 로컬 토스트 — local-shell.css 의 #cbx-toast 재사용 (로컬 모드에만 로드됨).
@@ -859,8 +877,11 @@ async function _onAction(act) {
     _toggleNativeFullscreen();
     return;
   }
-  if (act === "share") {
-    _fsToast("‘공유’ 는 다음 단계(내 박스 공유관리)에서 연결돼요");
+  if (act === "cart" && p) {
+    // 전달(➤) = 이 사진을 선택/해제 토글. 풀스크린 유지(여러 장 연속 선택) → 닫고 하단 바에서 동작 선택.
+    const now = shareCart.toggle(p.id);
+    _updateCartBtn(p);
+    _fsToast(now ? `✓ 선택 · ${shareCart.count()}개` : "선택 해제");
     return;
   }
   if (act === "more") {

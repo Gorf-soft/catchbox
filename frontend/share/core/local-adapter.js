@@ -153,6 +153,14 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 🗑 일괄 삭제함 이동/복구 — 선택(다중) → 삭제함. idsLike = item_id 배열. (2026-06-02)
+  apiClient.bulkSetHidden = async (idsLike, value) => {
+    const r = await fetch("/api/main/bulk-hidden", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number), value: !!value }),
+    });
+    return r.json();
+  };
   apiClient.getItemInfo = async (id) => {
     const r = await fetch(`/api/main/info?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
     return r.json();
@@ -214,6 +222,22 @@ export function installLocalAdapter() {
     const r = await fetch("/api/main/download", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: Number(idLike) }),
+    });
+    return r.json();
+  };
+  // ⬇ 일괄 다운로드 — 선택분을 dest(없으면 Downloads)로 복사. (2026-06-02 선택 모델)
+  apiClient.bulkDownload = async (idsLike, dest) => {
+    const r = await fetch("/api/main/bulk-download", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number), dest: dest || null }),
+    });
+    return r.json();
+  };
+  // 📂 폴더 열기 — 다운로드 완료 후 '폴더 열기'. (2026-06-02)
+  apiClient.openFolder = async (path) => {
+    const r = await fetch("/api/main/open-folder", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
     });
     return r.json();
   };

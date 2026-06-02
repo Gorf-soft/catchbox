@@ -308,6 +308,83 @@ async def main_download(request: Request, id: int = Body(..., embed=True)):
     return {"ok": True, "name": dst.name, "path": str(dst)}
 
 
+@router.post("/main/bulk-download")
+async def main_bulk_download(
+    request: Request,
+    ids: list = Body(...),
+    dest: str = Body(None),
+):
+    """선택분 _일괄_ 다운로드 — 원본을 dest(없으면 Downloads)로 복사. PC 주인 전용.
+    동명 파일 ' (n)'. 원본 0 영향. (2026-06-02 선택 모델)"""
+    idx = _get_index(request)
+    import shutil
+    # 대상 폴더 결정: dest 가 실제 폴더면 그곳, 아니면 ~/Downloads (없으면 ~).
+    target = None
+    if dest:
+        try:
+            d = Path(dest)
+            if d.is_dir():
+                target = d
+        except Exception:
+            target = None
+    if target is None:
+        target = Path.home() / "Downloads"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            target = Path.home()
+
+    count = 0
+    failed = 0
+    for raw in (ids or []):
+        try:
+            iid = int(raw)
+        except (TypeError, ValueError):
+            failed += 1
+            continue
+        it = idx.get_item(iid)
+        if not it:
+            failed += 1
+            continue
+        src = Path(it["path"])
+        if not src.is_file():
+            failed += 1
+            continue
+        fname = it.get("filename") or src.name
+        dst = target / fname
+        if dst.exists():
+            stem, suf = dst.stem, dst.suffix
+            n = 1
+            while (target / f"{stem} ({n}){suf}").exists():
+                n += 1
+            dst = target / f"{stem} ({n}){suf}"
+        try:
+            await asyncio.to_thread(shutil.copy2, str(src), str(dst))
+            count += 1
+        except Exception as e:
+            logger.warning("[main] bulk-download copy failed: %s", e)
+            failed += 1
+    return {"ok": True, "count": count, "failed": failed, "dest": str(target)}
+
+
+@router.post("/main/open-folder")
+async def main_open_folder(request: Request, path: str = Body(..., embed=True)):
+    """폴더를 탐색기에서 열기 (다운로드 완료 후 '폴더 열기'). 존재하는 디렉터리만."""
+    try:
+        d = Path(path)
+    except Exception:
+        return JSONResponse({"ok": False, "error": "bad_path"}, status_code=400)
+    if not d.is_dir():
+        return JSONResponse({"ok": False, "error": "not_dir"}, status_code=404)
+    import os
+    try:
+        await asyncio.to_thread(os.startfile, str(d))   # Windows 기본 탐색기로 폴더 열기
+    except Exception as e:
+        logger.warning("[main] open-folder failed: %s", e)
+        return JSONResponse({"ok": False, "error": "open_failed"}, status_code=500)
+    return {"ok": True}
+
+
 @router.post("/main/reveal")
 async def main_reveal(request: Request, id: int = Body(..., embed=True)):
     """원본 위치를 탐색기에서 열기 (파일 선택된 채). PC 주인 전용."""
@@ -358,6 +435,28 @@ async def main_set_hidden(
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     idx.set_hidden(id, value)
     return {"ok": True, "id": id, "isHidden": bool(value)}
+
+
+@router.post("/main/bulk-hidden")
+async def main_bulk_hidden(
+    request: Request,
+    ids: list = Body(...),
+    value: bool = Body(True),
+):
+    """🗑 여러 항목 _일괄_ 삭제함 이동(value=True)/복구(value=False).
+    선택(다중) → 삭제함 액션. 원본 파일 0 영향 (is_hidden 플래그만, 30일 purge 대상).
+    (2026-06-02 선택 모델)"""
+    idx = _get_index(request)
+    n = 0
+    for raw in (ids or []):
+        try:
+            iid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if idx.get_item(iid):
+            idx.set_hidden(iid, value)
+            n += 1
+    return {"ok": True, "count": n, "isHidden": bool(value)}
 
 
 @router.get("/main/info")

@@ -30,8 +30,9 @@ function _filterSig(state) {
 }
 
 // 전달(공유박스 담기) 아이콘 — "이 사진을 전달" 의미. 담김=체크.
-const FWD_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg>';
-const CHECK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.2l-3.5-3.5L4 14.2 9 19 20 8l-1.5-1.5z"/></svg>';
+// 선택(중립) 아이콘 — 단일 체크(✓ 선택 가능) / 더블 체크(✓✓ 선택됨). 카톡 읽음표시식. (2026-06-02)
+const SELECT_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+const CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="15" fill="currentColor"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.42zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>';
 
 // 담기 변경 시 현재 격자 동기화 (비우기/만들기 후 갱신).
 //   🔴 즐겨찾기(is-fav) 테두리도 매번 재확정 → 담아도 노란 테두리 안 사라지게.
@@ -41,7 +42,7 @@ shareCart.subscribe(() => {
     const pid = cell && cell.dataset.photoId;
     const inn = !!(pid && shareCart.has(pid));
     btn.classList.toggle("in", inn);
-    btn.innerHTML = inn ? CHECK_SVG : FWD_SVG;
+    btn.innerHTML = inn ? CHECK_SVG : SELECT_SVG;
     if (cell) {
       cell.classList.toggle("in-cart", inn);
       const p = (window._gridState || []).find(x => String(x.id) === String(pid));
@@ -160,7 +161,7 @@ function _bindCells(gridEl, state) {
         cbtn.type = "button";
         cbtn.className = "gv-cart" + (shareCart.has(pid) ? " in" : "");
         cbtn.title = "공유박스에 담기 (전달)";
-        cbtn.innerHTML = shareCart.has(pid) ? CHECK_SVG : FWD_SVG;
+        cbtn.innerHTML = shareCart.has(pid) ? CHECK_SVG : SELECT_SVG;
         cbtn.addEventListener("click", (e) => {
           e.stopPropagation();
           shareCart.setMode(true);          // ➤ = 담기 모드 진입 (이후 셀 전체 클릭으로 토글)

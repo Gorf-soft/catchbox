@@ -50,38 +50,170 @@ function _toast(msg) {
   t._timer = setTimeout(() => t.classList.remove("show"), 1700);
 }
 
-// ── 공유박스 담기 바 (하단 플로팅, 담은 게 있을 때만) — 2026-06-02 칸2 ──
+// ── 선택 액션 바 (하단 플로팅, 선택한 게 있을 때만) — 2026-06-02 선택(중립) 모델 ──
+//   ➤담기 → 중립 "선택". 선택한 묶음에 여러 동사: 공유박스 만들기(주) | 다운로드 · 삭제함(약/확인).
+//   구글포토식 — 선택은 중립, 목적지(공유/다운/삭제)는 그 다음. 그리드 셀 인터랙션은 그대로.
 function _installShareCartBar() {
   let bar = document.getElementById("cbx-cart-bar");
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "cbx-cart-bar";
     bar.innerHTML =
-      `<span class="cbx-cart-count">🧺 <b>0</b>개 담음</span>` +
+      `<span class="cbx-cart-count">✓ <b>0</b>개 선택</span>` +
       `<div class="cbx-cart-acts">` +
-        `<button class="cbx-cart-clear" type="button">비우기</button>` +
+        `<button class="cbx-cart-clear" type="button">선택 해제</button>` +
         `<button class="cbx-cart-make" type="button">공유박스 만들기</button>` +
+        `<span class="cbx-cart-sep" aria-hidden="true"></span>` +
+        `<button class="cbx-cart-icon cbx-cart-download" type="button" aria-label="다운로드 폴더로 저장" title="다운로드 폴더로 저장">⬇</button>` +
+        `<button class="cbx-cart-icon cbx-cart-trash" type="button" aria-label="삭제함으로 이동" title="삭제함으로 이동">🗑</button>` +
       `</div>`;
     document.body.appendChild(bar);
     bar.querySelector(".cbx-cart-clear").addEventListener("click", () => shareCart.clear());
     bar.querySelector(".cbx-cart-make").addEventListener("click", _openShareCreate);
+    bar.querySelector(".cbx-cart-download").addEventListener("click", _openDownloadDialog);
+    bar.querySelector(".cbx-cart-trash").addEventListener("click", _bulkTrash);
   }
   const countEl = bar.querySelector(".cbx-cart-count b");
   shareCart.subscribe((ids, mode) => {
     if (countEl) countEl.textContent = ids.length;
     bar.classList.toggle("show", ids.length > 0);
-    // 담기 모드 = body 클래스 (격자 ➤ 버튼 숨김 + 셀 전체 클릭 커서). grid-view 가 클릭 처리.
+    // 선택 모드 = body 클래스 (격자 셀 전체 클릭 토글 커서). grid-view 가 클릭 처리.
     document.body.classList.toggle("cbx-cart-mode", !!mode);
   });
-  // Esc = 담기 모드 해제 (cart 는 유지 → 사진 다시 열어볼 수 있음). 모달 열렸을 땐 모달이 먼저.
+  // Esc = 선택 모드 해제 (선택 자체는 유지 → 사진 다시 열어볼 수 있음). 모달 열렸을 땐 모달이 먼저.
   if (!window._cbxCartEsc) {
     window._cbxCartEsc = (e) => {
-      if (e.key === "Escape" && shareCart.mode() && !document.getElementById("cbx-share-modal")) {
+      if (e.key === "Escape" && shareCart.mode()
+          && !document.getElementById("cbx-share-modal")
+          && !document.getElementById("cbx-confirm-modal")) {
         shareCart.setMode(false);
       }
     };
     window.addEventListener("keydown", window._cbxCartEsc);
   }
+}
+
+function _escHtml(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+// ⬇ 다운로드 = 저장 위치 먼저 묻기 (기본 다운로드 폴더 / 폴더 선택). 하이브리드.
+function _openDownloadDialog() {
+  const ids = shareCart.ids();
+  if (!ids.length) { _toast("먼저 선택하세요"); return; }
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">${ids.length}개 다운로드</div>` +
+      `<div class="cbx-sm-sub">어디에 저장할까요?</div>` +
+      `<div class="cbx-dl-acts">` +
+        `<button class="cbx-sm-ok cbx-dl-default" type="button">다운로드 폴더에 저장</button>` +
+        `<button class="cbx-dl-pick" type="button">폴더 선택…</button>` +
+      `</div>` +
+      `<div class="cbx-sm-acts"><button class="cbx-sm-cancel cbx-dl-cancel" type="button">취소</button></div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-dl-cancel").addEventListener("click", close);
+  m.querySelector(".cbx-dl-default").addEventListener("click", () => { close(); _runBulkDownload(ids, null); });
+  m.querySelector(".cbx-dl-pick").addEventListener("click", async () => {
+    let path = null;
+    try {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder) {
+        path = await window.pywebview.api.pick_folder("저장할 폴더 선택");
+      }
+    } catch (e) { console.warn("[dl] pick_folder failed", e); }
+    if (!path) return;          // 폴더 선택 취소 → 대화창 유지
+    close();
+    _runBulkDownload(ids, path);
+  });
+}
+
+async function _runBulkDownload(ids, dest) {
+  _toast(`다운로드 중… (${ids.length}개)`);
+  let r;
+  try { r = await apiClient.bulkDownload(ids, dest); }
+  catch (e) { console.warn("[dl] bulkDownload throw", e); _toast("다운로드 실패"); return; }
+  if (!r || !r.ok) { _toast("다운로드 실패"); return; }
+  _downloadDoneDialog(r);
+}
+
+// 저장 완료 안내 (삭제처럼 명확한 창) + [폴더 열기].
+function _downloadDoneDialog(r) {
+  const dest = r.dest || "";
+  const folderName = (dest.split(/[\\/]/).filter(Boolean).pop()) || "다운로드 폴더";
+  const failMsg = r.failed ? ` (${r.failed}개는 저장 못 함)` : "";
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">저장 완료</div>` +
+      `<div class="cbx-sm-sub"><b>${_escHtml(folderName)}</b> 폴더에 ${r.count}개를 저장했어요${failMsg}.</div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel cbx-done-close" type="button">확인</button>` +
+        `<button class="cbx-sm-ok cbx-done-open" type="button">폴더 열기</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => m.remove();
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-done-close").addEventListener("click", close);
+  m.querySelector(".cbx-done-open").addEventListener("click", () => {
+    close();
+    try { if (apiClient.openFolder && r.dest) apiClient.openFolder(r.dest); } catch (_) {}
+  });
+}
+
+// 선택분 일괄 삭제함 이동 — 🔴 반드시 확인창(오발 방지). 30일 복구 가능.
+function _bulkTrash() {
+  const ids = shareCart.ids();
+  if (!ids.length) { _toast("먼저 선택하세요"); return; }
+  _confirmDialog({
+    title: "삭제함으로 옮길까요?",
+    body: `${ids.length}개를 삭제함으로 이동합니다.<br>30일간 보관되며 언제든 복구할 수 있어요.`,
+    okLabel: "삭제함으로 이동",
+    danger: true,
+    onOk: async () => {
+      try {
+        const r = await apiClient.bulkSetHidden(ids, true);
+        const n = (r && r.count) || 0;
+        shareCart.clear();
+        _toast(`삭제함으로 옮겼어요 · ${n}개 (30일 보관)`);
+        // 현재 뷰 새로고침 → 삭제된 항목 사라짐 (fullscreen 이면 격자로).
+        const cur = stateStore.get("view");
+        viewRouter.switch(cur && cur !== "fullscreen" ? cur : "grid");
+      } catch (e) { _toast("삭제 실패"); }
+    },
+  });
+}
+
+// 공용 확인창 — danger=true 면 빨강 확인 버튼. Enter 로 확정 안 함(오발 방지), Esc=취소.
+function _confirmDialog({ title, body, okLabel = "확인", danger = false, onOk }) {
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">${title}</div>` +
+      `<div class="cbx-sm-sub">${body}</div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel" type="button">취소</button>` +
+        `<button class="cbx-sm-ok${danger ? " cbx-sm-danger" : ""}" type="button">${okLabel}</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }   // Enter 미바인딩 = 오발 방지
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-sm-cancel").addEventListener("click", close);
+  m.querySelector(".cbx-sm-ok").addEventListener("click", () => { close(); try { onOk && onOk(); } catch (_) {} });
+  document.addEventListener("keydown", onKey, true);
 }
 
 // 공유박스 만들기 모달 (담은 묶음 → 이름 → /main/share/create)
