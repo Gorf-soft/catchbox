@@ -422,31 +422,36 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 .cbx-dl-pick { background: transparent; color: var(--rail-text); border: 1px solid var(--rail-border); }
 .cbx-dl-pick:hover { border-color: var(--rail-active-text); }
 
-/* 격자 셀 ＋담기 (hover 노출, 담김=녹색 체크) */
-/* 전달(공유박스 담기) 버튼 — hover 노출, 담김=녹색 체크. (버튼은 전달만, 즐겨찾기는 테두리) */
+/* 🔴 구글포토식 셀 (2026-06-03): 선택=좌상단 원(hover→파란체크) + 사진 축소,
+   즐겨찾기=좌하단 흰 별. (노란 테두리·중앙 체크·흑백 전부 폐기.) */
+
+/* 선택(담기) 원 — 좌상단. SVG 가 빈원/파란체크. hover 노출, 선택 시 항상. */
 .gv-cart {
-  position: absolute; top: 8px; right: 8px; z-index: 3; padding: 0;
-  width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer;
-  background: rgba(0, 0, 0, 0.55); color: #fff;
+  position: absolute; top: 6px; left: 6px; z-index: 4; padding: 0;
+  width: 26px; height: 26px; border: 0; border-radius: 50%; cursor: pointer;
+  background: transparent;
   display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: opacity .12s ease, background .12s ease;
+  opacity: 0; transition: opacity .12s ease;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.45));
 }
 .gv-cell:hover .gv-cart { opacity: 1; }
+.gv-cart.in { opacity: 1; }                 /* 선택되면 hover 아니어도 표시 */
 
-/* 🔴 상태 = 채널 분리 (2026-06-02 사용자):
-     · 즐겨찾기 = 금색 _테두리_ (담겨도 유지 → 길 안 잃음)
-     · 담김 = 썸네일 _흑백_ + _중앙 체크_(배경색 없음). 녹색테두리·녹색배경 폐기.
-   둘 다여도 겹쳐 보임(금테두리 + 흑백 + 체크). */
-.gv-cell.is-fav  { outline: 3px solid #f4b400; outline-offset: -3px; }
-/* 🔴 담김 표시 = _중앙 체크만_ (색상 변화 없음 — grayscale 인지부조화/멀미로 폐기 2026-06-02).
-   색을 안 건드리니 즐겨찾기 노란 테두리도 자연히 유지. */
-.gv-cell.in-cart::after {
-  content: "✓"; position: absolute; top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  color: #fff; font-size: 46px; font-weight: 800; line-height: 1;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); z-index: 4; pointer-events: none;
+/* 선택됨 = 사진 축소(구글 방식) — 주변 배경 드러나며 '선택' 직관. */
+.gv-cell.in-cart img {
+  transform: scale(0.84);
+  border-radius: 11px;
+  transition: transform .12s ease;
 }
-/* 담기 모드: 셀 전체가 클릭 타겟(포인터). ➤ 는 hover 로 _계속 노출_(담는 법 안내 유지). */
+
+/* 즐겨찾기 = 좌하단 흰 별 (구글 방식). */
+.gv-fav-star {
+  position: absolute; left: 7px; bottom: 6px; z-index: 4;
+  color: #fff; font-size: 17px; line-height: 1; pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,0.6));
+}
+
+/* 선택 모드: 셀 전체가 클릭 타겟(포인터). 원은 hover 로 계속 노출(선택법 안내). */
 body.cbx-cart-mode .gv-cell { cursor: pointer; }
 
 /* 프레임 없는 전체화면(Enter) = 사이드바·담기바 숨겨 사진 가장자리까지. (2026-06-02) */

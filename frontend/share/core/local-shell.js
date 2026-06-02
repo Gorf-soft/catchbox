@@ -23,8 +23,10 @@ const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 
 // 매체 4메뉴(실작동) + 구분선 + 즐겨찾기/내박스/삭제함(다음 단계)
 const ITEMS = [
-  { id: "photo", ico: "📷", label: "사진",     type: "photo" },
-  { id: "video", ico: "🎬", label: "영상",     type: "video" },
+  // 🕘최근 = 올린 순(added) — 타임라인(촬영일순) 도입 후에도 업로드 확인용. 상단 고정.
+  { id: "recent", ico: "🕘", label: "최근",  filter: { type: "media", view: "recent" } },
+  { id: "photo", ico: "📷", label: "사진",     type: "media" },   // 사진+영상 (구글포토식)
+  { id: "video", ico: "🎬", label: "영상",     type: "video" },   // 영상만
   { id: "audio", ico: "🎵", label: "음악",     type: "audio", list: true },
   { id: "doc",   ico: "📄", label: "문서",     type: "doc",   list: true },
   { divider: true },
@@ -64,12 +66,14 @@ function _installShareCartBar() {
         `<button class="cbx-cart-clear" type="button">선택 해제</button>` +
         `<button class="cbx-cart-make" type="button">공유박스 만들기</button>` +
         `<span class="cbx-cart-sep" aria-hidden="true"></span>` +
+        `<button class="cbx-cart-icon cbx-cart-fav" type="button" aria-label="즐겨찾기에 추가" title="즐겨찾기에 추가">⭐</button>` +
         `<button class="cbx-cart-icon cbx-cart-download" type="button" aria-label="다운로드 폴더로 저장" title="다운로드 폴더로 저장">⬇</button>` +
         `<button class="cbx-cart-icon cbx-cart-trash" type="button" aria-label="삭제함으로 이동" title="삭제함으로 이동">🗑</button>` +
       `</div>`;
     document.body.appendChild(bar);
     bar.querySelector(".cbx-cart-clear").addEventListener("click", () => shareCart.clear());
     bar.querySelector(".cbx-cart-make").addEventListener("click", _openShareCreate);
+    bar.querySelector(".cbx-cart-fav").addEventListener("click", _bulkFavorite);
     bar.querySelector(".cbx-cart-download").addEventListener("click", _openDownloadDialog);
     bar.querySelector(".cbx-cart-trash").addEventListener("click", _bulkTrash);
   }
@@ -168,6 +172,26 @@ function _downloadDoneDialog(r) {
     close();
     try { if (apiClient.openFolder && r.dest) apiClient.openFolder(r.dest); } catch (_) {}
   });
+}
+
+// 선택분 일괄 즐겨찾기 추가 — 흰 별 즉시 표시(리로드 없이, 선택은 유지).
+async function _bulkFavorite() {
+  const ids = shareCart.ids();
+  if (!ids.length) { _toast("먼저 선택하세요"); return; }
+  try {
+    const r = await apiClient.bulkSetFavorite(ids, true);
+    const n = (r && r.count) || 0;
+    const idset = new Set(ids.map(String));
+    (window._gridState || []).forEach(p => { if (idset.has(String(p.id))) p.isFavorite = true; });
+    document.querySelectorAll(".gv-cell").forEach(el => {
+      if (idset.has(String(el.dataset.photoId)) && !el.querySelector(".gv-fav-star")) {
+        const star = document.createElement("div");
+        star.className = "gv-fav-star"; star.textContent = "★";
+        el.appendChild(star);
+      }
+    });
+    _toast(`⭐ 즐겨찾기에 추가 · ${n}개`);
+  } catch (e) { console.warn("[bulk-fav]", e); _toast("즐겨찾기 실패"); }
 }
 
 // 선택분 일괄 삭제함 이동 — 🔴 반드시 확인창(오발 방지). 30일 복구 가능.
@@ -520,7 +544,7 @@ export function installLocalShell() {
         const r = await apiClient.addSource(path);
         if (r && r.ok) {
           _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`);
-          setLocalFilter({ type: "photo" });
+          setLocalFilter({ type: "media" });
           document.body.dataset.hubView = "";
           _setActive("photo");
           await viewRouter.switch("grid");
@@ -580,12 +604,13 @@ export function installLocalShell() {
   window.cbxArrivalFlush = async () => {
     try { await apiClient.rescan(); } catch (e) { /* 무시 */ }
     const f = getLocalFilter() || {};
-    const onPhotoGrid = stateStore.get("view") === "grid"
-      && f.type === "photo" && !f.favorite && f.view !== "trash";
-    if (!onPhotoGrid) {
-      setLocalFilter({ type: "photo" });
-      document.body.dataset.hubView = "";
-      _setActive("photo");
+    // 🔴 도착 후엔 '최근'(올린 순)으로 — 타임라인(촬영일순) 도입 후에도 새 사진이 _항상 위_ 에 떠서
+    //   업로드 확인이 보장됨 (과거 사진 올려도 사라진 듯 보이지 않게).
+    const onRecentGrid = stateStore.get("view") === "grid" && f.view === "recent";
+    if (!onRecentGrid) {
+      setLocalFilter({ type: "media", view: "recent" });
+      document.body.dataset.hubView = "recent";
+      _setActive("recent");
     }
     try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }  // 재로드 → 새 사진 위(DB 최신)
     window.scrollTo({ top: 0 });

@@ -19,7 +19,7 @@ import { apiClient } from "./api-client.js";
 let _installed = false;
 
 // 현재 사이드바 필터 (Phase D 셸이 setLocalFilter 로 갱신; 지금은 기본 photo).
-let _filter = { type: "photo" };
+let _filter = { type: "media" };   // 📷사진 = 사진+영상 (2026-06-03)
 export function setLocalFilter(f) {
   _filter = Object.assign({ type: null, view: null, favorite: false, source: null }, f || {});
 }
@@ -152,6 +152,22 @@ export function installLocalAdapter() {
       body: JSON.stringify({ id: Number(id), value: !!value }),
     });
     return r.json();
+  };
+  // ⭐ 일괄 즐겨찾기 추가/해제 — 선택(다중) → 즐겨찾기. (2026-06-03)
+  apiClient.bulkSetFavorite = async (idsLike, value) => {
+    const r = await fetch("/api/main/bulk-favorite", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number), value: !!value }),
+    });
+    return r.json();
+  };
+  // ⏱ 영상 길이(초) 조회 — 격자에 보이는 영상만 (없으면 백엔드가 ffprobe 추출+저장). (2026-06-03)
+  apiClient.getDurations = async (idsLike) => {
+    const ids = (idsLike || []).map(String).join(",");
+    if (!ids) return {};
+    const r = await fetch(`/api/main/durations?ids=${encodeURIComponent(ids)}`, { cache: "no-store" });
+    const j = await r.json();
+    return (j && j.durations) || {};
   };
   // 🗑 일괄 삭제함 이동/복구 — 선택(다중) → 삭제함. idsLike = item_id 배열. (2026-06-02)
   apiClient.bulkSetHidden = async (idsLike, value) => {

@@ -25,8 +25,9 @@ router = APIRouter()
 # 사이드바 메뉴 그룹 → 내부 type 리스트 (UI 매핑. 백엔드 type 은 불변).
 #   📷사진=photo / 🎬영상=video / 🎵음악=audio / 📄문서=doc+other
 TYPE_GROUPS = {
+    "media": ["photo", "video"],   # 📷사진 = 사진+영상 (구글포토식, 같은 이벤트는 모여 있음)
     "photo": ["photo"],
-    "video": ["video"],
+    "video": ["video"],            # 🎬영상 = 영상만
     "audio": ["audio"],
     "doc": ["doc", "other"],
 }
@@ -435,6 +436,70 @@ async def main_set_hidden(
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     idx.set_hidden(id, value)
     return {"ok": True, "id": id, "isHidden": bool(value)}
+
+
+@router.post("/main/bulk-favorite")
+async def main_bulk_favorite(
+    request: Request,
+    ids: list = Body(...),
+    value: bool = Body(True),
+):
+    """⭐ 여러 항목 _일괄_ 즐겨찾기 추가/해제. 선택(다중) → 즐겨찾기 액션. (2026-06-03)"""
+    idx = _get_index(request)
+    n = 0
+    for raw in (ids or []):
+        try:
+            iid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if idx.get_item(iid):
+            idx.set_favorite(iid, value)
+            n += 1
+    return {"ok": True, "count": n, "isFavorite": bool(value)}
+
+
+@router.get("/main/durations")
+async def main_durations(request: Request, ids: str = Query("")):
+    """영상 길이(초) 조회 — DB 에 없으면 ffprobe 로 _그 자리에서_ 추출+저장(캐시).
+    🔴 LAZY 원칙 정합: 배경 대량 probe 아님 — 격자에 _보이는_ 영상만(행동 트리거).
+    ffprobe 미포함 환경은 _ffprobe_meta 가 ffmpeg -i stderr 파싱으로 폴백. (2026-06-03)"""
+    idx = _get_index(request)
+    id_list = []
+    for x in ids.split(","):
+        x = x.strip()
+        if x.isdigit():
+            id_list.append(int(x))
+    out = {}
+    need = []
+    for iid in id_list:
+        it = idx.get_item(iid)
+        if not it or it.get("type") != "video":
+            continue
+        d = it.get("duration")
+        if d and d > 0:
+            out[str(iid)] = d
+        else:
+            need.append((iid, it))
+    if need:
+        try:
+            from backend.api_share_video import _ffmpeg_paths, _ffprobe_meta
+            _, ffprobe = _ffmpeg_paths()
+        except Exception:
+            ffprobe = None
+            _ffprobe_meta = None
+        for iid, it in need:
+            p = Path(it["path"])
+            if not p.is_file() or _ffprobe_meta is None:
+                continue
+            try:
+                meta = await asyncio.to_thread(_ffprobe_meta, ffprobe, p)
+                d = float(meta.get("duration") or 0)
+            except Exception:
+                d = 0.0
+            if d > 0:
+                idx.update_item_meta(iid, duration=d)
+                out[str(iid)] = d
+    return {"ok": True, "durations": out}
 
 
 @router.post("/main/bulk-hidden")

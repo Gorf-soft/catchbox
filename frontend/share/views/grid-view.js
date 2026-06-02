@@ -30,12 +30,24 @@ function _filterSig(state) {
 }
 
 // 전달(공유박스 담기) 아이콘 — "이 사진을 전달" 의미. 담김=체크.
-// 선택(중립) 아이콘 — 단일 체크(✓ 선택 가능) / 더블 체크(✓✓ 선택됨). 카톡 읽음표시식. (2026-06-02)
-const SELECT_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-const CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="15" fill="currentColor"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.42zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>';
+// 선택 아이콘 — 구글포토식. 비선택=빈 원(좌상단, hover 시), 선택=파란 체크 원 + 사진 축소. (2026-06-03)
+const SELECT_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none"><circle cx="12" cy="12" r="9.5" fill="rgba(0,0,0,0.22)" stroke="#fff" stroke-width="1.6"/></svg>';
+const CHECK_SVG  = '<svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="11" fill="#1a73e8"/><path d="M10.2 16.4l-3.4-3.4 1.3-1.3 2.1 2.1 4.9-4.9 1.3 1.3z" fill="#fff"/></svg>';
 
-// 담기 변경 시 현재 격자 동기화 (비우기/만들기 후 갱신).
-//   🔴 즐겨찾기(is-fav) 테두리도 매번 재확정 → 담아도 노란 테두리 안 사라지게.
+// 즐겨찾기 흰 별(좌하단) 표시 동기화 — DOM 요소로(구글 방식). 노란 테두리 폐기.
+function _syncFavStar(cell, isFav) {
+  let star = cell.querySelector(".gv-fav-star");
+  if (isFav && !star) {
+    star = document.createElement("div");
+    star.className = "gv-fav-star";
+    star.textContent = "★";
+    cell.appendChild(star);
+  } else if (!isFav && star) {
+    star.remove();
+  }
+}
+
+// 담기(선택) 변경 시 현재 격자 동기화 (비우기/만들기 후 갱신 + 즐겨찾기 별 재확정).
 shareCart.subscribe(() => {
   document.querySelectorAll(".gv-cell .gv-cart").forEach(btn => {
     const cell = btn.parentElement;
@@ -44,9 +56,9 @@ shareCart.subscribe(() => {
     btn.classList.toggle("in", inn);
     btn.innerHTML = inn ? CHECK_SVG : SELECT_SVG;
     if (cell) {
-      cell.classList.toggle("in-cart", inn);
+      cell.classList.toggle("in-cart", inn);   // 선택 = 사진 축소 (CSS)
       const p = (window._gridState || []).find(x => String(x.id) === String(pid));
-      cell.classList.toggle("is-fav", !!(p && p.isFavorite));
+      _syncFavStar(cell, !!(p && p.isFavorite));
     }
   });
 });
@@ -186,8 +198,37 @@ function _appendCells(container, token, key, photos, state) {
   _applyJustifiedLayout(gridEl);
 
   _bindCells(gridEl, state);
+  _fillDurations(container);   // 영상 시간 배지 채우기 (보이는 영상만, fire-and-forget)
   // Fix 2026-05-29: 영상 hover 순환 폐기 (사용자 명시 "1장 스틸만").
   //   sprite idx=0 한 장만 표시 — getVideoSpriteUrl(...,0) 가 이미 cell src.
+}
+
+// 영상 길이 배지 채우기 — duration 없는 영상 셀만 배치 조회 후 우상단 배지 갱신.
+function _fmtDur(sec) {
+  sec = Number(sec) || 0;
+  if (sec <= 0) return "";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
+}
+async function _fillDurations(container) {
+  if (typeof apiClient.getDurations !== "function") return;
+  const need = [];
+  container.querySelectorAll(".gv-cell.is-video").forEach(el => {
+    const pid = el.dataset.photoId;
+    const p = (window._gridState || []).find(x => String(x.id) === String(pid));
+    if (p && (!p.duration || p.duration <= 0)) need.push(pid);
+  });
+  if (!need.length) return;
+  let map = {};
+  try { map = await apiClient.getDurations(need); } catch (e) { return; }
+  Object.entries(map).forEach(([id, dur]) => {
+    const p = (window._gridState || []).find(x => String(x.id) === String(id));
+    if (p) p.duration = dur;
+    const sel = (window.CSS && CSS.escape) ? CSS.escape(id) : id;
+    const badge = container.querySelector(`.gv-cell[data-photo-id="${sel}"] .gv-duration`);
+    if (badge) badge.textContent = _fmtDur(dur) + " ▶";
+  });
 }
 
 // 셀 클릭 바인딩 (미바인딩만) — _appendCells / prependItems 공용.
@@ -197,19 +238,19 @@ function _bindCells(gridEl, state) {
     // 로컬: ⭐즐겨찾기 = _테두리 색만_ (버튼 X, 토글은 풀스크린) + 전달(담기) 버튼.
     if (_isLocalHub()) {
       const pid = el.dataset.photoId;
-      // 즐겨찾기 표시 = 테두리 (버튼 안 박음 — 사용자 명시 2026-06-02)
       const p0 = (window._gridState || []).find(x => String(x.id) === String(pid));
-      el.classList.toggle("is-fav", !!(p0 && p0.isFavorite));
-      // 전달(공유박스 담기) — hover 노출, 담김=체크+녹색테두리. 우상단.
+      // 즐겨찾기 = 흰 별(좌하단), 구글 방식 (노란 테두리 폐기)
+      _syncFavStar(el, !!(p0 && p0.isFavorite));
+      // 선택(담기) — 좌상단 원형. hover 노출, 선택=파란 체크 + 사진 축소.
       if (!el.querySelector(".gv-cart")) {
         const cbtn = document.createElement("button");
         cbtn.type = "button";
         cbtn.className = "gv-cart" + (shareCart.has(pid) ? " in" : "");
-        cbtn.title = "공유박스에 담기 (전달)";
+        cbtn.title = "선택 (공유·다운로드·삭제)";
         cbtn.innerHTML = shareCart.has(pid) ? CHECK_SVG : SELECT_SVG;
         cbtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          shareCart.setMode(true);          // ➤ = 담기 모드 진입 (이후 셀 전체 클릭으로 토글)
+          shareCart.setMode(true);          // 원 클릭 = 선택 모드 진입 (이후 셀 전체 클릭 토글)
           const now = shareCart.toggle(pid);
           el.classList.toggle("in-cart", now);
         });

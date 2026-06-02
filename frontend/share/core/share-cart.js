@@ -34,7 +34,11 @@ export const shareCart = {
   remove(id) {
     id = String(id);
     const i = _ids.indexOf(id);
-    if (i >= 0) { _ids.splice(i, 1); _save(); }
+    if (i >= 0) {
+      _ids.splice(i, 1);
+      if (_ids.length === 0) _mode = false;   // 🔴 마지막 선택 해제 = 선택모드 종료(='선택 해제' 버튼과 동일) → 무한선택 버그 방지
+      _save();
+    }
   },
   toggle(id) { this.has(id) ? this.remove(id) : this.add(id); return this.has(id); },
   clear() { _mode = false; if (_ids.length) { _ids = []; _save(); } else { _notify(); } },

@@ -43,8 +43,7 @@ export const thumbGridCell = {
            data-photo-id="${_esc(p.id)}"
            data-path="${_esc(p.path)}">
         ${imgTag}
-        ${isVideo ? `<div class="gv-video-badge">▶</div>` : ''}
-        ${isVideo && p.duration ? `<div class="gv-duration">${_fmtDuration(p.duration)}</div>` : ''}
+        ${isVideo ? `<div class="gv-duration">${p.duration ? _fmtDuration(p.duration) + ' ' : ''}▶</div>` : ''}
         ${selectMode ? `<div class="gv-check" aria-hidden="true">${selected ? '✓' : ''}</div>` : ''}
       </div>
     `;
