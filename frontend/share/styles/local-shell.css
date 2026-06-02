@@ -443,6 +443,22 @@ body.cbx-local .fs-arrow { display: none !important; }
 body.cbx-local .fs-root button:focus:not(:focus-visible) { outline: none; }
 body.cbx-local .fs-photo:focus, body.cbx-local .fs-stage:focus { outline: none; }
 
+/* 🔴 얇은 오버레이 스크롤바 (액자 느낌) — local-shell.css 는 로컬 전용 로드라 게스트 영향 0 */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18); border-radius: 10px;
+  border: 3px solid transparent; background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.32); background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+body[data-hub-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.22); background-clip: content-box;
+}
+body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.38); background-clip: content-box;
+}
+
 
 /* 리스트 행 ＋담기 */
 .dl-cart {
