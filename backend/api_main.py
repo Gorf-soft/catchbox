@@ -824,8 +824,13 @@ async def box_photos(
     if s is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     items = idx.query_items_by_ids(idx.get_share_item_ids(s["id"]))  # 비숨김·순서보존
-    # 'media' = 사진+영상(그리드용). 그 외는 그룹 매핑(doc=doc+other 등).
-    types = ["photo", "video"] if type == "media" else _resolve_types(type)
+    # 'media'=사진+영상(격자) / 'files'=문서+기타+음악(리스트). 그 외는 그룹 매핑(doc=doc+other 등).
+    if type == "media":
+        types = ["photo", "video"]
+    elif type == "files":
+        types = ["doc", "other", "audio"]
+    else:
+        types = _resolve_types(type)
     if types:
         items = [it for it in items if it["type"] in types]
     total = len(items)

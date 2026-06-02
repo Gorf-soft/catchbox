@@ -68,6 +68,25 @@ function _injectBoxCss() {
     body.cbx-box .fs-act-landscape { display: flex !important; }   /* 게스트 = 가로전환 + 전체화면 버튼 공통 노출 */
     body.cbx-box .fs-toolbar { gap: 4px; }
     body.cbx-box .fs-toolbar .fs-act { min-width: 0; padding: 6px 8px; }
+
+    /* 칸4-C: 혼합 앨범 하단 '파일' 섹션 (사진 격자 아래). 다크 배경 기준. */
+    body.cbx-box .gv-files { margin: 4px 0 48px; padding: 0 12px; }
+    body.cbx-box .gv-files-head {
+      font-size: 14px; font-weight: 700; color: #e8e8e8;
+      padding: 18px 4px 10px; margin-top: 8px;
+      border-top: 1px solid rgba(255,255,255,0.10);
+    }
+    body.cbx-box .gv-file {
+      display: flex; align-items: center; gap: 11px;
+      padding: 11px 8px; border-radius: 9px;
+      text-decoration: none; color: #e8e8e8;
+    }
+    body.cbx-box .gv-file:active, body.cbx-box .gv-file:hover { background: rgba(255,255,255,0.08); }
+    body.cbx-box .gv-file-ico { font-size: 20px; width: 26px; text-align: center; flex: none; }
+    body.cbx-box .gv-file-name { flex: 1 1 auto; min-width: 0; font-size: 14px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    body.cbx-box .gv-file-size { font-size: 12px; opacity: 0.55; flex: none; }
+    body.cbx-box .gv-file-dl { font-size: 15px; opacity: 0.55; flex: none; }
   `;
   document.head.appendChild(el);
 }
@@ -104,6 +123,15 @@ export function installBoxAdapter(key) {
     };
   };
   apiClient.getSubfolders = async () => [];
+
+  // 칸4-C: 파일(문서+기타+음악) 목록 — 혼합 앨범의 하단 '파일' 섹션용. (사진/영상은 격자)
+  apiClient.getFiles = async () => {
+    try {
+      const r = await fetch(`${BASE}/photos?type=files&limit=500`, { cache: "no-store" });
+      const j = await r.json();
+      return (j && j.items) || [];
+    } catch (e) { return []; }
+  };
 
   // ── 리스트 ──────────────────────────────────────────────
   apiClient.getPhotos = async (token, key, opts = {}) => {

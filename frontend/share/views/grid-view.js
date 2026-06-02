@@ -66,6 +66,51 @@ function _esc(s) {
   }[c]));
 }
 
+// ── 칸4-C: 공유박스 혼합 앨범 — 사진 격자 아래 '파일' 리스트 섹션 (게스트 cbx-box) ──
+function _fmtSize(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
+function _fileIcon(filename, type) {
+  const ext = String(filename || "").split(".").pop().toLowerCase();
+  if (type === "audio" || ["mp3", "m4a", "wav", "flac", "aac", "ogg"].includes(ext)) return "🎵";
+  if (["zip", "rar", "7z", "tar", "gz", "alz"].includes(ext)) return "📦";
+  if (ext === "pdf") return "📕";
+  if (["xls", "xlsx", "csv", "ods"].includes(ext)) return "📊";
+  if (["ppt", "pptx", "odp"].includes(ext)) return "📑";
+  if (["hwp", "hwpx", "doc", "docx", "rtf", "odt", "txt", "md"].includes(ext)) return "📄";
+  return "📄";
+}
+async function _appendBoxFiles(container) {
+  if (typeof apiClient.getFiles !== "function") return;
+  let files = [];
+  try { files = await apiClient.getFiles(); } catch (e) { return; }
+  if (!files || !files.length) return;
+  const root = container.querySelector(".gv-root");
+  if (!root) return;
+  root.querySelector(".gv-files")?.remove();   // 중복 방지(재마운트)
+  // 🔴 HTTP '안전하지 않은 다운로드 차단' 회피 — download 속성 X, _새 탭 열기_(target=_blank).
+  //   다운로드가 아니라 탐색(navigation)이라 차단 안 걸림. 새 탭에서 브라우저/OS 가
+  //   알아서 표시(pdf·이미지·텍스트) 하거나 사용자가 저장. inline stream URL 사용.
+  const rows = files.map(f => {
+    const url = apiClient.getPhotoUrl ? apiClient.getPhotoUrl(null, null, f.id) : "#";
+    return `<a class="gv-file" href="${url}" target="_blank" rel="noopener">` +
+      `<span class="gv-file-ico">${_fileIcon(f.filename, f.type)}</span>` +
+      `<span class="gv-file-name">${_esc(f.filename || "파일")}</span>` +
+      `<span class="gv-file-size">${_fmtSize(f.size)}</span>` +
+      `<span class="gv-file-dl">↗</span>` +
+    `</a>`;
+  }).join("");
+  const sec = document.createElement("div");
+  sec.className = "gv-files";
+  sec.innerHTML = `<div class="gv-files-head">📎 파일 ${files.length}개</div>` +
+                  `<div class="gv-files-list">${rows}</div>`;
+  root.appendChild(sec);
+}
+
 function _renderHeader(state) {
   const folderName = state.get("folderName") || "공유 앨범";
   const dateRange = state.get("dateRange") || "";
@@ -359,6 +404,9 @@ export const gridView = {
       const endEl = container.querySelector("#gv-end");
       if (endEl && initial.length > 0) endEl.hidden = false;
     }
+
+    // 칸4-C: 공유박스 게스트(혼합 앨범) — 사진 격자 아래 '파일' 섹션. (cbx-box 에서만)
+    if (document.body.classList.contains("cbx-box")) _appendBoxFiles(container);
 
     // 복원: 레이아웃 후 스크롤 위치 되돌리기 (맨위로 X). 더블 rAF 로 layout flush 후.
     if (restoring) {
