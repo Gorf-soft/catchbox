@@ -15,9 +15,19 @@ import { floatingMenu }    from "../core/floating-menu.js";
 import { thumbGridCell }   from "../components/thumb-grid-cell.js";
 import { justifiedLayout } from "../core/justified-layout.js";
 import { shareCart }       from "../core/share-cart.js";
+import { getLocalFilter }  from "../core/local-adapter.js";
 
 // 로컬 hub 에서만 ＋담기 노출 (게스트 격자엔 없음)
 const _isLocalHub = () => document.body.classList.contains("cbx-local");
+
+// 풀스크린 진입 시 격자 상태 스냅샷 → 닫고 돌아올 때 _스크롤·로드상태 복원_ (맨위로 X). 2026-06-02
+let _savedSnapshot = null;
+function _filterSig(state) {
+  let f = "{}";
+  try { f = JSON.stringify(getLocalFilter() || {}); } catch (_) {}
+  const sub = (state && state.get && state.get("currentSubfolder")) || "";
+  return f + "|" + sub;
+}
 
 // 전달(공유박스 담기) 아이콘 — "이 사진을 전달" 의미. 담김=체크.
 const FWD_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg>';
@@ -181,6 +191,13 @@ function _bindCells(gridEl, state) {
       }
       const all = (window._gridState || []).map(p => p.id);
       const idx = all.indexOf(photoId);
+      // 풀스크린 닫고 돌아올 때 현재 위치로 복귀하도록 스냅샷 저장.
+      _savedSnapshot = {
+        photos: (window._gridState || []).slice(),
+        page: _page, hasMore: _hasMore,
+        filterSig: _filterSig(state),
+        scroll: window.scrollY || window.pageYOffset || 0,
+      };
       const { viewRouter } = await import("../core/view-router.js");
       viewRouter.switch("fullscreen", { startIdx: Math.max(0, idx) });
     });
@@ -281,10 +298,13 @@ export const gridView = {
   async mount(container, state, params = {}) {
     _mounted = container;
     _state = state;
-    _page = 1;
-    _hasMore = true;
+    // 풀스크린에서 돌아왔고 필터가 같으면 _복원 모드_ (로드된 목록·스크롤) → 맨위로 안 감.
+    const restoring = !!(_savedSnapshot && _isLocalHub()
+                         && _savedSnapshot.filterSig === _filterSig(state));
+    _page = restoring ? _savedSnapshot.page : 1;
+    _hasMore = restoring ? _savedSnapshot.hasMore : true;
     _lastScrollTop = 0;
-    state.set({ photos: [], scrollDirection: "idle" });
+    state.set({ photos: restoring ? _savedSnapshot.photos.slice() : [], scrollDirection: "idle" });
 
     // 하위 폴더 메타가 아직 없으면 1회 fetch (cover-view 의 책임을 흡수)
     if (!state.get("subfolders") || state.get("subfolders").length === 0) {
@@ -323,9 +343,14 @@ export const gridView = {
       });
     });
 
-    // 초기 50장 + 즉시 렌더
-    await _loadMore(state);
-    const initial = state.get("photos") || [];
+    // 초기 렌더 — 복원이면 저장된 _전체_ 목록, 아니면 page1 로드
+    let initial;
+    if (restoring) {
+      initial = _savedSnapshot.photos.slice();
+    } else {
+      await _loadMore(state);
+      initial = state.get("photos") || [];
+    }
     window._gridState = initial;
     _appendCells(container, state.get("token"), state.get("key"), initial, state);
 
@@ -333,6 +358,15 @@ export const gridView = {
       const endEl = container.querySelector("#gv-end");
       if (endEl && initial.length > 0) endEl.hidden = false;
     }
+
+    // 복원: 레이아웃 후 스크롤 위치 되돌리기 (맨위로 X). 더블 rAF 로 layout flush 후.
+    if (restoring) {
+      const sc = _savedSnapshot.scroll || 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try { window.scrollTo(0, sc); } catch (_) {}
+      }));
+    }
+    _savedSnapshot = null;   // 1회용
 
     // floating menu
     const allowUpload = !!state.get("allowUpload");

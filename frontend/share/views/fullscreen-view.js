@@ -1146,8 +1146,13 @@ export const fullscreenView = {
 
     // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {
-      if (e.key === "Escape") _onAction("close");
-      else if (e.key === "ArrowLeft") _goPrev();
+      // 입력칸 포커스 중엔 가로채지 않음 (Backspace 오작동 방지)
+      const t = e.target;
+      const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (e.key === "Escape" || (e.key === "Backspace" && !typing)) {
+        e.preventDefault();   // Backspace 브라우저 뒤로가기 방지
+        _onAction("close");
+      } else if (e.key === "ArrowLeft") _goPrev();
       else if (e.key === "ArrowRight") _goNext();
     };
     window.addEventListener("keydown", _onKeyDown);
