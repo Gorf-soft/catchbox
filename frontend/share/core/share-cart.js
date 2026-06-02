@@ -9,6 +9,7 @@
 const KEY = "cbx_share_cart";
 let _ids = [];
 let _subs = [];
+let _mode = false;   // 담기(선택) 모드 — _세션 한정_(영속 X). 켜지면 썸네일 클릭=토글.
 
 function _load() {
   try { _ids = JSON.parse(localStorage.getItem(KEY) || "[]"); }
@@ -20,7 +21,7 @@ function _save() {
   _notify();
 }
 function _notify() {
-  _subs.forEach(cb => { try { cb(_ids.slice()); } catch (_) {} });
+  _subs.forEach(cb => { try { cb(_ids.slice(), _mode); } catch (_) {} });
 }
 _load();
 
@@ -36,9 +37,12 @@ export const shareCart = {
     if (i >= 0) { _ids.splice(i, 1); _save(); }
   },
   toggle(id) { this.has(id) ? this.remove(id) : this.add(id); return this.has(id); },
-  clear() { if (_ids.length) { _ids = []; _save(); } },
+  clear() { _mode = false; if (_ids.length) { _ids = []; _save(); } else { _notify(); } },
   ids() { return _ids.slice(); },
   count() { return _ids.length; },
+  // 담기(선택) 모드 — 켜지면 썸네일 클릭=담기 토글, 끄면 클릭=풀스크린.
+  mode() { return _mode; },
+  setMode(on) { on = !!on; if (on !== _mode) { _mode = on; _notify(); } },
   /** 구독 — 즉시 1회 호출 + 변경 시. 해제 함수 반환. */
   subscribe(cb) {
     _subs.push(cb);

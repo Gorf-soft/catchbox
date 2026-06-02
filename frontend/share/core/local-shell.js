@@ -67,10 +67,21 @@ function _installShareCartBar() {
     bar.querySelector(".cbx-cart-make").addEventListener("click", _openShareCreate);
   }
   const countEl = bar.querySelector(".cbx-cart-count b");
-  shareCart.subscribe((ids) => {
+  shareCart.subscribe((ids, mode) => {
     if (countEl) countEl.textContent = ids.length;
     bar.classList.toggle("show", ids.length > 0);
+    // 담기 모드 = body 클래스 (격자 ➤ 버튼 숨김 + 셀 전체 클릭 커서). grid-view 가 클릭 처리.
+    document.body.classList.toggle("cbx-cart-mode", !!mode);
   });
+  // Esc = 담기 모드 해제 (cart 는 유지 → 사진 다시 열어볼 수 있음). 모달 열렸을 땐 모달이 먼저.
+  if (!window._cbxCartEsc) {
+    window._cbxCartEsc = (e) => {
+      if (e.key === "Escape" && shareCart.mode() && !document.getElementById("cbx-share-modal")) {
+        shareCart.setMode(false);
+      }
+    };
+    window.addEventListener("keydown", window._cbxCartEsc);
+  }
 }
 
 // 공유박스 만들기 모달 (담은 묶음 → 이름 → /main/share/create)

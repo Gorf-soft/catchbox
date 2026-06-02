@@ -19,14 +19,24 @@ import { shareCart }       from "../core/share-cart.js";
 // 로컬 hub 에서만 ＋담기 노출 (게스트 격자엔 없음)
 const _isLocalHub = () => document.body.classList.contains("cbx-local");
 
-// 담기 변경 시 현재 격자의 ＋담기 버튼 상태 동기화 (비우기/만들기 후 표시 갱신)
+// 전달(공유박스 담기) 아이콘 — "이 사진을 전달" 의미. 담김=체크.
+const FWD_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg>';
+const CHECK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.2l-3.5-3.5L4 14.2 9 19 20 8l-1.5-1.5z"/></svg>';
+
+// 담기 변경 시 현재 격자 동기화 (비우기/만들기 후 갱신).
+//   🔴 즐겨찾기(is-fav) 테두리도 매번 재확정 → 담아도 노란 테두리 안 사라지게.
 shareCart.subscribe(() => {
   document.querySelectorAll(".gv-cell .gv-cart").forEach(btn => {
-    const pid = btn.parentElement && btn.parentElement.dataset.photoId;
+    const cell = btn.parentElement;
+    const pid = cell && cell.dataset.photoId;
     const inn = !!(pid && shareCart.has(pid));
     btn.classList.toggle("in", inn);
-    btn.textContent = inn ? "✓" : "＋";
-    if (btn.parentElement) btn.parentElement.classList.toggle("in-cart", inn);
+    btn.innerHTML = inn ? CHECK_SVG : FWD_SVG;
+    if (cell) {
+      cell.classList.toggle("in-cart", inn);
+      const p = (window._gridState || []).find(x => String(x.id) === String(pid));
+      cell.classList.toggle("is-fav", !!(p && p.isFavorite));
+    }
   });
 });
 
@@ -128,45 +138,23 @@ function _appendCells(container, token, key, photos, state) {
 function _bindCells(gridEl, state) {
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
-    // 로컬: 셀 오버레이 버튼 — ⭐즐겨찾기(좌상단) + ＋담기(우상단). 게스트엔 없음.
+    // 로컬: ⭐즐겨찾기 = _테두리 색만_ (버튼 X, 토글은 풀스크린) + 전달(담기) 버튼.
     if (_isLocalHub()) {
       const pid = el.dataset.photoId;
-      // ⭐ 즐겨찾기 — 격자에서 바로 토글 + 상태 표시(금별=이미 찜). 좌상단.
-      if (!el.querySelector(".gv-fav")) {
-        const p0 = (window._gridState || []).find(x => String(x.id) === String(pid));
-        const fav0 = !!(p0 && p0.isFavorite);
-        const fbtn = document.createElement("button");
-        fbtn.type = "button";
-        fbtn.className = "gv-fav" + (fav0 ? " on" : "");
-        fbtn.title = "즐겨찾기";
-        fbtn.textContent = fav0 ? "★" : "☆";
-        fbtn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          if (!apiClient.setFavorite) return;
-          const cur = (window._gridState || []).find(x => String(x.id) === String(pid));
-          const next = !(cur && cur.isFavorite);
-          fbtn.textContent = next ? "★" : "☆";
-          fbtn.classList.toggle("on", next);
-          try { await apiClient.setFavorite(pid, next); if (cur) cur.isFavorite = next; }
-          catch (err) {
-            fbtn.textContent = next ? "☆" : "★";   // 실패 시 되돌림
-            fbtn.classList.toggle("on", !next);
-          }
-        });
-        el.appendChild(fbtn);
-      }
-      // ＋담기 (공유박스 cart). 우상단.
+      // 즐겨찾기 표시 = 테두리 (버튼 안 박음 — 사용자 명시 2026-06-02)
+      const p0 = (window._gridState || []).find(x => String(x.id) === String(pid));
+      el.classList.toggle("is-fav", !!(p0 && p0.isFavorite));
+      // 전달(공유박스 담기) — hover 노출, 담김=체크+녹색테두리. 우상단.
       if (!el.querySelector(".gv-cart")) {
         const cbtn = document.createElement("button");
         cbtn.type = "button";
         cbtn.className = "gv-cart" + (shareCart.has(pid) ? " in" : "");
-        cbtn.title = "공유박스에 담기";
-        cbtn.textContent = shareCart.has(pid) ? "✓" : "＋";
+        cbtn.title = "공유박스에 담기 (전달)";
+        cbtn.innerHTML = shareCart.has(pid) ? CHECK_SVG : FWD_SVG;
         cbtn.addEventListener("click", (e) => {
           e.stopPropagation();
+          shareCart.setMode(true);          // ➤ = 담기 모드 진입 (이후 셀 전체 클릭으로 토글)
           const now = shareCart.toggle(pid);
-          cbtn.classList.toggle("in", now);
-          cbtn.textContent = now ? "✓" : "＋";
           el.classList.toggle("in-cart", now);
         });
         el.appendChild(cbtn);
@@ -175,6 +163,12 @@ function _bindCells(gridEl, state) {
     }
     el.addEventListener("click", async (e) => {
       const photoId = e.currentTarget.dataset.photoId;
+      // 담기 모드: 썸네일 아무 곳이나 클릭 = 담기 토글 (작은 버튼 조준 불필요).
+      if (_isLocalHub() && shareCart.mode()) {
+        const now = shareCart.toggle(photoId);
+        e.currentTarget.classList.toggle("in-cart", now);
+        return;
+      }
       if (state.get("selectMode")) {
         const sel = new Set(state.get("selected") || []);
         if (sel.has(photoId)) sel.delete(photoId);

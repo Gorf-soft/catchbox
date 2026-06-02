@@ -15,13 +15,17 @@ import { apiClient } from "../core/api-client.js";
 import { getLocalFilter } from "../core/local-adapter.js";
 import { shareCart } from "../core/share-cart.js";
 
-// 담기 변경 시 리스트의 ＋담기 버튼 동기화 (비우기/만들기 후)
+// 전달(공유박스 담기) 아이콘 — 격자와 동일 (의미: 이 파일을 전달).
+const FWD_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg>';
+const CHECK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.2l-3.5-3.5L4 14.2 9 19 20 8l-1.5-1.5z"/></svg>';
+
+// 담기 변경 시 리스트의 전달 버튼 동기화 (비우기/만들기 후)
 shareCart.subscribe(() => {
   document.querySelectorAll(".dl-row .dl-cart").forEach(btn => {
     const id = btn.closest(".dl-row") && btn.closest(".dl-row").dataset.id;
     const inn = !!(id && shareCart.has(id));
     btn.classList.toggle("in", inn);
-    btn.textContent = inn ? "✓" : "＋";
+    btn.innerHTML = inn ? CHECK_SVG : FWD_SVG;
   });
 });
 
@@ -151,7 +155,7 @@ function _rowHtml(it) {
       <span class="dl-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
       <span class="dl-date">${_fmtDate(it.takenAt || it.addedAt)}</span>
       <span class="dl-size">${_fmtBytes(it.size)}</span>
-      <button class="dl-cart${shareCart.has(it.id) ? " in" : ""}" data-act="cart" aria-label="담기" title="공유박스에 담기">${shareCart.has(it.id) ? "✓" : "＋"}</button>
+      <button class="dl-cart${shareCart.has(it.id) ? " in" : ""}" data-act="cart" aria-label="담기" title="공유박스에 담기 (전달)">${shareCart.has(it.id) ? CHECK_SVG : FWD_SVG}</button>
       <button class="dl-more" data-act="more" aria-label="더보기">⋯</button>
     </div>`;
 }
@@ -225,7 +229,7 @@ function _bind() {
       const btn = e.currentTarget;
       const now = shareCart.toggle(id);
       btn.classList.toggle("in", now);
-      btn.textContent = now ? "✓" : "＋";
+      btn.innerHTML = now ? CHECK_SVG : FWD_SVG;
     });
     row.addEventListener("click", () => _activate(item, type));
   });

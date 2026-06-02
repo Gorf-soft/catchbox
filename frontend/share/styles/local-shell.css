@@ -405,31 +405,37 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 .cbx-sm-ok:disabled { opacity: 0.5; cursor: default; }
 
 /* 격자 셀 ＋담기 (hover 노출, 담김=녹색 체크) */
+/* 전달(공유박스 담기) 버튼 — hover 노출, 담김=녹색 체크. (버튼은 전달만, 즐겨찾기는 테두리) */
 .gv-cart {
   position: absolute; top: 8px; right: 8px; z-index: 3; padding: 0;
-  width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
-  background: rgba(0, 0, 0, 0.5); color: #fff; font-size: 15px; line-height: 26px; text-align: center;
+  width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(0, 0, 0, 0.55); color: #fff;
+  display: flex; align-items: center; justify-content: center;
   opacity: 0; transition: opacity .12s ease, background .12s ease;
 }
 .gv-cell:hover .gv-cart { opacity: 1; }
-.gv-cart.in { opacity: 1; background: #2e7d32; }
-.gv-cell.in-cart { outline: 3px solid #2e7d32; outline-offset: -3px; }
 
-/* 격자 셀 ⭐즐겨찾기 (좌상단, 찜=금별 항상 표시) */
-.gv-fav {
-  position: absolute; top: 8px; left: 8px; z-index: 3; padding: 0;
-  width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
-  background: rgba(0, 0, 0, 0.5); color: #fff; font-size: 14px; line-height: 26px; text-align: center;
-  opacity: 0; transition: opacity .12s ease;
+/* 🔴 상태 = 채널 분리 (2026-06-02 사용자):
+     · 즐겨찾기 = 금색 _테두리_ (담겨도 유지 → 길 안 잃음)
+     · 담김 = 썸네일 _흑백_ + _중앙 체크_(배경색 없음). 녹색테두리·녹색배경 폐기.
+   둘 다여도 겹쳐 보임(금테두리 + 흑백 + 체크). */
+.gv-cell.is-fav  { outline: 3px solid #f4b400; outline-offset: -3px; }
+/* 🔴 담김 표시 = _중앙 체크만_ (색상 변화 없음 — grayscale 인지부조화/멀미로 폐기 2026-06-02).
+   색을 안 건드리니 즐겨찾기 노란 테두리도 자연히 유지. */
+.gv-cell.in-cart::after {
+  content: "✓"; position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  color: #fff; font-size: 46px; font-weight: 800; line-height: 1;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); z-index: 4; pointer-events: none;
 }
-.gv-cell:hover .gv-fav { opacity: 1; }
-.gv-fav.on { opacity: 1; color: #ffce4d; }   /* 즐겨찾기 = 금별, 항상 보임 */
+/* 담기 모드: 셀 전체가 클릭 타겟(포인터). ➤ 는 hover 로 _계속 노출_(담는 법 안내 유지). */
+body.cbx-cart-mode .gv-cell { cursor: pointer; }
 
 /* 리스트 행 ＋담기 */
 .dl-cart {
   flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--rail-border);
-  background: transparent; cursor: pointer; font-size: 15px; line-height: 1;
-  color: var(--rail-sub); border-radius: 6px;
+  background: transparent; cursor: pointer; color: var(--rail-sub); border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
   transition: background .12s ease, color .12s ease, border-color .12s ease;
 }
 .dl-cart:hover { background: var(--rail-hover-bg); }
