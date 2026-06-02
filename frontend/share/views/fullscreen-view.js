@@ -57,6 +57,7 @@ let _onWheel = null;
 let _onPanMove = null;   // 줌 상태 좌클릭 드래그 = 팬 (2026-06-02 버그수정)
 let _onPanUp = null;
 let _panMoved = false;   // 드래그로 실제 이동했는지 → 직후 click(메뉴토글) 무시용
+let _nativeFs = false;   // pywebview 창 전체화면(Enter) 상태 — JS 가 추적(w.fullscreen 불안정)
 let _hideTimer = null;
 
 function _esc(s) {
@@ -703,7 +704,33 @@ function _goPrev() {
   }
 }
 
-// 전체화면 = OS 창 기본 동작(최대화 버튼)에 통일 (커스텀 풀스크린 폐기 — 프레임 잔존·버그).
+// 반디뷰식 _프레임 없는_ 전체화면 — pywebview toggle_fullscreen 브리지. (2026-06-02)
+//   창 자체를 frameless 전체화면 토글 + body.cbx-native-fs 로 사이드바·담기바 숨겨
+//   사진이 화면 가장자리까지. 상태는 _nativeFs 로 JS 추적(w.fullscreen 버전 불안정).
+function _fsToggleBridge() {
+  return !!(window.pywebview && window.pywebview.api && window.pywebview.api.toggle_fullscreen);
+}
+function _toggleNativeFullscreen() {
+  if (_fsToggleBridge()) {
+    try { window.pywebview.api.toggle_fullscreen(); } catch (_) {}
+    _nativeFs = !_nativeFs;
+    document.body.classList.toggle("cbx-native-fs", _nativeFs);
+  } else {
+    // 브라우저(?local=1) 폴백 — HTML Fullscreen API
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} return; }
+    const el = (_container && _container.querySelector(".fs-root")) || document.documentElement;
+    try { el.requestFullscreen && el.requestFullscreen(); } catch (_) {}
+  }
+}
+function _exitNativeFullscreen() {
+  if (_nativeFs) {
+    if (_fsToggleBridge()) { try { window.pywebview.api.toggle_fullscreen(); } catch (_) {} }
+    _nativeFs = false;
+    document.body.classList.remove("cbx-native-fs");
+  }
+  if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} }
+}
+function _inNativeFs() { return _nativeFs || !!document.fullscreenElement; }
 
 // 액션 dispatch
 async function _onAction(act) {
@@ -1152,9 +1179,13 @@ export const fullscreenView = {
       const t = e.target;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if (typing) return;
-      if (e.key === "Escape" || e.key === "Backspace") {
+      if (e.key === "Enter") {           // Enter = 프레임 없는 전체화면 토글
+        e.preventDefault();
+        _toggleNativeFullscreen();
+      } else if (e.key === "Escape" || e.key === "Backspace") {
         e.preventDefault();              // Backspace 브라우저 뒤로가기 방지
-        _onAction("close");
+        if (_inNativeFs()) _exitNativeFullscreen();   // 전체화면 중이면 해제만(뷰어 유지)
+        else _onAction("close");
       } else if (e.key === "ArrowLeft") _goPrev();
       else if (e.key === "ArrowRight") _goNext();
     };
@@ -1187,6 +1218,7 @@ export const fullscreenView = {
   },
 
   unmount() {
+    _exitNativeFullscreen();   // 전체화면 중 닫으면 함께 해제
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     if (_onPanMove) window.removeEventListener("mousemove", _onPanMove);
     if (_onPanUp) window.removeEventListener("mouseup", _onPanUp);

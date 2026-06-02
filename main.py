@@ -861,6 +861,19 @@ class _V4WindowBridge:
             logger.exception("set_fullscreen failed")
             return False
 
+    def toggle_fullscreen(self):
+        """순수 토글 — pywebview 창 _프레임 없는_ 전체화면 on/off (반디뷰식 몰입 모드).
+        w.fullscreen 속성이 버전별 불안정하므로 _상태는 JS(_nativeFs)가 추적_,
+        여기선 그냥 toggle 만 호출. (2026-06-02 풀스크린 뷰어 Enter)"""
+        try:
+            w = self._w()
+            if w and hasattr(w, "toggle_fullscreen"):
+                w.toggle_fullscreen()
+                return True
+        except Exception:
+            logger.exception("toggle_fullscreen failed")
+        return False
+
     # STAGE 3-C: 네이티브 폴더 선택기 — CatchBox "폴더 추가" 에서 호출.
     # 반환: 선택된 폴더 절대경로 (문자열) 또는 취소 시 None.
     def pick_folder(self, title: str = "폴더 선택"):

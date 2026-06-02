@@ -431,6 +431,18 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 /* 담기 모드: 셀 전체가 클릭 타겟(포인터). ➤ 는 hover 로 _계속 노출_(담는 법 안내 유지). */
 body.cbx-cart-mode .gv-cell { cursor: pointer; }
 
+/* 프레임 없는 전체화면(Enter) = 사이드바·담기바 숨겨 사진 가장자리까지. (2026-06-02) */
+body.cbx-native-fs .cbx-sidebar { display: none; }
+body.cbx-native-fs #app { padding-left: 0; }
+body.cbx-native-fs #cbx-cart-bar { display: none; }
+
+/* 🔴 풀스크린 뷰어 정리 (로컬) — 유튜브 전체화면처럼 사진/영상만 딱. 2026-06-02
+   · 좌/우 invisible 화살표 레이어 제거 (로컬은 휠·키보드 네비라 _안 씀_ → 캡처 시 잡히던 레이어 정리)
+   · 버튼 포커스 외곽선(테두리 라인) 제거 (마우스 클릭 시 거슬리던 선) */
+body.cbx-local .fs-arrow { display: none !important; }
+body.cbx-local .fs-root button:focus:not(:focus-visible) { outline: none; }
+body.cbx-local .fs-photo:focus, body.cbx-local .fs-stage:focus { outline: none; }
+
 
 /* 리스트 행 ＋담기 */
 .dl-cart {
