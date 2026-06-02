@@ -14,6 +14,21 @@ import { apiClient }       from "../core/api-client.js";
 import { floatingMenu }    from "../core/floating-menu.js";
 import { thumbGridCell }   from "../components/thumb-grid-cell.js";
 import { justifiedLayout } from "../core/justified-layout.js";
+import { shareCart }       from "../core/share-cart.js";
+
+// 로컬 hub 에서만 ＋담기 노출 (게스트 격자엔 없음)
+const _isLocalHub = () => document.body.classList.contains("cbx-local");
+
+// 담기 변경 시 현재 격자의 ＋담기 버튼 상태 동기화 (비우기/만들기 후 표시 갱신)
+shareCart.subscribe(() => {
+  document.querySelectorAll(".gv-cell .gv-cart").forEach(btn => {
+    const pid = btn.parentElement && btn.parentElement.dataset.photoId;
+    const inn = !!(pid && shareCart.has(pid));
+    btn.classList.toggle("in", inn);
+    btn.textContent = inn ? "✓" : "＋";
+    if (btn.parentElement) btn.parentElement.classList.toggle("in-cart", inn);
+  });
+});
 
 let _mounted = null;
 let _state = null;   // mount 시 보관 — prependItems(실시간 차오름) 에서 사용
@@ -113,6 +128,24 @@ function _appendCells(container, token, key, photos, state) {
 function _bindCells(gridEl, state) {
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
+    // 로컬: ＋담기 버튼 (공유박스 cart). 게스트엔 없음.
+    if (_isLocalHub() && !el.querySelector(".gv-cart")) {
+      const pid = el.dataset.photoId;
+      const cbtn = document.createElement("button");
+      cbtn.type = "button";
+      cbtn.className = "gv-cart" + (shareCart.has(pid) ? " in" : "");
+      cbtn.title = "공유박스에 담기";
+      cbtn.textContent = shareCart.has(pid) ? "✓" : "＋";
+      cbtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const now = shareCart.toggle(pid);
+        cbtn.classList.toggle("in", now);
+        cbtn.textContent = now ? "✓" : "＋";
+        el.classList.toggle("in-cart", now);
+      });
+      el.appendChild(cbtn);
+      if (shareCart.has(pid)) el.classList.add("in-cart");
+    }
     el.addEventListener("click", async (e) => {
       const photoId = e.currentTarget.dataset.photoId;
       if (state.get("selectMode")) {

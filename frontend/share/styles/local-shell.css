@@ -359,6 +359,72 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 .dl-pv-close:hover, .dl-pv-dl:hover { background: var(--rail-hover-bg); }
 .dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
 
+/* ── 공유박스 담기 (cart) — 2026-06-02 칸2 ── */
+/* 하단 플로팅 바 (담은 게 있을 때만) */
+#cbx-cart-bar {
+  position: fixed; left: 50%; bottom: 24px;
+  transform: translateX(-50%) translateY(20px);
+  display: none; align-items: center; gap: 16px;
+  background: var(--rail-active-text); color: var(--rail-bg);   /* 반전 스낵바 = 눈에 띔 */
+  padding: 9px 10px 9px 18px; border-radius: 999px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.38); z-index: 1150;
+  opacity: 0; transition: opacity .18s ease, transform .18s ease;
+}
+#cbx-cart-bar.show { display: flex; opacity: 1; transform: translateX(-50%) translateY(0); }
+.cbx-cart-count { font-size: 14px; font-weight: 600; }
+.cbx-cart-acts { display: flex; gap: 6px; }
+.cbx-cart-clear, .cbx-cart-make {
+  border: 0; cursor: pointer; border-radius: 999px; font-size: 13px; padding: 8px 16px;
+}
+.cbx-cart-clear { background: transparent; color: var(--rail-bg); opacity: 0.65; }
+.cbx-cart-clear:hover { opacity: 1; }
+.cbx-cart-make { background: var(--rail-bg); color: var(--rail-active-text); font-weight: 700; }
+
+/* 공유박스 만들기 모달 */
+#cbx-share-modal {
+  position: fixed; inset: 0; z-index: 1300; background: rgba(0,0,0,0.5);
+  display: flex; align-items: center; justify-content: center;
+}
+.cbx-sm-card {
+  background: var(--rail-bg); color: var(--rail-text);
+  border: 1px solid var(--rail-border); border-radius: 16px;
+  padding: 24px; width: min(92vw, 380px); box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+}
+.cbx-sm-title { font-size: 17px; font-weight: 700; }
+.cbx-sm-sub { font-size: 13px; color: var(--rail-sub); margin-top: 4px; }
+.cbx-sm-input {
+  width: 100%; box-sizing: border-box; margin-top: 16px; padding: 11px 14px;
+  border: 1px solid var(--rail-border); border-radius: 10px;
+  background: transparent; color: var(--rail-text); font-size: 14px;
+}
+.cbx-sm-input:focus { outline: none; border-color: var(--rail-active-text); }
+.cbx-sm-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.cbx-sm-cancel, .cbx-sm-ok { border: 0; cursor: pointer; border-radius: 10px; padding: 9px 18px; font-size: 14px; }
+.cbx-sm-cancel { background: transparent; color: var(--rail-sub); border: 1px solid var(--rail-border); }
+.cbx-sm-ok { background: var(--rail-active-text); color: var(--rail-bg); font-weight: 700; }
+.cbx-sm-ok:disabled { opacity: 0.5; cursor: default; }
+
+/* 격자 셀 ＋담기 (hover 노출, 담김=녹색 체크) */
+.gv-cart {
+  position: absolute; top: 8px; right: 8px; z-index: 3; padding: 0;
+  width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(0, 0, 0, 0.5); color: #fff; font-size: 15px; line-height: 26px; text-align: center;
+  opacity: 0; transition: opacity .12s ease, background .12s ease;
+}
+.gv-cell:hover .gv-cart { opacity: 1; }
+.gv-cart.in { opacity: 1; background: #2e7d32; }
+.gv-cell.in-cart { outline: 3px solid #2e7d32; outline-offset: -3px; }
+
+/* 리스트 행 ＋담기 */
+.dl-cart {
+  flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--rail-border);
+  background: transparent; cursor: pointer; font-size: 15px; line-height: 1;
+  color: var(--rail-sub); border-radius: 6px;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.dl-cart:hover { background: var(--rail-hover-bg); }
+.dl-cart.in { background: #2e7d32; color: #fff; border-color: transparent; }
+
 /* ── 설정 팝오버 (테마 등 — 자주 안 쓰는 기능은 펼침형) ──
    사이드바 overflow:hidden 에 안 잘리게 body 에 부착 + fixed. */
 .cbx-settings-pop {

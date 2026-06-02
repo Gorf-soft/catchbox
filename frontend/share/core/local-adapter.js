@@ -183,6 +183,32 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // ── 공유박스 (담기 → 박스). idsLike = item_id 배열. (2026-06-02 칸2/칸3) ──
+  apiClient.createShare = async (name, idsLike) => {
+    const r = await fetch("/api/main/share/create", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name || "", ids: (idsLike || []).map(Number) }),
+    });
+    return r.json();
+  };
+  apiClient.listShares = async () => {
+    const r = await fetch("/api/main/share/list", { cache: "no-store" });
+    return r.json();
+  };
+  apiClient.removeShare = async (idLike) => {
+    const r = await fetch("/api/main/share/remove", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike) }),
+    });
+    return r.json();
+  };
+  apiClient.renameShare = async (idLike, name) => {
+    const r = await fetch("/api/main/share/rename", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike), name: name || "" }),
+    });
+    return r.json();
+  };
   // ⬇ 다운로드 — 원본을 Downloads 폴더로 복사 (pywebview <a download> 무시 회피). idLike = item_id.
   apiClient.downloadToDownloads = async (idLike) => {
     const r = await fetch("/api/main/download", {

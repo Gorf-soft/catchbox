@@ -16,6 +16,7 @@ import { apiClient }     from "./api-client.js";
 import { stateStore }    from "./state-store.js";
 import { viewRouter }    from "./view-router.js";
 import { setLocalFilter, getLocalFilter } from "./local-adapter.js";
+import { shareCart }     from "./share-cart.js";
 
 const COLLAPSE_KEY = "cbx_hub_collapsed";
 const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
@@ -46,6 +47,76 @@ function _toast(msg) {
   t.classList.add("show");
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.remove("show"), 1700);
+}
+
+// ── 공유박스 담기 바 (하단 플로팅, 담은 게 있을 때만) — 2026-06-02 칸2 ──
+function _installShareCartBar() {
+  let bar = document.getElementById("cbx-cart-bar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "cbx-cart-bar";
+    bar.innerHTML =
+      `<span class="cbx-cart-count">🧺 <b>0</b>개 담음</span>` +
+      `<div class="cbx-cart-acts">` +
+        `<button class="cbx-cart-clear" type="button">비우기</button>` +
+        `<button class="cbx-cart-make" type="button">공유박스 만들기</button>` +
+      `</div>`;
+    document.body.appendChild(bar);
+    bar.querySelector(".cbx-cart-clear").addEventListener("click", () => shareCart.clear());
+    bar.querySelector(".cbx-cart-make").addEventListener("click", _openShareCreate);
+  }
+  const countEl = bar.querySelector(".cbx-cart-count b");
+  shareCart.subscribe((ids) => {
+    if (countEl) countEl.textContent = ids.length;
+    bar.classList.toggle("show", ids.length > 0);
+  });
+}
+
+// 공유박스 만들기 모달 (담은 묶음 → 이름 → /main/share/create)
+function _openShareCreate() {
+  const ids = shareCart.ids();
+  if (!ids.length) { _toast("먼저 담아주세요"); return; }
+  document.getElementById("cbx-share-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-share-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">공유박스 만들기</div>` +
+      `<div class="cbx-sm-sub">${ids.length}개 담음</div>` +
+      `<input class="cbx-sm-input" type="text" maxlength="60" placeholder="박스 이름 (예: 엄마 환갑 사진)">` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel" type="button">취소</button>` +
+        `<button class="cbx-sm-ok" type="button">만들기</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const input = m.querySelector(".cbx-sm-input");
+  setTimeout(() => { try { input.focus(); } catch (_) {} }, 30);
+  const close = () => m.remove();
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-sm-cancel").addEventListener("click", close);
+  const submit = async () => {
+    const name = input.value.trim() || "공유박스";
+    const okBtn = m.querySelector(".cbx-sm-ok");
+    okBtn.disabled = true; okBtn.textContent = "만드는 중…";
+    try {
+      const r = await apiClient.createShare(name, ids);
+      if (r && r.ok) {
+        shareCart.clear();
+        close();
+        _toast(`‘${name}’ 공유박스 생성됨 (${r.count}개) — 공유 메뉴는 다음 단계`);
+      } else {
+        okBtn.disabled = false; okBtn.textContent = "만들기"; _toast("생성 실패");
+      }
+    } catch (e) {
+      okBtn.disabled = false; okBtn.textContent = "만들기"; _toast("생성 실패");
+    }
+  };
+  m.querySelector(".cbx-sm-ok").addEventListener("click", submit);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submit();
+    else if (e.key === "Escape") close();
+  });
 }
 
 // OS 타이틀바 다크/라이트 동기화 (Win32 DWM — Python 브릿지).
@@ -321,6 +392,8 @@ export function installLocalShell() {
 
   // 기본 활성 = 사진 (어댑터 기본 필터 type=photo 와 일치)
   _setActive("photo");
+
+  _installShareCartBar();
 
   // 채팅 도착 시 백엔드(_summon_hub_for_chat)가 evaluate_js 로 호출 → 채팅 뷰로 전환.
   //   이미 채팅 뷰면 skip (iframe 재로드 방지).

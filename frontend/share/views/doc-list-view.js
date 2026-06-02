@@ -13,6 +13,17 @@
 
 import { apiClient } from "../core/api-client.js";
 import { getLocalFilter } from "../core/local-adapter.js";
+import { shareCart } from "../core/share-cart.js";
+
+// 담기 변경 시 리스트의 ＋담기 버튼 동기화 (비우기/만들기 후)
+shareCart.subscribe(() => {
+  document.querySelectorAll(".dl-row .dl-cart").forEach(btn => {
+    const id = btn.closest(".dl-row") && btn.closest(".dl-row").dataset.id;
+    const inn = !!(id && shareCart.has(id));
+    btn.classList.toggle("in", inn);
+    btn.textContent = inn ? "✓" : "＋";
+  });
+});
 
 let _container = null;
 let _state = null;
@@ -140,6 +151,7 @@ function _rowHtml(it) {
       <span class="dl-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
       <span class="dl-date">${_fmtDate(it.takenAt || it.addedAt)}</span>
       <span class="dl-size">${_fmtBytes(it.size)}</span>
+      <button class="dl-cart${shareCart.has(it.id) ? " in" : ""}" data-act="cart" aria-label="담기" title="공유박스에 담기">${shareCart.has(it.id) ? "✓" : "＋"}</button>
       <button class="dl-more" data-act="more" aria-label="더보기">⋯</button>
     </div>`;
 }
@@ -207,6 +219,13 @@ function _bind() {
     row.querySelector('[data-act="more"]').addEventListener("click", (e) => {
       e.stopPropagation();
       _openMore(item, e.currentTarget);
+    });
+    row.querySelector('[data-act="cart"]').addEventListener("click", (e) => {
+      e.stopPropagation();
+      const btn = e.currentTarget;
+      const now = shareCart.toggle(id);
+      btn.classList.toggle("in", now);
+      btn.textContent = now ? "✓" : "＋";
     });
     row.addEventListener("click", () => _activate(item, type));
   });
