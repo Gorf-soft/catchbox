@@ -307,6 +307,10 @@ export function installLocalShell() {
           _setActive("photo");
           await viewRouter.switch("grid");
           window.scrollTo({ top: 0 });
+        } else if (r && r.error === "inside_existing") {
+          _toast(`‘${r.label}’ 박스에 이미 포함된 폴더예요`);
+        } else if (r && r.error === "contains_existing") {
+          _toast(`이미 추가된 ‘${r.label}’ 를 포함하는 폴더예요`);
         } else {
           _toast(r && r.error === "not_a_dir" ? "폴더가 아니에요" : "폴더 추가 실패");
         }

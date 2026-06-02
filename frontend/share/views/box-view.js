@@ -23,6 +23,15 @@ function _esc(s) {
 }
 function _fmtCount(n) { return (n || 0).toLocaleString("ko-KR") + "장"; }
 
+// 폴더 추가 실패 사유 → 안내 메시지 (중첩 출처 거부 포함).
+function _addErrMsg(r) {
+  const e = r && r.error;
+  if (e === "inside_existing")   return `‘${r.label}’ 박스에 이미 포함된 폴더예요`;
+  if (e === "contains_existing") return `이미 추가된 ‘${r.label}’ 를 포함하는 폴더예요`;
+  if (e === "not_a_dir")         return "폴더가 아니에요";
+  return "폴더 추가 실패";
+}
+
 // #cbx-toast 재사용 (local-shell.css 정의, 로컬 모드에만 로드됨).
 function _toast(msg) {
   let t = document.getElementById("cbx-toast");
@@ -116,8 +125,7 @@ function _bind() {
     _toast("폴더 추가 중…");
     try {
       const r = await apiClient.addSource(path);
-      _toast(r && r.ok ? `‘${r.label}’ 추가됨 (${r.scanned}장)`
-                       : (r && r.error === "not_a_dir" ? "폴더가 아니에요" : "폴더 추가 실패"));
+      _toast(r && r.ok ? `‘${r.label}’ 추가됨 (${r.scanned}장)` : _addErrMsg(r));
     } catch (e) { console.warn("[box] addSource failed", e); _toast("폴더 추가 실패"); }
     _render();   // 목록 갱신 (새 박스 등장)
   });

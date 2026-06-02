@@ -455,6 +455,30 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
     """＋가져오기 → 폴더 추가 = add_source + 즉시 재귀 스캔 (path-only, 원본 불변).
     pywebview pick_folder 가 준 _실제 경로_. 멱등(이미 등록된 폴더면 기존 id). (Phase D-2d)"""
     idx = _get_index(request)
+
+    # 🔴 중첩 출처 방지 (2026-06-02): 이미 등록된 폴더의 _하위/상위_ 면 거부.
+    #   파일은 source 1개만 가질 수 있고(path UNIQUE) 부모는 재귀 스캔하므로,
+    #   중첩 박스는 부모/자식이 서로 파일을 뺏어가 0장이 되는 등 불안정 → 막고 안내.
+    #   (하위 폴더 사진은 어차피 부모 박스에서 이미 보임.) 동일 폴더는 멱등 통과(재스캔).
+    try:
+        import os as _os
+        new_norm = _os.path.normcase(_os.path.normpath(str(Path(path))))
+        for s in idx.get_sources():
+            sp = s.get("path") or ""
+            if not sp:
+                continue
+            ex = _os.path.normcase(_os.path.normpath(sp))
+            if new_norm == ex:
+                break  # 동일 폴더 = 멱등 (아래에서 재스캔)
+            if new_norm.startswith(ex + _os.sep):
+                return JSONResponse({"ok": False, "error": "inside_existing",
+                                     "label": s.get("label")}, status_code=409)
+            if ex.startswith(new_norm + _os.sep):
+                return JSONResponse({"ok": False, "error": "contains_existing",
+                                     "label": s.get("label")}, status_code=409)
+    except Exception:
+        pass  # 검사 실패해도 정상 추가 시도
+
     from backend.hub_scan import add_and_scan
     try:
         r = add_and_scan(idx, path)
