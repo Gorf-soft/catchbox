@@ -108,6 +108,9 @@ function _renderShell(folderName) {
           </button>
           <button class="fs-act fs-act-info" data-act="info" aria-label="파일 정보">
             <span class="fs-act-icon">ⓘ</span>
+          </button>
+          <button class="fs-act fs-act-fullscreen" data-act="fullscreen" aria-label="전체화면" id="fs-act-fullscreen" title="전체화면 (Enter)">
+            <span class="fs-act-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></span>
           </button>` : "";
   return `
     <div class="fs-root">
@@ -717,10 +720,11 @@ function _toggleNativeFullscreen() {
     document.body.classList.toggle("cbx-native-fs", _nativeFs);
   } else {
     // 브라우저(?local=1) 폴백 — HTML Fullscreen API
-    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} return; }
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} _updateFsBtnIcon(); return; }
     const el = (_container && _container.querySelector(".fs-root")) || document.documentElement;
     try { el.requestFullscreen && el.requestFullscreen(); } catch (_) {}
   }
+  _updateFsBtnIcon();
 }
 function _exitNativeFullscreen() {
   if (_nativeFs) {
@@ -729,8 +733,22 @@ function _exitNativeFullscreen() {
     document.body.classList.remove("cbx-native-fs");
   }
   if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} }
+  _updateFsBtnIcon();
 }
 function _inNativeFs() { return _nativeFs || !!document.fullscreenElement; }
+
+// 전체화면 버튼 아이콘: 평소=키우기(코너 브래킷), 전체화면 중=줄이기. (유튜브식)
+const _FS_ICON_ENTER = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>';
+const _FS_ICON_EXIT  = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>';
+function _updateFsBtnIcon() {
+  const btn = document.getElementById("fs-act-fullscreen");
+  if (!btn) return;
+  const ic = btn.querySelector(".fs-act-icon");
+  const on = _inNativeFs();
+  if (ic) ic.innerHTML = on ? _FS_ICON_EXIT : _FS_ICON_ENTER;
+  btn.setAttribute("aria-label", on ? "전체화면 끄기" : "전체화면");
+  btn.setAttribute("title", on ? "전체화면 끄기 (Esc)" : "전체화면 (Enter)");
+}
 
 // 액션 dispatch
 async function _onAction(act) {
@@ -834,6 +852,11 @@ async function _onAction(act) {
   }
   if (act === "info" && p) {
     _openInfoPanel(p);
+    return;
+  }
+  if (act === "fullscreen") {
+    // 유튜브식 ⛶ 버튼 = Enter 키와 동일 (일반 사용자용 진입점).
+    _toggleNativeFullscreen();
     return;
   }
   if (act === "share") {
