@@ -428,7 +428,7 @@ async def main_rescan(request: Request):
     경로 없는 소스(외장하드 분리 등)는 조용히 skip — DB 행 보존(재연결 시 복귀).
     changed=True 면 프론트가 격자 새로고침. (Phase D-2c-pre, 4.8 결함#1 해소)"""
     idx = _get_index(request)
-    from backend.hub_scan import scan_source
+    from backend.hub_scan import scan_source, app_base_skip_for
     before = idx.count_items(include_hidden=True)
     scanned = removed = 0
     sources = idx.get_sources()
@@ -436,7 +436,9 @@ async def main_rescan(request: Request):
         try:
             if not Path(s["path"]).is_dir():
                 continue
-            r = scan_source(idx, s["id"], s["path"])
+            # user 소스면 CatchBox 앱폴더 제외 (기본소스와 이중소유 방지). 2026-06-02
+            r = scan_source(idx, s["id"], s["path"],
+                            skip_subtree=app_base_skip_for(s["path"]))
             scanned += r.get("scanned", 0)
             removed += r.get("removed", 0)
         except Exception as e:
@@ -462,6 +464,10 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
     #   (하위 폴더 사진은 어차피 부모 박스에서 이미 보임.) 동일 폴더는 멱등 통과(재스캔).
     try:
         import os as _os
+        from backend.mobile_transfer import (
+            DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME,
+        )
+        default_labels = {DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME}
         new_norm = _os.path.normcase(_os.path.normpath(str(Path(path))))
         for s in idx.get_sources():
             sp = s.get("path") or ""
@@ -474,6 +480,10 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
                 return JSONResponse({"ok": False, "error": "inside_existing",
                                      "label": s.get("label")}, status_code=409)
             if ex.startswith(new_norm + _os.sep):
+                # 🔴 기본소스(받은파일함/나와의채팅)는 예외 — 부모(예: Downloads) 추가 허용.
+                #   스캔이 CatchBox 앱폴더를 제외(app_base_skip_for)하므로 이중소유 없음. 2026-06-02
+                if s.get("label") in default_labels:
+                    continue
                 return JSONResponse({"ok": False, "error": "contains_existing",
                                      "label": s.get("label")}, status_code=409)
     except Exception:
@@ -541,3 +551,24 @@ async def main_remove_source(request: Request, id: int = Body(..., embed=True)):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     removed = idx.remove_source(id)
     return {"ok": True, "removed": int(removed)}
+
+
+@router.post("/main/open")
+async def main_open(request: Request, id: int = Body(..., embed=True)):
+    """파일을 윈도우 기본앱으로 열기 (out-link). PC 주인 전용.
+    문서/음악 리스트 행 클릭 = 라이트박스 X → os.startfile 로 연결 프로그램 실행.
+    (게스트는 CF 패스스루에 /api/main/* 없음 → owner 전용.)"""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    import os
+    try:
+        await asyncio.to_thread(os.startfile, str(src))   # Windows 기본앱 (비대기)
+    except Exception as e:
+        logger.warning("[main] open failed: %s", e)
+        return JSONResponse({"ok": False, "error": "open_failed"}, status_code=500)
+    return {"ok": True}

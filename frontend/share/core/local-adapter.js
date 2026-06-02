@@ -112,6 +112,8 @@ export function installLocalAdapter() {
       size: it.size,
       filename: it.filename,
       isFavorite: !!it.isFavorite,   // ⭐ 풀스크린 별 버튼 상태 (Phase D-2b)
+      takenAt: it.takenAt,           // 문서 리스트 날짜 표시용 (=mtime)
+      addedAt: it.addedAt,
     }));
     return { photos, hasMore: !!j.hasMore, total: j.total || 0 };
   };
@@ -184,6 +186,14 @@ export function installLocalAdapter() {
   // ⬇ 다운로드 — 원본을 Downloads 폴더로 복사 (pywebview <a download> 무시 회피). idLike = item_id.
   apiClient.downloadToDownloads = async (idLike) => {
     const r = await fetch("/api/main/download", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike) }),
+    });
+    return r.json();
+  };
+  // 📂 윈도우 기본앱으로 열기 — 문서/음악 행 클릭(라이트박스 X, out-link). (2026-06-02)
+  apiClient.openFile = async (idLike) => {
+    const r = await fetch("/api/main/open", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: Number(idLike) }),
     });

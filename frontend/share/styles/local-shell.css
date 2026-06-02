@@ -245,6 +245,120 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
   max-width: 880px;
 }
 
+/* ── 📄 문서 / 🎵 음악 리스트 (클라우드 표준 — 2026-06-02) ── */
+.dl-view {
+  min-height: 100vh; background: var(--rail-bg); color: var(--rail-text);
+  padding: 20px clamp(12px, 3vw, 40px) 48px; box-sizing: border-box;
+}
+.dl-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
+}
+.dl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dl-sort { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.dl-sort-key {
+  background: transparent; color: var(--rail-text);
+  border: 1px solid var(--rail-border); border-radius: 8px;
+  padding: 6px 10px; font-size: 13px; cursor: pointer;
+}
+.dl-sort-key option { background: var(--rail-bg); color: var(--rail-text); }
+.dl-sort-dir {
+  width: 32px; height: 32px; border: 1px solid var(--rail-border);
+  background: transparent; color: var(--rail-text); cursor: pointer;
+  border-radius: 8px; font-size: 15px; line-height: 1;
+  transition: background .14s ease;
+}
+.dl-sort-dir:hover { background: var(--rail-hover-bg); }
+.dl-chip {
+  border: 1px solid var(--rail-border); background: transparent;
+  color: var(--rail-sub); cursor: pointer;
+  padding: 6px 14px; border-radius: 999px; font-size: 13px;
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.dl-chip:hover { background: var(--rail-hover-bg); }
+.dl-chip.on {
+  background: var(--rail-active-bg); color: var(--rail-active-text);
+  border-color: transparent; font-weight: 600;
+}
+
+.dl-list { display: flex; flex-direction: column; }
+.dl-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 10px; border-radius: 10px; cursor: pointer;
+  transition: background .12s ease;
+}
+.dl-row:hover { background: var(--rail-hover-bg); }
+.dl-row.is-playing { background: var(--rail-active-bg); }
+.dl-row + .dl-row { border-top: 1px solid var(--rail-border); border-radius: 0; }
+.dl-row:hover, .dl-row.is-playing { border-top-color: transparent; }
+
+.dl-fav {
+  flex: 0 0 auto; width: 28px; height: 28px; border: 0; background: transparent;
+  cursor: pointer; font-size: 16px; color: var(--rail-sub);
+  border-radius: 6px; transition: color .12s ease, background .12s ease;
+}
+.dl-fav:hover { background: var(--rail-hover-bg); }
+.dl-fav.on { color: #e6b800; }              /* 별표 켜짐 = 황금 (유일 컬러 포인트) */
+
+.dl-badge {
+  flex: 0 0 auto; min-width: 40px; height: 24px; padding: 0 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.3px;
+  color: var(--rail-sub); border: 1px solid var(--rail-border); border-radius: 6px;
+}
+.dl-row.is-playing .dl-badge { color: var(--rail-active-text); border-color: transparent; }
+
+.dl-name {
+  flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--rail-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dl-date {
+  flex: 0 0 auto; width: 96px; text-align: right;
+  font-size: 12px; color: var(--rail-sub); font-variant-numeric: tabular-nums;
+}
+.dl-size {
+  flex: 0 0 auto; width: 72px; text-align: right;
+  font-size: 12px; color: var(--rail-sub); font-variant-numeric: tabular-nums;
+}
+.dl-more {
+  flex: 0 0 auto; width: 28px; height: 28px; border: 0; background: transparent;
+  cursor: pointer; font-size: 18px; line-height: 1; color: var(--rail-sub);
+  border-radius: 6px; opacity: 0; transition: opacity .12s ease, background .12s ease;
+}
+.dl-row:hover .dl-more { opacity: 1; }
+.dl-more:hover { background: var(--rail-hover-bg); }
+
+.dl-empty { padding: 56px 12px; text-align: center; color: var(--rail-sub); font-size: 14px; }
+.dl-more-hint { padding: 14px; text-align: center; color: var(--rail-sub); font-size: 12px; }
+
+/* 모바일/좁은 화면 — 날짜 숨겨 단순화 */
+@media (max-width: 560px) {
+  .dl-date { display: none; }
+}
+
+/* PDF·텍스트 인앱 미리보기 오버레이 */
+.dl-pv {
+  position: fixed; inset: 0; z-index: 1200;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex; flex-direction: column;
+}
+.dl-pv-bar {
+  flex: 0 0 auto; height: 48px; display: flex; align-items: center; gap: 12px;
+  padding: 0 12px; background: var(--rail-bg); color: var(--rail-text);
+  border-bottom: 1px solid var(--rail-border);
+}
+.dl-pv-name {
+  flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dl-pv-close, .dl-pv-dl {
+  flex: 0 0 auto; width: 36px; height: 36px; border: 0; background: transparent;
+  cursor: pointer; font-size: 18px; color: var(--rail-text); border-radius: 8px;
+  transition: background .12s ease;
+}
+.dl-pv-close:hover, .dl-pv-dl:hover { background: var(--rail-hover-bg); }
+.dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
+
 /* ── 설정 팝오버 (테마 등 — 자주 안 쓰는 기능은 펼침형) ──
    사이드바 overflow:hidden 에 안 잘리게 body 에 부착 + fixed. */
 .cbx-settings-pop {

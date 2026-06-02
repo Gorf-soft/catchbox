@@ -24,8 +24,8 @@ const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 const ITEMS = [
   { id: "photo", ico: "📷", label: "사진",     type: "photo" },
   { id: "video", ico: "🎬", label: "영상",     type: "video" },
-  { id: "audio", ico: "🎵", label: "음악",     type: "audio" },
-  { id: "doc",   ico: "📄", label: "문서",     type: "doc"   },
+  { id: "audio", ico: "🎵", label: "음악",     type: "audio", list: true },
+  { id: "doc",   ico: "📄", label: "문서",     type: "doc",   list: true },
   { divider: true },
   { id: "fav",   ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
   { id: "box",   ico: "📦", label: "내 박스",  view: "box" },
@@ -246,8 +246,9 @@ export function installLocalShell() {
     // 풀스크린 🗑/↩ 버튼이 현재 뷰를 알도록 (삭제함이면 복구 모드).
     document.body.dataset.hubView = f.view || "";
     _setActive(it.id);
-    await viewRouter.switch("grid");
-    window.scrollTo({ top: 0 });   // 필터 바꾸면 격자 위부터
+    // 문서/음악(list:true) = 리스트 뷰, 사진/영상 = 격자.
+    await viewRouter.switch(it.list ? "doclist" : "grid");
+    window.scrollTo({ top: 0 });   // 필터 바꾸면 위부터
   };
 
   [...ITEMS, ...BOTTOM].forEach(it => {

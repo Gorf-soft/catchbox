@@ -38,6 +38,8 @@ export const viewRouter = {
       ({ chatView: viewModule } = await import("../views/chat-view.js"));
     } else if (viewName === "box") {
       ({ boxView: viewModule } = await import("../views/box-view.js"));
+    } else if (viewName === "doclist") {
+      ({ docListView: viewModule } = await import("../views/doc-list-view.js"));
     } else {
       _container.innerHTML = `<div class="placeholder">알 수 없는 뷰: ${viewName}</div>`;
       return;

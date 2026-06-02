@@ -54,10 +54,15 @@ def classify_ext(ext: str) -> str:
     return "other"
 
 
-def _iter_files(root: Path):
+def _iter_files(root: Path, skip_subtree: Optional[str] = None):
     """os.scandir 재귀 워크. 파일 entry 만 yield. 접근 불가 폴더는 조용히 skip.
     파일을 열지 않는다 (entry.stat 은 디렉토리 메타라 디스크 추가 read 거의 0).
+    skip_subtree: 이 경로(및 하위) 는 스캔에서 제외 (예: 사용자가 Downloads 를 소스로
+       추가했을 때 CatchBox 앱 폴더는 _기본 소스_ 가 관리하므로 이중 인덱싱 방지). 2026-06-02
     """
+    skip_norm = None
+    if skip_subtree:
+        skip_norm = os.path.normcase(os.path.normpath(str(skip_subtree)))
     stack = [str(root)]
     while stack:
         d = stack.pop()
@@ -72,6 +77,10 @@ def _iter_files(root: Path):
                     if entry.is_dir(follow_symlinks=False):
                         if name_lower in _SKIP_DIRS:
                             continue
+                        if skip_norm:
+                            dp = os.path.normcase(os.path.normpath(entry.path))
+                            if dp == skip_norm or dp.startswith(skip_norm + os.sep):
+                                continue   # CatchBox 앱 폴더 등 제외 하위트리
                         stack.append(entry.path)
                     elif entry.is_file(follow_symlinks=False):
                         if name_lower in _SKIP_FILES:
@@ -81,8 +90,24 @@ def _iter_files(root: Path):
                     continue
 
 
+def app_base_skip_for(root) -> Optional[str]:
+    """user 소스 스캔 시 제외할 CatchBox 앱 폴더 경로. (root 가 앱폴더 _안_ =기본소스 자체면 None.)
+    이유: 사용자가 Downloads 를 소스로 추가하면 Downloads/CatchBox/받은파일함·나와의채팅 이
+       _기본 소스_ 와 겹쳐 같은 파일을 서로 뺏어감 → 앱 폴더를 user 스캔에서 제외해 분리. 2026-06-02"""
+    try:
+        from backend.mobile_transfer import _default_base
+        app_base = os.path.normcase(os.path.normpath(str(_default_base())))
+        r = os.path.normcase(os.path.normpath(str(root)))
+        if r == app_base or r.startswith(app_base + os.sep):
+            return None   # 기본소스 자체 = 정상 스캔 (제외 안 함)
+        return app_base
+    except Exception:
+        return None
+
+
 def scan_source(index, source_id: int, root, *,
                 progress_cb: Optional[Callable[[int], None]] = None,
+                skip_subtree: Optional[str] = None,
                 batch_size: int = 2000) -> dict:
     """한 출처 폴더를 증분 스캔.
     - 새/변경 파일 -> upsert (메타만). 안 변한 파일도 upsert 하지만 hub_index 의
@@ -99,7 +124,7 @@ def scan_source(index, source_id: int, root, *,
     now = int(time.time())
     root_str = str(root)
 
-    for entry in _iter_files(root):
+    for entry in _iter_files(root, skip_subtree=skip_subtree):
         try:
             st = entry.stat()
         except OSError:
@@ -161,7 +186,8 @@ def add_and_scan(index, path, label: Optional[str] = None,
     if not root.is_dir():
         raise NotADirectoryError(f"폴더가 아니거나 없음: {path}")
     source_id = index.add_source(str(root), label or root.name)
-    result = scan_source(index, source_id, root, progress_cb=progress_cb)
+    result = scan_source(index, source_id, root,
+                         skip_subtree=app_base_skip_for(root), progress_cb=progress_cb)
     result["label"] = label or root.name
     result["path"] = str(root)
     return result
