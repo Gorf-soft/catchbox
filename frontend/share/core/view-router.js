@@ -50,6 +50,7 @@ export const viewRouter = {
     }
 
     stateStore.set({ view: viewName });
+    try { window.__cbxHubView = viewName; } catch (_) {}   // pywebview drop 핸들러가 뷰별 분기에 사용
     _currentMount = viewModule;
     if (viewModule.mount) {
       viewModule.mount(_container, stateStore, params);

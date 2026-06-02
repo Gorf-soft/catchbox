@@ -482,7 +482,9 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
   align-items: center; justify-content: center;
   background: rgba(0,0,0,0.55); pointer-events: none;
 }
-#cbx-drop-overlay.active { display: flex; }
+/* 드래그 중엔 오버레이가 _전체를 덮어_ 드롭을 최상위 문서가 받게 함.
+   → 채팅 iframe 이 드롭을 가로채던 문제 해결 (hub Python 핸들러가 잡고 뷰별 분기). */
+#cbx-drop-overlay.active { display: flex; pointer-events: auto; }
 .cbx-drop-inner {
   border: 3px dashed rgba(255,255,255,0.75); border-radius: 20px;
   padding: 44px 64px; color: #fff; font-size: 20px; font-weight: 800;

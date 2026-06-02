@@ -1182,12 +1182,26 @@ def _bind_hub_drop_handler(window) -> None:
                 if not paths:
                     logger.warning("[drop-hub] no pywebviewFullPath in drop")
                     return
-                res = _submit_paths_to_hub(paths)
-                logger.info("[drop-hub] %d path(s) → %s", len(paths), res)
+                # 현재 뷰 확인 — 채팅이면 _폰으로 전송_(공유 팝업 없이), 그 외엔 라이브러리 추가.
+                view = ""
                 try:
-                    window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
+                    view = window.evaluate_js("window.__cbxHubView || ''") or ""
                 except Exception:
-                    logger.debug("[drop-hub] refresh js failed", exc_info=True)
+                    pass
+                if view == "chat":
+                    res = _submit_paths_to_backend(paths)   # /pc-to-mobile/drop-paths → 폰 채팅
+                    logger.info("[drop-hub] %d path(s) → CHAT(폰) %s", len(paths), res)
+                else:
+                    res = _submit_paths_to_hub(paths)        # /main/drop-add → 라이브러리
+                    logger.info("[drop-hub] %d path(s) → LIBRARY %s", len(paths), res)
+                    try:
+                        window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
+                        msg = (res or {}).get("message") or ""
+                        if msg:
+                            import json as _json
+                            window.evaluate_js("window.cbxToast && window.cbxToast(" + _json.dumps(msg) + ")")
+                    except Exception:
+                        logger.debug("[drop-hub] refresh js failed", exc_info=True)
             except Exception:
                 logger.exception("[drop-hub] handler failed")
 

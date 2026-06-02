@@ -60,6 +60,8 @@ function _toast(msg) {
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.remove("show"), 1700);
 }
+// pywebview(Python drop 핸들러)가 결과 안내에 호출 — 전역 노출.
+try { window.cbxToast = _toast; } catch (_) {}
 
 // ── 선택 액션 바 (하단 플로팅, 선택한 게 있을 때만) — 2026-06-02 선택(중립) 모델 ──
 //   ➤담기 → 중립 "선택". 선택한 묶음에 여러 동사: 공유박스 만들기(주) | 다운로드 · 삭제함(약/확인).

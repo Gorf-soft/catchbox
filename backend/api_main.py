@@ -177,9 +177,20 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
     except Exception:
         pass
 
+    # 중첩/중복 폴더 검사 (/main/add-source 와 동일 규칙) — 조용히 넘어가지 않게 결과 집계.
+    import os as _os
+    try:
+        from backend.mobile_transfer import DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME
+        default_labels = {DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME}
+    except Exception:
+        default_labels = set()
+    existing = idx.get_sources()
+
     folders = 0
     files = 0
     failed = 0
+    dup = 0       # 이미 추가된 동일 폴더 (재스캔만)
+    nested = 0    # 이미 추가된 폴더의 상위/하위 (스킵)
     for raw in (paths or []):
         try:
             p = Path(str(raw))
@@ -188,8 +199,33 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
             continue
         try:
             if p.is_dir():
+                new_norm = _os.path.normcase(_os.path.normpath(str(p)))
+                is_dup = False
+                skip = False
+                for s in existing:
+                    ex = _os.path.normcase(_os.path.normpath(s.get("path") or ""))
+                    if not ex:
+                        continue
+                    if new_norm == ex:
+                        is_dup = True
+                        break
+                    if new_norm.startswith(ex + _os.sep):   # 이미 추가된 폴더의 하위
+                        nested += 1
+                        skip = True
+                        break
+                    if ex.startswith(new_norm + _os.sep):    # 이미 추가된 폴더의 상위
+                        if s.get("label") in default_labels:
+                            continue   # 기본소스(받은파일함 등) 부모는 허용
+                        nested += 1
+                        skip = True
+                        break
+                if skip:
+                    continue
                 add_and_scan(idx, str(p))
-                folders += 1
+                if is_dup:
+                    dup += 1
+                else:
+                    folders += 1
             elif p.is_file():
                 dst = inbox / p.name
                 if dst.exists():
@@ -212,7 +248,21 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
         except Exception:
             pass
 
-    return {"ok": True, "folders": folders, "files": files, "failed": failed}
+    parts = []
+    if folders:
+        parts.append(f"폴더 {folders}개 추가")
+    if files:
+        parts.append(f"파일 {files}개 추가")
+    if dup:
+        parts.append(f"{dup}개는 이미 추가된 폴더")
+    if nested:
+        parts.append(f"{nested}개는 이미 포함된 폴더")
+    if failed:
+        parts.append(f"{failed}개 실패")
+    message = " · ".join(parts) if parts else "추가할 항목이 없어요"
+
+    return {"ok": True, "folders": folders, "files": files,
+            "dup": dup, "nested": nested, "failed": failed, "message": message}
 
 
 @router.get("/main/storage")
