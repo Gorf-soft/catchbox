@@ -415,6 +415,16 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 .gv-cart.in { opacity: 1; background: #2e7d32; }
 .gv-cell.in-cart { outline: 3px solid #2e7d32; outline-offset: -3px; }
 
+/* 격자 셀 ⭐즐겨찾기 (좌상단, 찜=금별 항상 표시) */
+.gv-fav {
+  position: absolute; top: 8px; left: 8px; z-index: 3; padding: 0;
+  width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(0, 0, 0, 0.5); color: #fff; font-size: 14px; line-height: 26px; text-align: center;
+  opacity: 0; transition: opacity .12s ease;
+}
+.gv-cell:hover .gv-fav { opacity: 1; }
+.gv-fav.on { opacity: 1; color: #ffce4d; }   /* 즐겨찾기 = 금별, 항상 보임 */
+
 /* 리스트 행 ＋담기 */
 .dl-cart {
   flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--rail-border);
@@ -424,6 +434,45 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 }
 .dl-cart:hover { background: var(--rail-hover-bg); }
 .dl-cart.in { background: #2e7d32; color: #fff; border-color: transparent; }
+
+/* ── 🔗 공유박스 메뉴 (박스 카드 목록) — 2026-06-02 칸3 ── */
+.sb-view {
+  min-height: 100vh; background: var(--rail-bg); color: var(--rail-text);
+  padding: 28px clamp(16px, 4vw, 48px) 48px; box-sizing: border-box;
+}
+.sb-head { margin-bottom: 20px; }
+.sb-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; color: var(--rail-active-text); }
+.sb-list { display: flex; flex-direction: column; gap: 8px; max-width: 880px; }
+.sb-card {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px; border: 1px solid var(--rail-border); border-radius: 12px;
+  transition: background .14s ease;
+}
+.sb-card:hover { background: var(--rail-hover-bg); }
+.sb-cover {
+  flex: 0 0 auto; width: 56px; height: 56px; border-radius: 8px; overflow: hidden;
+  background: var(--rail-hover-bg); display: grid; place-items: center; font-size: 24px;
+}
+.sb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sb-main { flex: 1 1 auto; min-width: 0; }
+.sb-name { font-size: 15px; font-weight: 600; color: var(--rail-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-meta { font-size: 12px; color: var(--rail-sub); margin-top: 3px; }
+.sb-rename-input {
+  font-size: 15px; font-weight: 600; width: 100%; box-sizing: border-box;
+  background: transparent; color: var(--rail-text);
+  border: 1px solid var(--rail-active-text); border-radius: 6px; padding: 4px 8px;
+}
+.sb-rename-input:focus { outline: none; }
+.sb-acts { flex: 0 0 auto; display: flex; gap: 4px; }
+.sb-rename, .sb-del {
+  width: 32px; height: 32px; border: 0; background: transparent; cursor: pointer;
+  font-size: 15px; border-radius: 8px; filter: grayscale(1);
+  transition: background .12s ease;
+}
+.sb-rename:hover, .sb-del:hover { background: var(--rail-hover-bg); }
+.sb-empty { padding: 56px 12px; text-align: center; color: var(--rail-sub); font-size: 14px; line-height: 1.7; }
+.sb-foot { margin-top: 18px; font-size: 12px; color: var(--rail-sub); max-width: 880px; }
 
 /* ── 설정 팝오버 (테마 등 — 자주 안 쓰는 기능은 펼침형) ──
    사이드바 overflow:hidden 에 안 잘리게 body 에 부착 + fixed. */

@@ -128,23 +128,50 @@ function _appendCells(container, token, key, photos, state) {
 function _bindCells(gridEl, state) {
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
-    // 로컬: ＋담기 버튼 (공유박스 cart). 게스트엔 없음.
-    if (_isLocalHub() && !el.querySelector(".gv-cart")) {
+    // 로컬: 셀 오버레이 버튼 — ⭐즐겨찾기(좌상단) + ＋담기(우상단). 게스트엔 없음.
+    if (_isLocalHub()) {
       const pid = el.dataset.photoId;
-      const cbtn = document.createElement("button");
-      cbtn.type = "button";
-      cbtn.className = "gv-cart" + (shareCart.has(pid) ? " in" : "");
-      cbtn.title = "공유박스에 담기";
-      cbtn.textContent = shareCart.has(pid) ? "✓" : "＋";
-      cbtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const now = shareCart.toggle(pid);
-        cbtn.classList.toggle("in", now);
-        cbtn.textContent = now ? "✓" : "＋";
-        el.classList.toggle("in-cart", now);
-      });
-      el.appendChild(cbtn);
-      if (shareCart.has(pid)) el.classList.add("in-cart");
+      // ⭐ 즐겨찾기 — 격자에서 바로 토글 + 상태 표시(금별=이미 찜). 좌상단.
+      if (!el.querySelector(".gv-fav")) {
+        const p0 = (window._gridState || []).find(x => String(x.id) === String(pid));
+        const fav0 = !!(p0 && p0.isFavorite);
+        const fbtn = document.createElement("button");
+        fbtn.type = "button";
+        fbtn.className = "gv-fav" + (fav0 ? " on" : "");
+        fbtn.title = "즐겨찾기";
+        fbtn.textContent = fav0 ? "★" : "☆";
+        fbtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!apiClient.setFavorite) return;
+          const cur = (window._gridState || []).find(x => String(x.id) === String(pid));
+          const next = !(cur && cur.isFavorite);
+          fbtn.textContent = next ? "★" : "☆";
+          fbtn.classList.toggle("on", next);
+          try { await apiClient.setFavorite(pid, next); if (cur) cur.isFavorite = next; }
+          catch (err) {
+            fbtn.textContent = next ? "☆" : "★";   // 실패 시 되돌림
+            fbtn.classList.toggle("on", !next);
+          }
+        });
+        el.appendChild(fbtn);
+      }
+      // ＋담기 (공유박스 cart). 우상단.
+      if (!el.querySelector(".gv-cart")) {
+        const cbtn = document.createElement("button");
+        cbtn.type = "button";
+        cbtn.className = "gv-cart" + (shareCart.has(pid) ? " in" : "");
+        cbtn.title = "공유박스에 담기";
+        cbtn.textContent = shareCart.has(pid) ? "✓" : "＋";
+        cbtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const now = shareCart.toggle(pid);
+          cbtn.classList.toggle("in", now);
+          cbtn.textContent = now ? "✓" : "＋";
+          el.classList.toggle("in-cart", now);
+        });
+        el.appendChild(cbtn);
+        if (shareCart.has(pid)) el.classList.add("in-cart");
+      }
     }
     el.addEventListener("click", async (e) => {
       const photoId = e.currentTarget.dataset.photoId;

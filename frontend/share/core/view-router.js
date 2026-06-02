@@ -40,6 +40,8 @@ export const viewRouter = {
       ({ boxView: viewModule } = await import("../views/box-view.js"));
     } else if (viewName === "doclist") {
       ({ docListView: viewModule } = await import("../views/doc-list-view.js"));
+    } else if (viewName === "sharebox") {
+      ({ shareBoxView: viewModule } = await import("../views/sharebox-view.js"));
     } else {
       _container.innerHTML = `<div class="placeholder">알 수 없는 뷰: ${viewName}</div>`;
       return;

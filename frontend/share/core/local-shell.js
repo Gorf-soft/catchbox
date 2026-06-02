@@ -28,9 +28,10 @@ const ITEMS = [
   { id: "audio", ico: "🎵", label: "음악",     type: "audio", list: true },
   { id: "doc",   ico: "📄", label: "문서",     type: "doc",   list: true },
   { divider: true },
-  { id: "fav",   ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
-  { id: "box",   ico: "📦", label: "내 박스",  view: "box" },
-  { id: "trash", ico: "🗑", label: "삭제함",   filter: { view: "trash" } },
+  { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
+  { id: "box",      ico: "📦", label: "내 박스",   view: "box" },
+  { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
+  { id: "trash",    ico: "🗑", label: "삭제함",    filter: { view: "trash" } },
 ];
 // 하단 유틸 (다음 단계 — D-2d/D-2e 에서 배선)
 const BOTTOM = [
@@ -104,7 +105,9 @@ function _openShareCreate() {
       if (r && r.ok) {
         shareCart.clear();
         close();
-        _toast(`‘${name}’ 공유박스 생성됨 (${r.count}개) — 공유 메뉴는 다음 단계`);
+        _toast(`‘${name}’ 공유박스 생성됨 (${r.count}개)`);
+        // 만든 박스 바로 보이게 공유박스 메뉴로 이동 (nav 클릭 = _setActive+switch).
+        document.querySelector('.cbx-nav-item[data-id="sharebox"]')?.click();
       } else {
         okBtn.disabled = false; okBtn.textContent = "만들기"; _toast("생성 실패");
       }
