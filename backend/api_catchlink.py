@@ -734,6 +734,82 @@ async def append_file_arrival(
     return await _append_message(origin=origin, msg_type=msg_type, content=content)
 
 
+def _msg_local_path_set(msg: Dict[str, Any]) -> set:
+    """메시지의 파일 local_path 집합 (정규화). 빈 set 이면 파일 메시지 아님."""
+    import os as _os
+    c = msg.get("content") or {}
+    files = c.get("files") or []
+    out = set()
+    for f in (files or []):
+        lp = ((f or {}).get("local_path") or "").strip()
+        if lp:
+            try:
+                out.add(_os.path.normcase(_os.path.normpath(lp)))
+            except Exception:
+                out.add(lp)
+    return out
+
+
+async def redrop_existing_by_paths(paths) -> Optional[Dict[str, Any]]:
+    """🔴 채팅 중복 재전송 — 드롭한 파일 경로 집합과 _완전히 같은_ 기존 메시지가 있으면
+    새 줄을 쌓지 않고 그 메시지를 _맨 끝(최신)으로 이동 + ts 갱신_ 후 반환. 없으면 None.
+    (호출 측이 broadcast_new 로 재게시 → 폰 채팅 맨 아래에 다시 뜸.) (2026-06-03)"""
+    import os as _os
+    target = set()
+    for p in (paths or []):
+        if not p:
+            continue
+        try:
+            target.add(_os.path.normcase(_os.path.normpath(str(p))))
+        except Exception:
+            target.add(str(p))
+    if not target:
+        return None
+
+    path = _timeline_path()
+    if not path.exists():
+        return None
+    async with _write_lock:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception:
+            logger.exception("[redrop] timeline read failed")
+            return None
+        recs: List[Dict[str, Any]] = []
+        for ln in lines:
+            s = ln.strip()
+            if not s:
+                continue
+            try:
+                recs.append(json.loads(s))
+            except Exception:
+                pass
+        found = -1
+        for i in range(len(recs) - 1, -1, -1):   # 최신부터
+            m = recs[i]
+            if m.get("type") not in ("file", "image"):
+                continue
+            if _msg_local_path_set(m) == target:
+                found = i
+                break
+        if found < 0:
+            return None
+        msg = recs.pop(found)
+        msg["ts"] = time.time()        # 맨 아래(최신)로
+        recs.append(msg)
+        tmp = path.with_suffix(".jsonl.tmp")
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                for m in recs:
+                    f.write(json.dumps(m, ensure_ascii=False) + "\n")
+            tmp.replace(path)
+        except Exception:
+            logger.exception("[redrop] timeline rewrite failed")
+            return None
+        return msg
+
+
 async def _try_merge_with_previous(
     *,
     origin: str,
