@@ -1149,6 +1149,56 @@ def _open_action_sheet_js(paths: list, attempt: int = 0) -> None:
         logger.exception("[actsheet-bridge] evaluate_js failed")
 
 
+def _submit_paths_to_hub(paths: list) -> dict:
+    """HUB 드롭 — /api/main/drop-add 에 paths 전송 (폴더=출처연결 / 파일=받은파일함)."""
+    if not paths:
+        return {"ok": False, "error": "no_paths"}
+    try:
+        import json as _json
+        import urllib.request as _urlreq
+        port = getattr(app_state, "port", None) or 8000
+        url = f"http://127.0.0.1:{port}/api/main/drop-add"
+        body = _json.dumps({"paths": list(paths)}).encode("utf-8")
+        req = _urlreq.Request(url, data=body,
+                              headers={"Content-Type": "application/json"}, method="POST")
+        with _urlreq.urlopen(req, timeout=120) as resp:
+            return _json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception as e:
+        logger.exception("[drop-hub] submit failed")
+        return {"ok": False, "error": str(e)}
+
+
+def _bind_hub_drop_handler(window) -> None:
+    """HUB(/main) 창에 OS-level drop 핸들러 바인딩 — 검증된 _extract_drop_paths 재사용.
+    파일/폴더 떨어뜨리면 라이브러리에 추가(path-only) 후 격자 갱신. (2026-06-03)"""
+    if window is None:
+        return
+    try:
+        from webview.dom import DOMEventHandler
+
+        def _handler(e):
+            try:
+                paths = _extract_drop_paths(e)
+                if not paths:
+                    logger.warning("[drop-hub] no pywebviewFullPath in drop")
+                    return
+                res = _submit_paths_to_hub(paths)
+                logger.info("[drop-hub] %d path(s) → %s", len(paths), res)
+                try:
+                    window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
+                except Exception:
+                    logger.debug("[drop-hub] refresh js failed", exc_info=True)
+            except Exception:
+                logger.exception("[drop-hub] handler failed")
+
+        window.dom.document.events.drop += DOMEventHandler(_handler, True, True)
+        logger.debug("[drop] hub drop handler registered (/main)")
+    except ImportError as e:
+        logger.error("[drop] webview.dom import failed: %s", e)
+    except Exception:
+        logger.exception("[drop] hub bind failed")
+
+
 def _on_pywebview_drop_actsheet(e):
     """Phase 5-R7 (2026-05-23): tray-view 드롭 → 액션 시트 카드 (split 폐기).
 
@@ -1196,12 +1246,12 @@ def _bind_pywebview_dom_drop_handlers(window, split_mode: bool = False) -> None:
 def _bind_pywebview_dom():
     """webview.start(func=...) 가 별도 thread 에서 _인자 없이_ 호출.
     초기 (splash) document 에 한 번 등록 — 이후 events.loaded 에서 매 load 마다 재바인딩.
-    Phase 6-D5 (2026-05-24): 첫 윈도우 = tray-view 라 split_mode=True (상=채팅, 하=공유)."""
+    2026-06-03: primary 창 = HUB(/main) → hub drop 핸들러(라이브러리 추가)."""
     window = getattr(app_state, "webview_window", None)
     if window is None:
         logger.error("[drop] ❌ bind: app_state.webview_window is None — create_window 가 아직 안 끝났음")
         return
-    _bind_pywebview_dom_drop_handlers(window, split_mode=True)
+    _bind_hub_drop_handler(window)
 
 
 # 로드 완료 후 주입할 JS:
@@ -3315,9 +3365,10 @@ def start():
         except Exception as _e:
             logger.warning(f"[v4] bridge bind failed: {_e}")
         try:
-            _bind_pywebview_dom_drop_handlers(window, split_mode=True)
+            # 🔴 primary 창 = HUB(/main) → 트레이뷰 액션시트가 아니라 _라이브러리 추가_ 핸들러.
+            _bind_hub_drop_handler(window)
         except Exception as _e:
-            logger.warning(f"[drop] rebind on load failed: {_e}")
+            logger.warning(f"[drop] hub rebind on load failed: {_e}")
 
     # Phase 6-D5 (2026-05-24): _enforce_initial_size (1280x820 강제) 폐기.
     #   legacy 큰 창 전용 보정 — 첫 윈도우가 480x820 tray-view 라 불필요.

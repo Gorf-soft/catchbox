@@ -82,10 +82,18 @@ export function installLocalAdapter() {
       requireOtp: false,
       photoCount: groups.photo || 0,
       videoCount: groups.video || 0,
+      total: g.total || 0,             // 빈 라이브러리(첫 실행) 판정용
       totalBytes: 0,
       coverPhotoId: null,
       coverPath: null,
     };
+  };
+  // 📥 PC 업로드(드래그앤드롭/온보딩) — 파일을 받은파일함에 저장. (2026-06-03)
+  apiClient.uploadFiles = async (fileList) => {
+    const fd = new FormData();
+    for (const f of (fileList || [])) fd.append("files", f, f.name);
+    const r = await fetch("/api/main/upload", { method: "POST", body: fd });
+    return r.json();
   };
 
   apiClient.getSubfolders = async () => [];  // 출처 박스 트리는 Phase D 사이드바
@@ -192,6 +200,11 @@ export function installLocalAdapter() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
     });
+    return r.json();
+  };
+  // 💾 저장 공간 — 타입별 개수/용량 + 받은파일함 드라이브 여유공간. (2026-06-03)
+  apiClient.getStorage = async () => {
+    const r = await fetch("/api/main/storage", { cache: "no-store" });
     return r.json();
   };
   // 📦 내 박스 — 출처 목록(장수/연결여부/기본여부). (2026-06-02)

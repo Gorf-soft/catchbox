@@ -21,25 +21,34 @@ import { shareCart }     from "./share-cart.js";
 const COLLAPSE_KEY = "cbx_hub_collapsed";
 const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 
-// 매체 4메뉴(실작동) + 구분선 + 즐겨찾기/내박스/삭제함(다음 단계)
-const ITEMS = [
-  // 🕘최근 = 올린 순(added) — 타임라인(촬영일순) 도입 후에도 업로드 확인용. 상단 고정.
-  { id: "recent", ico: "🕘", label: "최근",  filter: { type: "media", view: "recent" } },
-  { id: "photo", ico: "📷", label: "사진",     type: "media" },   // 사진+영상 (구글포토식)
-  { id: "video", ico: "🎬", label: "영상",     type: "video" },   // 영상만
-  { id: "audio", ico: "🎵", label: "음악",     type: "audio", list: true },
-  { id: "doc",   ico: "📄", label: "문서",     type: "doc",   list: true },
-  { divider: true },
+// 사이드바 4묶음 (2026-06-03 재구성):
+//   ① 워크플로우(최근/가져오기/채팅) — 추가→최신확인이 주 동선, 최상단
+//   ② 갤러리(사진/영상/음악/문서)
+//   ③ 컬렉션(즐겨찾기/공유박스/내박스) — 공유박스가 내박스보다 위(중요도)
+//   ④ 하단: 여유공간(구름) 한 줄 + [설정][삭제함] 한 줄 (마이박스식)
+const NAV_TOP = [
+  { id: "recent", ico: "🕘", label: "최근",   filter: { type: "media", view: "recent" } },
+  { id: "import", ico: "⬆", label: "가져오기", view: "import" },   // 온보딩/가져오기 페이지
+  { id: "chat",   ico: "💬", label: "채팅",    view: "chat" },
+];
+const NAV_GALLERY = [
+  { id: "photo", ico: "📷", label: "사진", type: "media" },   // 사진+영상 (구글포토식)
+  { id: "video", ico: "🎬", label: "영상", type: "video" },
+  { id: "audio", ico: "🎵", label: "음악", type: "audio", list: true },
+  { id: "doc",   ico: "📄", label: "문서", type: "doc",   list: true },
+];
+const NAV_COLLECT = [
   { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
-  { id: "box",      ico: "📦", label: "내 박스",   view: "box" },
   { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
-  { id: "trash",    ico: "🗑", label: "삭제함",    filter: { view: "trash" } },
+  { id: "box",      ico: "📦", label: "내 박스",   view: "box" },
 ];
-// 하단 유틸 (다음 단계 — D-2d/D-2e 에서 배선)
-const BOTTOM = [
-  { id: "import", ico: "＋", label: "가져오기", soon: true },
-  { id: "chat",   ico: "💬", label: "채팅",     view: "chat" },
+// 하단 한 줄(설정/삭제함)
+const BOTTOM_ROW = [
+  { id: "settings", ico: "⚙", label: "설정" },
+  { id: "trash",    ico: "🗑", label: "삭제함", filter: { view: "trash" } },
 ];
+// 전체 메뉴(이벤트 배선용 — import/settings 는 팝오버라 별도)
+const ALL_NAV = [...NAV_TOP, ...NAV_GALLERY, ...NAV_COLLECT, ...BOTTOM_ROW];
 
 let _installed = false;
 
@@ -95,6 +104,85 @@ function _installShareCartBar() {
     };
     window.addEventListener("keydown", window._cbxCartEsc);
   }
+}
+
+// ── 💾 저장 공간 (2026-06-03) — 타입별 용량 + 받은파일함 드라이브 여유 ──
+const _GB = 1024 * 1024 * 1024;
+function _fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  if (n < _GB) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  return (n / _GB).toFixed(2) + " GB";
+}
+function _diskLow(d) {
+  return !!(d && d.total > 0 && (d.free < 10 * _GB || d.free / d.total < 0.08));
+}
+async function _refreshStorageWidget() {
+  const w = document.querySelector(".cbx-storage");
+  if (!w || typeof apiClient.getStorage !== "function") return;
+  let r;
+  try { r = await apiClient.getStorage(); } catch (e) { return; }
+  if (!r || !r.ok) return;
+  const sub = w.querySelector(".cbx-storage-sub");
+  const fill = w.querySelector(".cbx-storage-fill");
+  const d = r.disk;
+  if (d && d.total > 0) {
+    if (fill) fill.style.width = Math.min(100, Math.round(d.used / d.total * 100)) + "%";
+    if (sub) sub.textContent = "여유 " + _fmtBytes(d.free);
+    w.classList.toggle("is-low", _diskLow(d));
+  }
+}
+async function _openStoragePanel() {
+  document.getElementById("cbx-storage-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-storage-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">저장 공간</div>` +
+      `<div class="cbx-st-body">불러오는 중…</div>` +
+      `<div class="cbx-sm-acts"><button class="cbx-sm-ok cbx-st-close" type="button">확인</button></div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-st-close").addEventListener("click", close);
+
+  let r;
+  try { r = await apiClient.getStorage(); } catch (e) { r = null; }
+  const body = m.querySelector(".cbx-st-body");
+  if (!body) return;
+  if (!r || !r.ok) { body.textContent = "불러오기 실패"; return; }
+  const d = r.disk, g = r.groups || {}, t = r.total || { count: 0, bytes: 0 };
+  let diskHtml = "";
+  if (d && d.total > 0) {
+    const usedPct = Math.min(100, Math.round(d.used / d.total * 100));
+    const low = _diskLow(d);
+    diskHtml =
+      `<div class="cbx-st-disk${low ? " is-low" : ""}">` +
+        `<div class="cbx-st-disk-head">${low ? "⚠️ " : "💾 "}받은파일함 드라이브</div>` +
+        `<div class="cbx-st-diskbar"><span style="width:${usedPct}%"></span></div>` +
+        `<div class="cbx-st-disk-sub">여유 <b>${_fmtBytes(d.free)}</b> / 전체 ${_fmtBytes(d.total)}</div>` +
+        (low ? `<div class="cbx-st-warn">디스크 여유 공간이 부족해요. 대량 업로드 전 정리하세요.</div>` : "") +
+      `</div>`;
+  }
+  const row = (ico, label, o) =>
+    `<div class="cbx-st-row"><span class="cbx-st-ico">${ico}</span>` +
+    `<span class="cbx-st-name">${label}</span>` +
+    `<span class="cbx-st-cnt">${(o && o.count) || 0}개</span>` +
+    `<span class="cbx-st-size">${_fmtBytes((o && o.bytes) || 0)}</span></div>`;
+  const libHtml =
+    `<div class="cbx-st-lib">` +
+      row("📷", "사진", g.photo) + row("🎬", "영상", g.video) +
+      row("🎵", "음악", g.audio) + row("📄", "문서", g.doc) +
+      `<div class="cbx-st-row cbx-st-total"><span class="cbx-st-ico"></span>` +
+        `<span class="cbx-st-name">합계</span><span class="cbx-st-cnt">${t.count}개</span>` +
+        `<span class="cbx-st-size">${_fmtBytes(t.bytes)}</span></div>` +
+    `</div>`;
+  const note = `<div class="cbx-st-note">폴더 가져오기는 용량을 쓰지 않아요(참조만). 폰·게스트 업로드만 받은파일함에 저장됩니다.</div>`;
+  body.innerHTML = diskHtml + libHtml + note;
 }
 
 function _escHtml(s) {
@@ -313,36 +401,33 @@ function _applyTheme(theme) {            // 'dark' | 'light'
 }
 
 // ＋가져오기 → 폰에서 (QR 모달). 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입. (Phase D-2d-2)
-async function _openImportQr() {
-  const old = document.getElementById("cbx-qr-modal");
-  if (old) old.remove();
-  const back = document.createElement("div");
-  back.id = "cbx-qr-modal";
-  back.className = "cbx-modal-back";
-  back.innerHTML =
-    `<div class="cbx-modal-card">` +
-    `<button class="cbx-modal-close" type="button" aria-label="닫기">×</button>` +
-    `<div class="cbx-qr-title">폰에서 가져오기</div>` +
-    `<div class="cbx-qr-sub">같은 Wi-Fi 에서 폰 카메라로<br>아래 QR 을 스캔하세요</div>` +
-    `<div class="cbx-qr-img"><img alt="QR" /></div>` +
-    `<div class="cbx-qr-url">불러오는 중…</div>` +
-    `</div>`;
-  document.body.appendChild(back);
-  const close = () => back.remove();
-  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
-  back.querySelector(".cbx-modal-close").addEventListener("click", close);
-  document.addEventListener("keydown", function esc(e) {
-    if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); }
+// 창 전체 드롭 오버레이 — 시각만(실제 OS 경로 추출/추가는 pywebview Python _bind_hub_drop_handler).
+//   tray-view 의 검증된 패턴 재사용: JS 는 navigation 차단 + 오버레이, Python 이 path-only 추가.
+function _installDropOverlay() {
+  if (document.getElementById("cbx-drop-overlay")) return;
+  const ov = document.createElement("div");
+  ov.id = "cbx-drop-overlay";
+  ov.innerHTML = `<div class="cbx-drop-inner">📥 여기에 놓아 추가</div>`;
+  document.body.appendChild(ov);
+  let t = null;
+  const hasFiles = (e) => e.dataTransfer && e.dataTransfer.types &&
+    Array.prototype.indexOf.call(e.dataTransfer.types, "Files") >= 0;
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); });
+  window.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
+    if (hasFiles(e)) {
+      ov.classList.add("active");
+      // 🔴 dragover 가 _멈추면_(=채팅 iframe 진입 / 창 밖 이탈) 자동 숨김.
+      //   iframe 이 drop 을 가로채 window 의 drop/dragleave 가 안 와서 오버레이가 stuck 되던 버그.
+      clearTimeout(t);
+      t = setTimeout(() => ov.classList.remove("active"), 240);
+    }
   });
-  try {
-    const r = await fetch("/api/mobile/qrcode-info", { cache: "no-store" });
-    const j = await r.json();
-    back.querySelector(".cbx-qr-img img").src = j.qr_image_url || "/api/mobile/qrcode";
-    back.querySelector(".cbx-qr-url").textContent = j.url || "";
-  } catch (e) {
-    back.querySelector(".cbx-qr-img img").src = "/api/mobile/qrcode";
-    back.querySelector(".cbx-qr-url").textContent = "";
-  }
+  window.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null) { clearTimeout(t); t = setTimeout(() => ov.classList.remove("active"), 80); }
+  });
+  window.addEventListener("drop", (e) => { e.preventDefault(); clearTimeout(t); ov.classList.remove("active"); });
 }
 
 function _navItem({ id, ico, label, soon }) {
@@ -393,33 +478,48 @@ export function installLocalShell() {
   brandText.textContent = "캐치박스";
   brand.append(collapseBtn, brandText);
 
-  // 네비 (매체 + 구분선 + 즐겨찾기/내박스/삭제함)
+  // 네비 — 4묶음: ①워크플로우 ②갤러리 ③컬렉션 (구분선으로 묶음 분리)
   const nav = document.createElement("nav");
   nav.className = "cbx-nav";
-  ITEMS.forEach(it => {
-    if (it.divider) {
-      const d = document.createElement("div");
-      d.className = "cbx-divider";
-      nav.appendChild(d);
-      return;
-    }
-    nav.appendChild(_navItem(it));
-  });
+  const _divider = () => { const d = document.createElement("div"); d.className = "cbx-divider"; return d; };
+  NAV_TOP.forEach(it => nav.appendChild(_navItem(it)));
+  nav.appendChild(_divider());
+  NAV_GALLERY.forEach(it => nav.appendChild(_navItem(it)));
+  nav.appendChild(_divider());
+  NAV_COLLECT.forEach(it => nav.appendChild(_navItem(it)));
 
   const spacer = document.createElement("div");
   spacer.className = "cbx-nav-spacer";
 
-  // 하단 유틸 + 테마 토글
+  // ── 하단 (마이박스식 2줄): ☁️여유공간 한 줄 + [설정][삭제함] 한 줄 ──
   const bottom = document.createElement("div");
   bottom.className = "cbx-bottom";
-  BOTTOM.forEach(it => bottom.appendChild(_navItem(it)));
 
-  // 설정 (자주 안 쓰는 기능 = 펼침형. 지금은 테마. 추후 항목 추가).
+  // ☁️ 저장 공간 위젯 — 받은파일함 드라이브 여유 + 클릭 시 상세 패널. (2026-06-03)
+  const storage = document.createElement("button");
+  storage.type = "button";
+  storage.className = "cbx-storage";
+  storage.title = "저장 공간";
+  storage.innerHTML =
+    `<span class="cbx-nav-ico">☁️</span>` +
+    `<span class="cbx-storage-body">` +
+      `<span class="cbx-storage-sub">저장 공간</span>` +
+      `<span class="cbx-storage-bar"><span class="cbx-storage-fill"></span></span>` +
+    `</span>`;
+  storage.addEventListener("click", _openStoragePanel);
+
+  // [설정][삭제함] 한 줄
+  const row = document.createElement("div");
+  row.className = "cbx-bottom-row";
   const settingsBtn = _navItem({ id: "settings", ico: "⚙", label: "설정" });
-  bottom.appendChild(settingsBtn);
+  const trashBtn = _navItem(BOTTOM_ROW.find(x => x.id === "trash"));
+  row.append(settingsBtn, trashBtn);
+
+  bottom.append(storage, row);
 
   aside.append(brand, nav, spacer, bottom);
   document.body.appendChild(aside);
+  _refreshStorageWidget();   // 여유공간 비동기 로드
 
   // ── 이벤트 ──
   collapseBtn.addEventListener("click", () => {
@@ -492,78 +592,19 @@ export function installLocalShell() {
     window.scrollTo({ top: 0 });   // 필터 바꾸면 위부터
   };
 
-  [...ITEMS, ...BOTTOM].forEach(it => {
-    if (it.divider || it.id === "import") return;   // import 는 아래 팝오버로 별도 처리
+  ALL_NAV.forEach(it => {
+    if (it.id === "settings") return;   // 설정은 팝오버라 별도 처리 (가져오기는 뷰=일반 배선)
     const btn = aside.querySelector(`.cbx-nav-item[data-id="${it.id}"]`);
     if (btn) btn.addEventListener("click", _onItem(it));
   });
 
-  // ＋가져오기 팝오버 (폰 QR / 폴더). settings 팝오버와 같은 패턴, 버튼 위에 띄움.
-  const importBtn = aside.querySelector('.cbx-nav-item[data-id="import"]');
-  if (importBtn) {
-    importBtn.classList.remove("is-soon");   // 이제 실제 동작
-    const ipop = document.createElement("div");
-    ipop.className = "cbx-settings-pop cbx-import-pop";
-    ipop.hidden = true;
-    ipop.innerHTML =
-      `<div class="cbx-pop-title">가져오기</div>` +
-      `<button class="cbx-pop-opt" type="button" data-imp="phone"><span class="cbx-nav-ico">📱</span>폰에서 (QR)</button>` +
-      `<button class="cbx-pop-opt" type="button" data-imp="folder"><span class="cbx-nav-ico">📁</span>폴더 가져오기</button>`;
-    document.body.appendChild(ipop);
+  // 가져오기 = 전용 페이지(import-view). 팝오버 폐기 → _onItem(view:"import") 가 라우팅.
 
-    const _closeImp = () => { ipop.hidden = true; document.removeEventListener("mousedown", _onOutImp, true); };
-    const _onOutImp = (e) => { if (!ipop.contains(e.target) && !importBtn.contains(e.target)) _closeImp(); };
-    importBtn.addEventListener("click", () => {
-      if (ipop.hidden) {
-        const r = importBtn.getBoundingClientRect();   // 버튼 바로 위에 앵커
-        ipop.style.left = Math.round(r.left) + "px";
-        ipop.style.bottom = Math.round(window.innerHeight - r.top + 6) + "px";
-        ipop.hidden = false;
-        setTimeout(() => document.addEventListener("mousedown", _onOutImp, true), 0);
-      } else { _closeImp(); }
-    });
-
-    // 폰에서 (QR) — 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입
-    ipop.querySelector('[data-imp="phone"]').addEventListener("click", () => {
-      _closeImp();
-      _openImportQr();
-    });
-
-    // 폴더 가져오기 — 네이티브 선택창 → add_source + 스캔 → 사진(홈)으로 격자 재로드
-    ipop.querySelector('[data-imp="folder"]').addEventListener("click", async () => {
-      _closeImp();
-      if (!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder)) {
-        _toast("폴더 선택은 앱에서만 돼요"); return;
-      }
-      let path = null;
-      try { path = await window.pywebview.api.pick_folder("사진 폴더 선택"); }
-      catch (e) { console.warn("[hub] pick_folder failed", e); }
-      if (!path) return;   // 취소
-      _toast("폴더 추가 중…");
-      try {
-        const r = await apiClient.addSource(path);
-        if (r && r.ok) {
-          _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`);
-          setLocalFilter({ type: "media" });
-          document.body.dataset.hubView = "";
-          _setActive("photo");
-          await viewRouter.switch("grid");
-          window.scrollTo({ top: 0 });
-        } else if (r && r.error === "inside_existing") {
-          _toast(`‘${r.label}’ 박스에 이미 포함된 폴더예요`);
-        } else if (r && r.error === "contains_existing") {
-          _toast(`이미 추가된 ‘${r.label}’ 를 포함하는 폴더예요`);
-        } else {
-          _toast(r && r.error === "not_a_dir" ? "폴더가 아니에요" : "폴더 추가 실패");
-        }
-      } catch (e) { console.warn("[hub] addSource failed", e); _toast("폴더 추가 실패"); }
-    });
-  }
-
-  // 기본 활성 = 사진 (어댑터 기본 필터 type=photo 와 일치)
+  // 기본 활성 = 사진 (어댑터 기본 필터 type=media 와 일치). 빈 라이브러리면 bootstrap 이 import 로 진입.
   _setActive("photo");
 
   _installShareCartBar();
+  _installDropOverlay();   // 창 전체 드롭 시각 오버레이 (실제 추가는 pywebview Python)
 
   // 채팅 도착 시 백엔드(_summon_hub_for_chat)가 evaluate_js 로 호출 → 채팅 뷰로 전환.
   //   이미 채팅 뷰면 skip (iframe 재로드 방지).
@@ -614,5 +655,6 @@ export function installLocalShell() {
     }
     try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }  // 재로드 → 새 사진 위(DB 최신)
     window.scrollTo({ top: 0 });
+    _refreshStorageWidget();   // 업로드로 디스크 사용량 변함 → 여유공간 갱신
   };
 }

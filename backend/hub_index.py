@@ -499,6 +499,15 @@ class HubIndex:
                 "favorites": fav, "hidden": hidden, "sources": sources,
             }
 
+    def storage_stats(self) -> dict:
+        """타입별 {count, bytes} (비숨김). 저장 공간 패널용. (2026-06-03)"""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT type, COUNT(*) cnt, COALESCE(SUM(size),0) bytes "
+                "FROM items WHERE is_hidden=0 GROUP BY type"
+            ).fetchall()
+            return {r["type"]: {"count": r["cnt"], "bytes": int(r["bytes"] or 0)} for r in rows}
+
 
 # ── 모듈 싱글톤 (앱 wiring 용) ───────────────────────────────
 _instance: Optional[HubIndex] = None

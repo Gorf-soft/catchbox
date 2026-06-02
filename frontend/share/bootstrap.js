@@ -83,6 +83,7 @@ async function bootstrap() {
     }
   }
 
+  let _localEmpty = false;   // 로컬 빈 라이브러리(첫 실행) → 가져오기 온보딩 진입
   try {
     const meta = await apiClient.getMeta(token, key);
     stateStore.set({
@@ -97,6 +98,7 @@ async function bootstrap() {
       coverPhotoId: meta.coverPhotoId,
       coverPath: meta.coverPath,
     });
+    if (isLocal && (meta.total || 0) === 0) _localEmpty = true;
   } catch (e) {
     console.error("[bootstrap] getMeta failed", e);
     if (!isLocal) {
@@ -139,8 +141,12 @@ async function bootstrap() {
   // 뷰 라우터 init + 진입
   const vc = document.getElementById("viewContainer");
   viewRouter.init(vc);
-  // 2026-05-29: 항상 grid 로 진입 (구글 포토식, cover gate 폐기).
-  await viewRouter.switch(viewRouter.decideInitial({}));
+  // 로컬 첫 실행(사진 0장) → 가져오기 온보딩. 그 외 = grid (구글 포토식).
+  if (_localEmpty) {
+    await viewRouter.switch("import", { empty: true });
+  } else {
+    await viewRouter.switch(viewRouter.decideInitial({}));
+  }
 }
 
 bootstrap().catch(e => {

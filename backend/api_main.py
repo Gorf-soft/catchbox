@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Request, Query, Body
+from fastapi import APIRouter, Request, Query, Body, UploadFile, File
 from fastapi.responses import JSONResponse, FileResponse
 
 logger = logging.getLogger("catchbox.api_main")
@@ -114,6 +114,151 @@ async def main_meta(request: Request):
         "favorites": st.get("favorites", 0),  # ⭐ 즐겨찾기
         "hidden": st.get("hidden", 0),        # 🗑 삭제함
         "sources": st.get("sources", 0),      # 📦 내 박스 개수
+    }
+
+
+@router.post("/main/upload")
+async def main_upload(request: Request, files: list[UploadFile] = File(...)):
+    """PC 온보딩/드래그앤드롭 업로드 — 파일을 받은파일함에 저장(사용자 _의도적_ 추가).
+    🔴 파일만(폴더는 '폴더 선택'=경로참조). 동명 ' (n)'. 저장 후 프론트가 rescan. (2026-06-03)"""
+    import shutil
+    try:
+        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
+        inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+    except Exception:
+        inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+    try:
+        inbox.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        return JSONResponse({"ok": False, "error": "no_inbox"}, status_code=500)
+
+    saved = 0
+    for uf in (files or []):
+        name = Path(uf.filename or "file").name
+        if not name:
+            continue
+        dst = inbox / name
+        if dst.exists():
+            stem, suf = dst.stem, dst.suffix
+            n = 1
+            while (inbox / f"{stem} ({n}){suf}").exists():
+                n += 1
+            dst = inbox / f"{stem} ({n}){suf}"
+        try:
+            def _write(src_file, dest):
+                with open(dest, "wb") as out:
+                    shutil.copyfileobj(src_file, out)
+            await asyncio.to_thread(_write, uf.file, dst)
+            saved += 1
+        except Exception as e:
+            logger.warning("[main] upload save failed %s: %s", name, e)
+        finally:
+            try:
+                await uf.close()
+            except Exception:
+                pass
+    return {"ok": True, "saved": saved}
+
+
+@router.post("/main/drop-add")
+async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
+    """OS 드래그앤드롭 추가 (pywebview 가 추출한 _실제 경로_). path-only:
+    🔴 폴더=출처 등록(복사 0) / 파일=받은파일함 복사(의도적 추가). (2026-06-03)"""
+    idx = _get_index(request)
+    import shutil
+    from backend.hub_scan import add_and_scan
+    try:
+        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
+        inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+    except Exception:
+        inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+    try:
+        inbox.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+
+    folders = 0
+    files = 0
+    failed = 0
+    for raw in (paths or []):
+        try:
+            p = Path(str(raw))
+        except Exception:
+            failed += 1
+            continue
+        try:
+            if p.is_dir():
+                add_and_scan(idx, str(p))
+                folders += 1
+            elif p.is_file():
+                dst = inbox / p.name
+                if dst.exists():
+                    stem, suf = dst.stem, dst.suffix
+                    n = 1
+                    while (inbox / f"{stem} ({n}){suf}").exists():
+                        n += 1
+                    dst = inbox / f"{stem} ({n}){suf}"
+                await asyncio.to_thread(shutil.copy2, str(p), str(dst))
+                files += 1
+            else:
+                failed += 1
+        except Exception as e:
+            logger.warning("[drop-add] failed %s: %s", raw, e)
+            failed += 1
+
+    if files:   # 받은파일함에 복사된 파일 인덱스 반영 (멱등 재스캔)
+        try:
+            add_and_scan(idx, str(inbox))
+        except Exception:
+            pass
+
+    return {"ok": True, "folders": folders, "files": files, "failed": failed}
+
+
+@router.get("/main/storage")
+async def main_storage(request: Request):
+    """저장 공간 — 타입별 개수/용량 + 받은파일함 드라이브 여유공간.
+    🔴 캐치박스는 _내 PC 디스크_ 가 한계 → 대량 업로드 전 여유공간 인지(디스크 꽉참 방지).
+    ⚠️ 폴더 '가져오기'는 경로참조라 용량 0 — 실제 디스크 쓰는 건 폰/게스트 업로드(받은파일함). (2026-06-03)"""
+    idx = _get_index(request)
+    try:
+        st = idx.storage_stats()
+    except Exception as e:
+        logger.error("storage_stats failed: %s", e, exc_info=True)
+        st = {}
+
+    def g(t):
+        v = st.get(t, {})
+        return {"count": int(v.get("count", 0)), "bytes": int(v.get("bytes", 0))}
+
+    photo, video, audio = g("photo"), g("video"), g("audio")
+    doc = {"count": g("doc")["count"] + g("other")["count"],
+           "bytes": g("doc")["bytes"] + g("other")["bytes"]}
+    total = {"count": sum(g(t)["count"] for t in st),
+             "bytes": sum(g(t)["bytes"] for t in st)}
+
+    # 받은파일함이 있는 드라이브의 여유공간 (업로드가 실제로 쓰는 곳)
+    disk = None
+    try:
+        import shutil
+        from backend.mobile_transfer import _default_base
+        base = Path(_default_base())
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        probe = base if base.exists() else Path.home()
+        du = shutil.disk_usage(str(probe))
+        disk = {"total": int(du.total), "used": int(du.used),
+                "free": int(du.free), "path": str(base)}
+    except Exception as e:
+        logger.warning("disk_usage failed: %s", e)
+
+    return {
+        "ok": True,
+        "groups": {"photo": photo, "video": video, "audio": audio, "doc": doc},
+        "total": total,
+        "disk": disk,
     }
 
 
