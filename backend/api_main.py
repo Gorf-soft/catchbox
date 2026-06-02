@@ -158,26 +158,17 @@ async def main_photos(
     }
 
 
-@router.get("/main/thumb")
-async def main_thumb(request: Request, id: int = Query(...), size: str = Query("")):
-    """on-demand 썸네일. 사진만 생성 (api_share 의 검증된 함수 재사용).
-    원본 없으면(이동/삭제/외장하드 분리) 404 — 뷰어 철학 "원본 없으면 안 보여줌".
-    영상/음악/문서 = 404 (프론트가 타입 아이콘 표시 — 그건 다음 칸).
-    """
-    idx = _get_index(request)
-    it = idx.get_item(id)
-    if not it:
-        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
-
+async def _serve_thumb(request: Request, it: dict, size: str):
+    """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
+    원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터."""
+    iid = it["id"]
     abs_path = Path(it["path"])
     if not abs_path.is_file():
-        # 원본이 디스크에 없음 → 404 (DB 행·캐시는 보존, 재연결 시 다시 보임)
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
 
     cache_dir = _hub_cache_dir(request)
 
     # 영상 → 첫 프레임 포스터 (ffmpeg, 1초 지점, WebP). 검증된 _build_sprite 재사용.
-    #   on-demand + 캐시 (사진 썸네일과 동일 정책). 전송 끝난 뒤 그리드 표시 때만 생성 → 경합 0.
     if it["type"] == "video":
         try:
             from backend.api_share_video import _ffmpeg_paths, _build_sprite
@@ -185,8 +176,8 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
             ffmpeg, _ = _ffmpeg_paths()
             if not ffmpeg:
                 return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
-            poster = cache_dir / f"{id}.poster.webp"
-            # 🔴 2026-06-02: to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
+            poster = cache_dir / f"{iid}.poster.webp"
+            # 🔴 to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
             built = await asyncio.to_thread(_build_sprite, ffmpeg, abs_path, poster, 1.0)
             if built and poster.is_file():
                 return _serve_thumb_file(poster)
@@ -202,17 +193,26 @@ async def main_thumb(request: Request, id: int = Query(...), size: str = Query("
         _generate_image_thumb, _thumb_webp_path, _preview_cache_path,
         _serve_thumb_file, _IMAGE_THUMB_MAX_W,
     )
-    base = cache_dir / f"{id}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
+    base = cache_dir / f"{iid}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
     is_preview = (size == "preview")
     target = 1600 if is_preview else _IMAGE_THUMB_MAX_W
     cache_path = _preview_cache_path(base) if is_preview else _thumb_webp_path(base)
 
-    # 🔴 2026-06-02: to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프를
-    #   막으면 다른 요청(다음장·프리페치·preview)이 다 멈춤("3장 보이고 한참 멈춤"). 스레드로.
+    # 🔴 to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프 막으면 전부 멈춤.
     ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target)
     if not ok or not cache_path.is_file():
         return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
     return _serve_thumb_file(cache_path)
+
+
+@router.get("/main/thumb")
+async def main_thumb(request: Request, id: int = Query(...), size: str = Query("")):
+    """on-demand 썸네일 (PC 주인). 사진만 생성. 영상=포스터. 그 외 404."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    return await _serve_thumb(request, it, size)
 
 
 @router.get("/main/stream")
@@ -232,7 +232,13 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
     it = idx.get_item(id)
     if not it:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    return await _serve_stream(request, it, download)
 
+
+async def _serve_stream(request: Request, it: dict, download: int):
+    """item 행 → 원본 스트림 응답. /main 과 /box 게스트가 공유.
+    브라우저가 못 여는 inline 포맷(HEIC 등)은 풀해상도 webp 변환. download=1=raw 원본."""
+    iid = it["id"]
     abs_path = Path(it["path"])
     if not abs_path.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
@@ -244,28 +250,22 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
         if ext in _NON_DISPLAYABLE:
             from backend.api_share import _generate_image_thumb, _serve_thumb_file
             cache_dir = _hub_cache_dir(request)
-            # target 크게 → _generate_image_thumb 의 thumbnail() 은 _축소만_ 하므로
-            #   원본 해상도 유지(업스케일 X). HEIC 12MP → webp Q85 ~1~2MB.
-            full_path = cache_dir / f"{id}.full.webp"
-            # to_thread — HEIC 디코드+인코딩(동기 PIL)이 이벤트 루프 막지 않게.
+            # target 크게 → thumbnail() 은 _축소만_ → 원본 해상도 유지(업스케일 X).
+            full_path = cache_dir / f"{iid}.full.webp"
             full_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, full_path, 100000)
             if full_ok and full_path.is_file():
                 return _serve_thumb_file(full_path)
-            # 풀해상도 변환 실패 → 1600 preview 폴백 (main_thumb 와 동일 캐시 파일 재사용)
-            prev_path = cache_dir / f"{id}.preview.webp"
+            prev_path = cache_dir / f"{iid}.preview.webp"
             prev_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, prev_path, 1600)
             if prev_ok and prev_path.is_file():
                 return _serve_thumb_file(prev_path)
-            # 그래도 실패 → 404 (raw HEIC 줘봤자 브라우저가 못 엶)
             return JSONResponse({"ok": False, "error": "convert_failed"}, status_code=404)
 
     fname = it.get("filename") or abs_path.name
     headers = {}
     if download:
-        # RFC 5987 — 한글/특수문자 파일명 안전
         from urllib.parse import quote
         headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(fname)}"
-    # filename 인자: download 일 때만 (inline 재생 시엔 None — 브라우저 inline 처리)
     return FileResponse(
         str(abs_path),
         headers=headers,
@@ -751,3 +751,118 @@ async def main_share_remove(request: Request, id: int = Body(...)):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     idx.remove_share(id)
     return {"ok": True}
+
+
+# ═════════════════════════════════════════════════════════════════
+# 칸4 (2026-06-02): 공유박스 게스트 LAN 서빙 — /api/box/{key}/* (읽기전용)
+#   · LAN 클라이언트는 middleware_lan_only 무조건 통과 → LAN 자동 노출.
+#     외부 IP 는 _EXTERNAL_ALLOW_PATTERNS 미등록 = 차단(칸5에서 개방 + CF).
+#   · 게스트는 key 로만 접근. 🔴 각 데이터 요청은 id ∈ box 멤버십 검증 →
+#     임의 item_id 열람 차단 (key 안다고 라이브러리 전체 못 봄).
+#   · 읽기전용: 즐겨찾기/삭제/업로드/소셜 없음. 보기 + 다운로드만.
+# ═════════════════════════════════════════════════════════════════
+
+def _box_item_to_dict(it: dict, key: str) -> dict:
+    """DB row → 게스트용 아이템 (URL 은 /api/box/{key}/* 로). path 안 노출."""
+    iid = it["id"]
+    return {
+        "id": iid,
+        "type": it["type"],
+        "filename": it["filename"],
+        "rel": it.get("rel", ""),
+        "size": it.get("size", 0),
+        "width": it.get("width"),
+        "height": it.get("height"),
+        "duration": it.get("duration"),
+        "takenAt": it.get("taken_at"),
+        "addedAt": it.get("added_at"),
+        "isFavorite": False,                 # 게스트엔 무의미
+        "thumbUrl": f"/api/box/{key}/thumb?id={iid}",
+        "previewUrl": f"/api/box/{key}/thumb?id={iid}&size=preview",
+        "streamUrl": f"/api/box/{key}/stream?id={iid}",
+        "downloadUrl": f"/api/box/{key}/stream?id={iid}&download=1",
+    }
+
+
+def _resolve_box(request: Request, key: str):
+    """key → (share dict, item_id set, idx). 없으면 (None, None, idx)."""
+    idx = _get_index(request)
+    s = idx.get_share_by_key(key)
+    if not s:
+        return None, None, idx
+    return s, set(idx.get_share_item_ids(s["id"])), idx
+
+
+@router.get("/box/{key}/meta")
+async def box_meta(request: Request, key: str):
+    """게스트 박스 메타 — 이름 + 타입별 카운트. (어댑터가 SPA 형태로 매핑.)"""
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    items = idx.query_items_by_ids(idx.get_share_item_ids(s["id"]))  # 비숨김·순서보존
+    groups = {"photo": 0, "video": 0, "audio": 0, "doc": 0}
+    for it in items:
+        t = it["type"]
+        groups[t if t in ("photo", "video", "audio") else "doc"] += 1
+    return {
+        "ok": True,
+        "name": s.get("name") or "공유박스",
+        "count": len(items),
+        "groups": groups,
+    }
+
+
+@router.get("/box/{key}/photos")
+async def box_photos(
+    request: Request, key: str,
+    type: Optional[str] = Query(None, description="photo|video|audio|doc"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(80, ge=1, le=500),
+):
+    """게스트 박스 아이템 리스트 (타입 필터 + 페이지네이션). 박스 항목 안에서만."""
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    items = idx.query_items_by_ids(idx.get_share_item_ids(s["id"]))  # 비숨김·순서보존
+    # 'media' = 사진+영상(그리드용). 그 외는 그룹 매핑(doc=doc+other 등).
+    types = ["photo", "video"] if type == "media" else _resolve_types(type)
+    if types:
+        items = [it for it in items if it["type"] in types]
+    total = len(items)
+    offset = (page - 1) * limit
+    page_items = items[offset:offset + limit]
+    return {
+        "ok": True,
+        "items": [_box_item_to_dict(it, key) for it in page_items],
+        "page": page,
+        "hasMore": offset + limit < total,
+        "total": total,
+    }
+
+
+@router.get("/box/{key}/thumb")
+async def box_thumb(request: Request, key: str, id: int = Query(...), size: str = Query("")):
+    """게스트 썸네일 — 🔴 id 가 이 박스 항목인지 검증 후 서빙."""
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if id not in ids:
+        return JSONResponse({"ok": False, "error": "not_in_box"}, status_code=403)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    return await _serve_thumb(request, it, size)
+
+
+@router.get("/box/{key}/stream")
+async def box_stream(request: Request, key: str, id: int = Query(...), download: int = Query(0)):
+    """게스트 원본 스트림/다운로드 — 🔴 id 멤버십 검증 후 서빙."""
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if id not in ids:
+        return JSONResponse({"ok": False, "error": "not_in_box"}, status_code=403)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    return await _serve_stream(request, it, download)

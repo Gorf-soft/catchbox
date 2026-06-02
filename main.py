@@ -1809,6 +1809,17 @@ def create_app():
             headers=_NO_STORE_HEADERS,
         )
 
+    # ── 칸4 (2026-06-02): 공유박스 게스트 진입 — /box/{key} ──
+    #   같은 share/index.html SPA 재사용 (bootstrap 이 /box/{key} 감지 → box-adapter).
+    #   LAN 게스트는 middleware 통과 → LAN 자동. 외부는 allowlist 미등록=차단(칸5).
+    #   key 유효성/멤버십은 /api/box/{key}/* 데이터 라우트가 검증 (HTML 은 항상 SPA).
+    @app.get("/box/{key}")
+    async def serve_box_guest(key: str, request: Request):
+        return FileResponse(
+            str(FRONTEND_DIR / "share" / "index.html"),
+            headers=_NO_STORE_HEADERS,
+        )
+
     # Inject shared state
     app.state.app_state = app_state
 

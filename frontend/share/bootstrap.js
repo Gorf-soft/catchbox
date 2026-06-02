@@ -47,10 +47,19 @@ async function bootstrap() {
     try { await apiClient.rescan(); } catch (e) { console.warn("[hub] rescan failed", e); }
   }
 
+  // 칸4 (2026-06-02): 공유박스 게스트 모드 — /box/{key}. token/key 대신 key 로 박스만 봄.
+  //   box-adapter 가 apiClient 를 /api/box/{key}/* 로 교체 (읽기전용). 사이드바 없음.
+  const boxMatch = _u.pathname.match(/^\/box\/([A-Za-z0-9_\-]+)\/?$/);
+  const isBox = !isLocal && !!boxMatch;
+  if (isBox) {
+    const { installBoxAdapter } = await import("./core/box-adapter.js");
+    installBoxAdapter(boxMatch[1]);
+  }
+
   const { token, key } = parseUrl();
 
-  // 게스트 모드인데 token/key 없으면 안내 후 종료 (로컬 모드는 통과)
-  if (!isLocal && (!token || !key)) {
+  // 게스트(token/key) 모드인데 token/key 없으면 안내 후 종료 (로컬/박스 모드는 통과)
+  if (!isLocal && !isBox && (!token || !key)) {
     document.getElementById("viewContainer").innerHTML = `
       <div class="placeholder">
         <div style="text-align:center;padding:40px;">
@@ -67,8 +76,8 @@ async function bootstrap() {
   const guestName = guestIdentity.getName();
   stateStore.set({ token, key, guestId, guestName });
 
-  // WS 청취 — 게스트 모드만 (로컬은 adapter.subscribeWS 가 no-op)
-  if (!isLocal) {
+  // WS 청취 — token/key 게스트 모드만 (로컬·박스는 소셜 없음 → 건너뜀)
+  if (!isLocal && !isBox) {
     try { notificationManager.start(stateStore); } catch (e) {
       console.warn("[bootstrap] WS subscribe failed", e);
     }
@@ -104,8 +113,8 @@ async function bootstrap() {
     // 로컬 모드는 빈 라이브러리도 진입 가능 — 계속 진행
   }
 
-  // 헤더 — 게스트 모드만 (로컬은 사이드바 셸이 네비 담당 = Phase D, 지금은 헤더 숨김)
-  if (!isLocal) {
+  // 헤더 — token/key 게스트 모드만 (로컬=사이드바 셸 / 박스=읽기전용, 그리드 gv-header 가 박스명 표시)
+  if (!isLocal && !isBox) {
     const headerEl = document.getElementById("headerBar");
     headerBar.mount(headerEl, async (act) => {
       if (act === "upload") {
