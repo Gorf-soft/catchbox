@@ -703,21 +703,7 @@ function _goPrev() {
   }
 }
 
-// 진짜(OS) 전체화면 — Fullscreen API. 프레임 없이 화면 꽉 채움. (2026-06-02)
-function _toggleNativeFullscreen() {
-  if (document.fullscreenElement) { _exitNativeFullscreen(); return; }
-  const el = (_container && _container.querySelector(".fs-root")) || _container || document.documentElement;
-  try {
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (req) req.call(el);
-  } catch (_) { /* 미지원 환경 무시 */ }
-}
-function _exitNativeFullscreen() {
-  try {
-    const ex = document.exitFullscreen || document.webkitExitFullscreen;
-    if (ex && document.fullscreenElement) ex.call(document);
-  } catch (_) {}
-}
+// 전체화면 = OS 창 기본 동작(최대화 버튼)에 통일 (커스텀 풀스크린 폐기 — 프레임 잔존·버그).
 
 // 액션 dispatch
 async function _onAction(act) {
@@ -934,13 +920,11 @@ async function _openInfoPanel(p) {
 function _showUiAutoHide() {
   clearTimeout(_hideTimer);
   _container?.classList.add("is-ui-visible");
-  // 로컬 허브(2026-06-01): 헤더 _상시 노출_ — 3초 자동숨김 안 함.
-  //   자동숨김은 모바일(좁은 화면) 발상. PC 큰 화면은 헤더 가릴 일 없고
-  //   자동숨김이 헤더/줌 클릭 오동작 유발. 출시 우선 → 로컬은 숨김 타이머 skip.
-  if (document.body.classList.contains("cbx-local")) return;
+  // 2026-06-02 사용자: 헤더 기본 숨김 + 마우스 hover 시 표시, 무동작 2.5초 후 자동숨김
+  //   (영상플레이어식 — show-on-move + idle-hide. 옛 toggle-on-move 버그와 다름.)
   _hideTimer = setTimeout(() => {
     if (_container) _container.classList.remove("is-ui-visible");
-  }, 3000);
+  }, 2500);
 }
 function _hideUi() {
   clearTimeout(_hideTimer);
@@ -954,8 +938,7 @@ function _toggleUiPersistent() {
   //   타이밍 꼬임의 원인. 로컬은 is-ui-visible 항상 유지 → 헤더 클릭 + 줌 둘 다 정상.
   //   게스트 영향 0 (cbx-local 클래스는 로컬 어댑터만 추가).
   if (document.body.classList.contains("cbx-local")) {
-    clearTimeout(_hideTimer);
-    _container.classList.add("is-ui-visible");
+    _showUiAutoHide();   // 로컬: 클릭도 보였다 자동숨김 (hover 모델과 일관)
     return;
   }
   clearTimeout(_hideTimer);  // 자동 hide timer 제거 (영구 상태)
@@ -1157,8 +1140,11 @@ export const fullscreenView = {
       }
     }, { passive: true });
 
-    // 2026-05-30 (사용자 명시): PC 마우스 hover 로 메뉴 자동 호출 X.
-    //   "PC에서 마우스만 움직이면 계속 메뉴가 toggle 버그" — mousemove handler 제거.
+    // 2026-06-02 (사용자): 마우스 움직이면 헤더 표시 + 무동작 2.5초 후 자동숨김.
+    //   show-on-move + idle-hide (토글 아님 → 옛 toggle-on-move 깜빡임 버그 회피).
+    //   fs-root 에 부착(헤더+스테이지 모두 커버) — innerHTML 재생성돼 리스너 누수 없음.
+    const fsRoot = container.querySelector(".fs-root");
+    if (fsRoot) fsRoot.addEventListener("mousemove", () => _showUiAutoHide());
 
     // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {
@@ -1166,17 +1152,9 @@ export const fullscreenView = {
       const t = e.target;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if (typing) return;
-      if (e.key === "Enter") {           // Enter = 진짜(OS) 전체화면 토글
-        e.preventDefault();
-        _toggleNativeFullscreen();
-      } else if (e.key === "Escape") {
-        // 전체화면 중이면 _전체화면만 해제_(뷰어는 유지). 아니면 뷰어 닫기.
-        if (document.fullscreenElement) { e.preventDefault(); _exitNativeFullscreen(); }
-        else _onAction("close");
-      } else if (e.key === "Backspace") {
-        e.preventDefault();              // 브라우저 뒤로가기 방지
-        if (document.fullscreenElement) _exitNativeFullscreen();
-        else _onAction("close");
+      if (e.key === "Escape" || e.key === "Backspace") {
+        e.preventDefault();              // Backspace 브라우저 뒤로가기 방지
+        _onAction("close");
       } else if (e.key === "ArrowLeft") _goPrev();
       else if (e.key === "ArrowRight") _goNext();
     };
@@ -1209,7 +1187,6 @@ export const fullscreenView = {
   },
 
   unmount() {
-    _exitNativeFullscreen();   // 전체화면 중 닫으면 함께 해제
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     if (_onPanMove) window.removeEventListener("mousemove", _onPanMove);
     if (_onPanUp) window.removeEventListener("mouseup", _onPanUp);
