@@ -36,18 +36,36 @@ function _injectBoxCss() {
     /* 게스트 잔재 숨김 (사이드바는 애초에 미설치) */
     body.cbx-box #floatingMenu { display: none !important; }
 
-    /* 풀스크린 뷰어 보정 (hub 와 동일) — 옛 투명 화살표 레이어 제거 + 클릭 포커스 외곽선 제거 */
-    body.cbx-box .fs-arrow { display: none !important; }
+    /* 풀스크린 클릭 포커스 외곽선 제거 (hub 와 동일) */
     body.cbx-box .fs-root button:focus:not(:focus-visible) { outline: none; }
     body.cbx-box .fs-photo:focus, body.cbx-box .fs-stage:focus { outline: none; }
 
-    /* 어수선한 옛 툴바 정리: 메타 배지·소셜·업로드·더보기 숨김.
-       게스트는 [4K 원본][⬇ 다운로드]만 남겨 깔끔하게 (소유자 컨트롤은 cbx-local 전용이라 애초 미표시). */
+    /* 좌우 플로팅 화살표 (모바일) — 작은 원형 버튼. UI 표시(탭)와 함께 보였다 3초 후 숨김.
+       기본 30% 투명 영역(센터 탭/스와이프 가로채던) 대신 가장자리 작은 버튼으로 교체. */
+    body.cbx-box .fs-arrow {
+      top: 50% !important; bottom: auto !important; transform: translateY(-50%) !important;
+      width: 46px !important; height: 46px !important;
+      display: flex !important; align-items: center; justify-content: center;
+      border-radius: 50% !important;
+      background: rgba(0,0,0,0.42) !important; color: #fff !important;
+      font-size: 26px !important; line-height: 1 !important;
+      opacity: 0 !important; pointer-events: none !important;
+      transition: opacity .18s ease !important;
+    }
+    body.cbx-box .fs-arrow-prev { left: 10px !important; right: auto !important; }
+    body.cbx-box .fs-arrow-next { right: 10px !important; left: auto !important; }
+    body.cbx-box .is-ui-visible .fs-arrow { opacity: 1 !important; pointer-events: auto !important; }
+
+    /* 어수선한 옛 툴바 정리: 메타 배지·원본토글·소셜·업로드·더보기 숨김.
+       게스트 = [⛶ 전체화면][⬇ 다운로드]만. */
     body.cbx-box .fs-meta,
+    body.cbx-box .fs-act-original,
     body.cbx-box .fs-act[data-act="like"],
     body.cbx-box .fs-act[data-act="comment"],
     body.cbx-box .fs-act[data-act="upload"],
     body.cbx-box .fs-act[data-act="more"] { display: none !important; }
+    body.cbx-box .fs-act-fsguest,
+    body.cbx-box .fs-act-landscape { display: flex !important; }   /* 게스트 = 가로전환 + 전체화면 버튼 공통 노출 */
     body.cbx-box .fs-toolbar { gap: 4px; }
     body.cbx-box .fs-toolbar .fs-act { min-width: 0; padding: 6px 8px; }
   `;

@@ -56,6 +56,14 @@ let _touchStartX = 0;
 let _touchStartY = 0;
 let _touchActive = false;
 
+// 터치 제스처 (2026-06-02 모바일 안정화) — tap/double-tap/pan/pinch/swipe 통합.
+let _lastTouchTs = 0;     // 합성 mouse 이벤트 무시용 (touch 직후 mousemove/click 차단)
+let _gesture = "";        // "" | "control" | "pan" | "pinch" | "swipe"
+let _tStartX = 0, _tStartY = 0, _tStartT = 0, _tMoved = false;
+let _panStartX = 0, _panStartY = 0, _panStartTx = 0, _panStartTy = 0;
+let _pinchDist0 = 0, _pinchScale0 = 1;
+let _lastTapT = 0, _tapTimer = null;
+
 // 키보드 / wheel / 리스너 정리용
 let _onKeyDown = null;
 let _onWheel = null;
@@ -139,6 +147,12 @@ function _renderShell(folderName) {
           <button class="fs-act" data-act="download" aria-label="내려받기">
             <span class="fs-act-icon">⬇</span>
           </button>
+          <button class="fs-act fs-act-landscape" data-act="landscape" aria-label="가로/세로 전환" title="가로/세로 전환">
+            <span class="fs-act-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z"/></svg></span>
+          </button>
+          <button class="fs-act fs-act-fsguest" data-act="fullscreen" aria-label="전체화면" title="전체화면">
+            <span class="fs-act-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></span>
+          </button>
           <button class="fs-act" data-act="upload" aria-label="사진 추가" id="fs-act-upload">
             <span class="fs-act-icon">⬆</span>
           </button>
@@ -201,6 +215,48 @@ function _resetZoom(animate = true) {
       setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
     }
     _applyTransform();
+  }
+}
+
+// ── 터치 제스처 헬퍼 (모바일) ──────────────────────────────
+function _touchDist(a, b) {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+// 더블탭 줌 토글 — 탭한 지점을 중심 쪽으로 끌어와 확대(전문 뷰어 느낌).
+function _toggleZoomAt(cx, cy) {
+  const p = _photos[_idx];
+  if (!p || p.type === "video" || !_imgEl) return;
+  if (_scale > 1.05) {
+    _scale = 1; _tx = 0; _ty = 0;
+  } else {
+    _scale = 2.5;
+    _ensureOriginalLoaded("double-tap");
+    const stage = _imgEl.parentElement;
+    if (stage) {
+      const r = stage.getBoundingClientRect();
+      const offX = cx - (r.left + r.width / 2);
+      const offY = cy - (r.top + r.height / 2);
+      _tx = -offX * (_scale - 1);
+      _ty = -offY * (_scale - 1);
+    }
+  }
+  _imgEl.style.transition = "transform 0.22s ease";
+  _clampPan();
+  _applyTransform();
+  setTimeout(() => { if (_imgEl) _imgEl.style.transition = ""; }, 240);
+}
+// 모바일 탭 = UI 토글. 보이면 숨김 / 숨겨졌으면 표시 + 3초 후 자동숨김.
+//   (헤더 깜빡임 버그 해결: 합성 mouse 이벤트 차단 + 단일 경로 토글.)
+function _toggleUiTouch() {
+  if (!_container) return;
+  clearTimeout(_hideTimer);
+  if (_container.classList.contains("is-ui-visible")) {
+    _container.classList.remove("is-ui-visible");
+  } else {
+    _container.classList.add("is-ui-visible");
+    _hideTimer = setTimeout(() => {
+      if (_container) _container.classList.remove("is-ui-visible");
+    }, 3000);
   }
 }
 
@@ -755,6 +811,33 @@ function _exitNativeFullscreen() {
 }
 function _inNativeFs() { return _nativeFs || !!document.fullscreenElement; }
 
+// 화면 가로/세로 전환 (모바일) — 폰을 돌린 것처럼 가로 고정 ↔ 해제.
+//   방향(Screen Orientation) API 는 _전체화면 상태_ 에서만 lock 가능 → 함께 처리.
+//   🔴 iOS(사파리/웹뷰)는 웹의 강제 회전을 OS 차원에서 막음 → 안내 토스트.
+//   안드로이드 크롬/카톡/텔레그램 등은 정상 (제스처도 함께 회전돼 자연스러움).
+async function _toggleLandscape() {
+  const root = (_container && _container.querySelector(".fs-root")) || document.documentElement;
+  const req = root.requestFullscreen || root.webkitRequestFullscreen;
+  const orient = (typeof screen !== "undefined") ? screen.orientation : null;
+  try {
+    if (document.fullscreenElement) {
+      // 이미 전체화면(가로) → 해제: 방향 잠금 풀고 전체화면 종료 → 세로 복귀
+      try { orient && orient.unlock && orient.unlock(); } catch (_) {}
+      await document.exitFullscreen();
+      return;
+    }
+    if (!req) throw new Error("no-fullscreen");
+    await req.call(root);
+    if (orient && orient.lock) {
+      await orient.lock("landscape");   // 진짜 가로 고정
+    } else {
+      throw new Error("no-orientation");
+    }
+  } catch (e) {
+    _fsToast("이 브라우저는 가로 고정을 지원하지 않아요. 폰을 가로로 돌려주세요 📱↔");
+  }
+}
+
 // 전체화면 버튼 아이콘: 평소=키우기(코너 브래킷), 전체화면 중=줄이기. (유튜브식)
 const _FS_ICON_ENTER = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>';
 const _FS_ICON_EXIT  = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>';
@@ -875,6 +958,10 @@ async function _onAction(act) {
   if (act === "fullscreen") {
     // 유튜브식 ⛶ 버튼 = Enter 키와 동일 (일반 사용자용 진입점).
     _toggleNativeFullscreen();
+    return;
+  }
+  if (act === "landscape") {
+    _toggleLandscape();   // 화면 가로/세로 전환 (방향 API + 전체화면)
     return;
   }
   if (act === "cart" && p) {
@@ -1128,6 +1215,7 @@ export const fullscreenView = {
     // 중앙 영역 click + 더블클릭 zoom — bubble phase 에서 처리
     let _clickTimer = null;
     stage.addEventListener("click", (e) => {
+      if (Date.now() - _lastTouchTs < 800) return;  // 터치 합성 click 무시 (모바일은 touchend 가 처리)
       if (e.target.closest(".fs-arrow")) return;  // 화살표는 위 capture 에서 처리됨
       if (_panMoved) { _panMoved = false; return; }  // 팬 드래그 직후 click(메뉴토글) 무시
       const now = Date.now();
@@ -1191,31 +1279,120 @@ export const fullscreenView = {
     window.addEventListener("mousemove", _onPanMove);
     window.addEventListener("mouseup", _onPanUp);
 
-    // ── 모바일 스와이프 (유일한 gesture) ─────────────────
+    // ── 모바일 터치 제스처 (2026-06-02 안정화) ───────────────
+    //   1손가락: 탭=UI토글 / 더블탭=줌토글 / (줌 상태)드래그=팬 / (기본)스와이프=이전·다음
+    //   2손가락: 핀치=줌 인·아웃. 헤더/화살표 위 터치는 'control' = 네이티브 클릭에 맡김.
     stage.addEventListener("touchstart", (e) => {
-      if (e.touches.length !== 1) return;
-      _touchActive = true;
-      _touchStartX = e.touches[0].clientX;
-      _touchStartY = e.touches[0].clientY;
-    }, { passive: true });
+      _lastTouchTs = Date.now();
+      // 헤더/화살표 버튼 위 터치 → 제스처 X, 네이티브 click 동작 (뒤로/다운로드/화살표).
+      if (e.target.closest(".fs-header") || e.target.closest(".fs-arrow")) {
+        _gesture = "control";
+        return;
+      }
+      if (e.touches.length === 2) {
+        _gesture = "pinch";
+        _pinchDist0 = _touchDist(e.touches[0], e.touches[1]);
+        _pinchScale0 = _scale;
+        if (_imgEl) _imgEl.style.transition = "";
+        e.preventDefault();
+        return;
+      }
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        _tStartX = t.clientX; _tStartY = t.clientY; _tStartT = Date.now();
+        _tMoved = false;
+        if (_scale > 1.05) {
+          _gesture = "pan";
+          _panStartX = t.clientX; _panStartY = t.clientY;
+          _panStartTx = _tx; _panStartTy = _ty;
+          if (_imgEl) _imgEl.style.transition = "";
+        } else {
+          _gesture = "swipe";
+        }
+      }
+    }, { passive: false });
+
+    stage.addEventListener("touchmove", (e) => {
+      _lastTouchTs = Date.now();
+      if (_gesture === "pinch" && e.touches.length === 2) {
+        e.preventDefault();
+        if (_pinchDist0 > 0) {
+          const p = _photos[_idx];
+          if (!p || p.type === "video" || !_imgEl) return;
+          let s = _pinchScale0 * (_touchDist(e.touches[0], e.touches[1]) / _pinchDist0);
+          _scale = Math.min(5, Math.max(1, s));
+          if (_scale <= 1.02) { _scale = 1; _tx = 0; _ty = 0; }
+          else _ensureOriginalLoaded("pinch");
+          _clampPan();
+          _applyTransform();
+        }
+        return;
+      }
+      if (_gesture === "pan" && e.touches.length === 1) {
+        e.preventDefault();                       // 페이지 스크롤/당겨서새로고침 방지
+        const t = e.touches[0];
+        if (Math.abs(t.clientX - _tStartX) > 3 || Math.abs(t.clientY - _tStartY) > 3) _tMoved = true;
+        _tx = _panStartTx + (t.clientX - _panStartX);
+        _ty = _panStartTy + (t.clientY - _panStartY);
+        _clampPan();
+        _applyTransform();
+        return;
+      }
+      if (_gesture === "swipe" && e.touches.length === 1) {
+        const t = e.touches[0];
+        if (Math.abs(t.clientX - _tStartX) > 8 || Math.abs(t.clientY - _tStartY) > 8) _tMoved = true;
+      }
+    }, { passive: false });
 
     stage.addEventListener("touchend", (e) => {
-      if (!_touchActive) return;
-      _touchActive = false;
+      _lastTouchTs = Date.now();
+      const g = _gesture;
+      _gesture = "";
+      if (g === "control") return;                 // 버튼 탭 → 네이티브 click 처리
+      if (g === "pinch") {
+        if (e.touches.length === 0 && _scale <= 1.05) _resetZoom(true);
+        return;
+      }
+      if (g === "pan") return;                      // 팬 종료
+
+      // 1손가락 swipe/tap 판정
       const t = e.changedTouches[0];
       if (!t) return;
-      const dx = t.clientX - _touchStartX;
-      const dy = t.clientY - _touchStartY;
-      if (Math.abs(dx) >= 56 && Math.abs(dx) >= Math.abs(dy) * 1.6) {
+      const dx = t.clientX - _tStartX;
+      const dy = t.clientY - _tStartY;
+      const dt = Date.now() - _tStartT;
+
+      if (!_tMoved && dt < 300) {
+        // ── 탭 (이동 없음) → 더블탭 줌 / 단일탭 UI 토글 ──
+        e.preventDefault();                         // 합성 click 차단 (중복 처리 방지)
+        const now = Date.now();
+        if (now - _lastTapT < 300) {                // 더블탭
+          _lastTapT = 0;
+          if (_tapTimer) { clearTimeout(_tapTimer); _tapTimer = null; }
+          _toggleZoomAt(t.clientX, t.clientY);
+        } else {                                     // 단일탭 (더블탭 대기 후 확정)
+          _lastTapT = now;
+          _tapTimer = setTimeout(() => {
+            _tapTimer = null; _lastTapT = 0;
+            _toggleUiTouch();
+          }, 300);
+        }
+        return;
+      }
+      // ── 스와이프 (이동, 줌 아님) → 이전/다음 ──
+      if (_scale <= 1.05 && Math.abs(dx) >= 50 && Math.abs(dx) >= Math.abs(dy) * 1.3) {
+        e.preventDefault();
         if (dx < 0) _goNext(); else _goPrev();
       }
-    }, { passive: true });
+    }, { passive: false });
 
-    // 2026-06-02 (사용자): 마우스 움직이면 헤더 표시 + 무동작 2.5초 후 자동숨김.
-    //   show-on-move + idle-hide (토글 아님 → 옛 toggle-on-move 깜빡임 버그 회피).
-    //   fs-root 에 부착(헤더+스테이지 모두 커버) — innerHTML 재생성돼 리스너 누수 없음.
+    // 2026-06-02 (사용자): 마우스 움직이면 헤더 표시 + 무동작 2.5초 후 자동숨김 (PC 전용).
+    //   🔴 터치 직후 합성 mousemove(≈800ms 내) 는 무시 → 헤더 깜빡임 버그 차단.
     const fsRoot = container.querySelector(".fs-root");
-    if (fsRoot) fsRoot.addEventListener("mousemove", () => _showUiAutoHide());
+    if (fsRoot) fsRoot.addEventListener("mousemove", () => {
+      if (Date.now() - _lastTouchTs < 800) return;   // 터치 합성 이벤트 차단
+      _showUiAutoHide();
+    });
 
     // ── 키보드 ─────────────────────────────────────────────
     _onKeyDown = (e) => {
