@@ -138,6 +138,27 @@ class HubIndex:
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_hidden     ON items(is_hidden)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_favorite   ON items(is_favorite)")
 
+            # ── 공유박스 (2026-06-02): 담기로 모은 _가상_ 묶음 = 공유 단위. ──
+            #   share = 박스(이름+key), share_items = 담은 item_id (다대다, 파일복사 0).
+            #   item 삭제(파일 사라짐) 시 FK CASCADE 로 박스에서도 자동 제거(가상 참조).
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS shares (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key         TEXT UNIQUE NOT NULL,    -- 링크용 짧은 토큰
+                    name        TEXT,
+                    created_at  INTEGER
+                )
+            """)
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS share_items (
+                    share_id    INTEGER NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+                    item_id     INTEGER NOT NULL REFERENCES items(id)  ON DELETE CASCADE,
+                    added_at    INTEGER,
+                    PRIMARY KEY (share_id, item_id)
+                )
+            """)
+            c.execute("CREATE INDEX IF NOT EXISTS idx_share_items_share ON share_items(share_id)")
+
             # ── 버전 기반 마이그레이션 (Q5: 이관 아니라 in-place) ──
             cur_v = c.execute("PRAGMA user_version").fetchone()[0]
             if cur_v == 0:
@@ -190,6 +211,93 @@ class HubIndex:
         with self._conn() as c:
             c.execute("UPDATE sources SET last_scanned_at=? WHERE id=?",
                       (int(time.time()), source_id))
+
+    # ── 공유박스 (2026-06-02) — 담기로 모은 가상 묶음 = 공유 단위 ──
+    def create_share(self, key: str, name: str, item_ids: list) -> int:
+        now = int(time.time())
+        nm = (name or "").strip() or "공유박스"
+        with self._conn() as c:
+            cur = c.execute("INSERT INTO shares (key, name, created_at) VALUES (?,?,?)",
+                            (key, nm, now))
+            sid = int(cur.lastrowid)
+            if item_ids:
+                c.executemany(
+                    "INSERT OR IGNORE INTO share_items (share_id, item_id, added_at) VALUES (?,?,?)",
+                    [(sid, int(i), now) for i in item_ids],
+                )
+            return sid
+
+    def list_shares(self) -> list:
+        """박스 목록 + 항목수 + 표지(첫 item_id)."""
+        with self._conn() as c:
+            rows = c.execute("""
+                SELECT s.*,
+                       (SELECT COUNT(*) FROM share_items si WHERE si.share_id = s.id) AS count,
+                       (SELECT si.item_id FROM share_items si WHERE si.share_id = s.id
+                        ORDER BY si.added_at, si.item_id LIMIT 1) AS cover_item_id
+                FROM shares s
+                ORDER BY s.created_at DESC, s.id DESC
+            """).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_share(self, share_id: int):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM shares WHERE id=?", (share_id,)).fetchone()
+            return dict(row) if row else None
+
+    def get_share_by_key(self, key: str):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM shares WHERE key=?", (key,)).fetchone()
+            return dict(row) if row else None
+
+    def get_share_item_ids(self, share_id: int) -> list:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT item_id FROM share_items WHERE share_id=? ORDER BY added_at, item_id",
+                (share_id,)).fetchall()
+            return [int(r["item_id"]) for r in rows]
+
+    def add_share_items(self, share_id: int, item_ids: list) -> int:
+        if not item_ids:
+            return 0
+        now = int(time.time())
+        with self._conn() as c:
+            c.executemany(
+                "INSERT OR IGNORE INTO share_items (share_id, item_id, added_at) VALUES (?,?,?)",
+                [(share_id, int(i), now) for i in item_ids])
+            return c.execute("SELECT changes()").fetchone()[0]
+
+    def remove_share_items(self, share_id: int, item_ids: list) -> int:
+        if not item_ids:
+            return 0
+        with self._conn() as c:
+            c.executemany("DELETE FROM share_items WHERE share_id=? AND item_id=?",
+                          [(share_id, int(i)) for i in item_ids])
+            return c.execute("SELECT changes()").fetchone()[0]
+
+    def rename_share(self, share_id: int, name: str) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE shares SET name=? WHERE id=?",
+                      ((name or "").strip() or "공유박스", share_id))
+
+    def remove_share(self, share_id: int) -> int:
+        """박스 삭제 — share_items FK CASCADE. 🔴 원본 파일·인덱스 0 영향 (가상 묶음만)."""
+        with self._conn() as c:
+            cur = c.execute("DELETE FROM shares WHERE id=?", (share_id,))
+            return cur.rowcount
+
+    def query_items_by_ids(self, item_ids: list) -> list:
+        """item_id 목록 → 메타 (입력 순서 보존). 삭제돼 없는 id 는 건너뜀.
+        (공유박스 표지/게스트 서빙용. 비숨김만.)"""
+        if not item_ids:
+            return []
+        with self._conn() as c:
+            ph = ",".join("?" * len(item_ids))
+            rows = c.execute(
+                f"SELECT * FROM items WHERE id IN ({ph}) AND is_hidden=0",
+                [int(i) for i in item_ids]).fetchall()
+            by = {int(r["id"]): dict(r) for r in rows}
+            return [by[i] for i in item_ids if i in by]
 
     # ── 아이템 입력 (스캐너가 호출) ────────────────────────────
     def _row_params(self, *, source_id, path, rel, filename, ext, type,

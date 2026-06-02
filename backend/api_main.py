@@ -572,3 +572,83 @@ async def main_open(request: Request, id: int = Body(..., embed=True)):
         logger.warning("[main] open failed: %s", e)
         return JSONResponse({"ok": False, "error": "open_failed"}, status_code=500)
     return {"ok": True}
+
+
+# ─────────────────────────────────────────────────────────────
+# 공유박스 (owner CRUD) — 담기로 모은 가상 묶음 = 공유 단위. (2026-06-02 칸1)
+#   게스트 서빙(/box/{key})은 별도 칸4. 여기는 PC 주인이 박스를 만들고 관리.
+# ─────────────────────────────────────────────────────────────
+def _new_share_key(idx) -> str:
+    """유니크 짧은 링크 토큰 (충돌 시 재시도)."""
+    import secrets
+    for _ in range(6):
+        cand = secrets.token_urlsafe(6).replace("-", "").replace("_", "")
+        cand = (cand or secrets.token_hex(4))[:8]
+        if not idx.get_share_by_key(cand):
+            return cand
+    return secrets.token_hex(6)
+
+
+@router.post("/main/share/create")
+async def main_share_create(request: Request, name: str = Body(""), ids: list = Body(default=[])):
+    """공유박스 생성 — 담은 item_id 묶음 + 이름 → key 발급 (파일복사 0, 가상 참조)."""
+    idx = _get_index(request)
+    key = _new_share_key(idx)
+    sid = idx.create_share(key, name, [int(i) for i in (ids or [])])
+    return {"ok": True, "id": sid, "key": key, "count": len(ids or [])}
+
+
+@router.get("/main/share/list")
+async def main_share_list(request: Request):
+    """공유박스 목록 (이름·항목수·표지·생성시각)."""
+    idx = _get_index(request)
+    out = []
+    for s in idx.list_shares():
+        cov = s.get("cover_item_id")
+        out.append({
+            "id": s["id"], "key": s["key"],
+            "name": s.get("name") or "공유박스",
+            "count": s.get("count", 0),
+            "coverUrl": (f"/api/main/thumb?id={cov}" if cov else None),
+            "createdAt": s.get("created_at"),
+        })
+    return {"ok": True, "shares": out}
+
+
+@router.post("/main/share/add")
+async def main_share_add(request: Request, id: int = Body(...), ids: list = Body(default=[])):
+    """기존 박스에 항목 추가 (다음 칸 '기존 박스에 담기'용)."""
+    idx = _get_index(request)
+    if not idx.get_share(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    n = idx.add_share_items(id, [int(i) for i in (ids or [])])
+    return {"ok": True, "added": n}
+
+
+@router.post("/main/share/remove-items")
+async def main_share_remove_items(request: Request, id: int = Body(...), ids: list = Body(default=[])):
+    """박스에서 항목 빼기 (편집)."""
+    idx = _get_index(request)
+    if not idx.get_share(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    n = idx.remove_share_items(id, [int(i) for i in (ids or [])])
+    return {"ok": True, "removed": n}
+
+
+@router.post("/main/share/rename")
+async def main_share_rename(request: Request, id: int = Body(...), name: str = Body("")):
+    idx = _get_index(request)
+    if not idx.get_share(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    idx.rename_share(id, name)
+    return {"ok": True}
+
+
+@router.post("/main/share/remove")
+async def main_share_remove(request: Request, id: int = Body(...)):
+    """공유박스 삭제 — 가상 묶음만 제거. 🔴 원본 파일·인덱스 0 영향."""
+    idx = _get_index(request)
+    if not idx.get_share(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    idx.remove_share(id)
+    return {"ok": True}
