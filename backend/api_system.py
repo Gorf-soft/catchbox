@@ -760,13 +760,27 @@ async def external_share_toggle_api(request: Request):
     want_enabled = bool(body.get("enabled", False))
 
     if want_enabled:
-        # ON — 외부 접속 가능 확인
+        # 🔴 5-A (2026-06-03): 부팅 때 외부 탐지를 skip 하므로, _켜는 이 순간_ UPnP/IPv6 탐지+
+        #   경로계산+워커 시작. 통과 → 링크 발급 / CGNAT·이중NAT → ready=False + 수동 공유기 안내.
+        #   ⚠️ start_all 워커가 _external_master_on()(=config flag)을 보고 self-stop 하므로,
+        #      탐지 _전_ 에 config 를 True 로 먼저 세팅(워커 유지). 실패 시 아래에서 False 로 되돌림.
+        state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, True)
+        try:
+            from backend.direct_share import start_all as _ds_start_all
+            _port = getattr(state, "port", 0) or 8000
+            await asyncio.to_thread(_ds_start_all, _port)   # 블로킹 SSDP 탐지를 스레드로
+        except Exception as e:
+            logger.warning("[external-share] on-toggle probe failed: %s", e)
+
+        # 외부 접속 가능 확인
         try:
             from backend.api_share import _external_share_status
             ext = _external_share_status(state)
         except Exception as e:
+            state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)   # 되돌림
             return {"ok": False, "error": "status_check_failed", "message": str(e)}
         if not ext.get("ready"):
+            state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)   # 도달 불가 → OFF 복귀 (워커 self-stop)
             return {
                 "ok": True,
                 "enabled": False,
@@ -774,7 +788,6 @@ async def external_share_toggle_api(request: Request):
                 "reason": ext.get("reason", ""),
                 "message": ext.get("message", "외부 공유가 아직 활성화되지 않았습니다."),
             }
-        state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, True)
         state.config.set(_EXTERNAL_SHARE_USER_INTENT_KEY, True)  # Phase 6-U36
         logger.info("[external-share] enabled=True")
         # Phase 6-U36 (2026-05-26): 마스터 ON 시 firewall 룰 확인 (백그라운드, 로그만).

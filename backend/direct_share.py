@@ -64,6 +64,15 @@ def load_config_cache():
 _recompute_lock = threading.Lock()
 
 
+def _external_master_on() -> bool:
+    """외부 공유 마스터 ON 여부 (= 공개 박스 ≥1개). 2026-06-03 5-A.
+    OFF 면 UPnP/IPv6 탐지·감시·KV 등록 _전부 skip_ → 외부 안 쓰는 유저 CF 간섭 0."""
+    try:
+        return bool(_app.config.get("external_share_enabled", False))
+    except Exception:
+        return False
+
+
 def _kv_sync_on_change():
     """Stage 6-SYNC (2026-04-20): 외부 URL 변경 시 Cloudflare KV 갱신.
     백그라운드 스레드 문맥이므로 동기 헬퍼 사용. 실패는 log + swallow.
@@ -421,6 +430,9 @@ def _start_ipv6_refresh_worker(port: int):
     logger.info("[direct-share] IPv6 refresh worker started")
     try:
         while not _app.shutdown_event.is_set():
+            if not _external_master_on():   # 5-A: 외부공유 OFF 전환 시 워커 자체 종료
+                logger.info("[direct-share] IPv6 refresh worker stopping (external share OFF)")
+                break
             if not getattr(_app, "ds_enabled", True):
                 _app.shutdown_event.wait(10)
                 continue
@@ -536,6 +548,9 @@ def _start_upnp_refresh_worker(port: int):
     logger.info("[direct-share] UPnP refresh worker started")
     try:
         while not _app.shutdown_event.is_set():
+            if not _external_master_on():   # 5-A: 외부공유 OFF 전환 시 워커 자체 종료
+                logger.info("[direct-share] UPnP refresh worker stopping (external share OFF)")
+                break
             if not getattr(_app, "ds_enabled", True):
                 _app.shutdown_event.wait(10)
                 continue
@@ -619,9 +634,10 @@ def start_all(port: int):
     ipv6_reason = getattr(_app, "ipv6_last_reason", "")
     ipv6_worth_retry = ipv6_reason not in _IPV6_FAIL_FAST_REASONS
 
-    # 3. Refresh workers — 활성된 프로토콜만
+    # 3. Refresh workers — 활성된 프로토콜만. 🔴 5-A: 이미 돌고 있으면 재생성 안 함(멱등 —
+    #    토글 ON 시 start_all 재호출돼도 워커 2개 안 뜨게).
     workers_started = []
-    if upnp_worth_retry:
+    if upnp_worth_retry and not getattr(_app, "upnp_refresh_running", False):
         threading.Thread(
             target=_start_upnp_refresh_worker, args=(port,),
             name="UPnP-Refresh", daemon=True,
@@ -633,7 +649,7 @@ def start_all(port: int):
             "Manual retry_all() will re-probe."
         )
 
-    if ipv6_worth_retry:
+    if ipv6_worth_retry and not getattr(_app, "ipv6_refresh_running", False):
         threading.Thread(
             target=_start_ipv6_refresh_worker, args=(port,),
             name="IPv6-Refresh", daemon=True,

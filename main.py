@@ -1535,6 +1535,11 @@ def create_app():
             #      - access key 변경/추가/삭제는 PC 내부 처리 → KV 무관
             #    외부 URL 이 아직 준비 안 됐거나 sync 비활성이면 no-op.
             try:
+                # 🔴 5-A (2026-06-04): 외부공유 OFF면 KV 동기화 자체가 무의미 → skip (외부 간섭 0).
+                #   켤 때 토글 핸들러가 start_all→KV register 하므로 부팅 시 KV 손댈 필요 없음.
+                if not bool(app_state.config.get("external_share_enabled", False)):
+                    logger.info("[CF sync] 외부공유 OFF → V5 KV 동기화 skip")
+                    return
                 # 외부 URL 설정이 먼저 완료돼야 의미 있음 → 짧게 대기
                 await _aio.sleep(3.0)
                 from backend.cloudflare_kv import get_kv_sync
@@ -2000,28 +2005,27 @@ def run_server(port: int):
         app_state.server_runtime_ready = True
         logger.info("[server] runtime ready")
 
-        # Direct Share 엔진 초기화 + refresh workers (별도 스레드)
+        # Direct Share 엔진 초기화 (참조 주입만 — 무비용)
         from backend.direct_share import init as ds_init, start_all as ds_start_all
         ds_init(app_state)
 
-        threading.Thread(
-            target=ds_start_all, args=(port,),
-            name="DirectShare-Init", daemon=True,
-        ).start()
-
-        # Phase 6-U39 (2026-05-26): U36 의 _부팅 시 enabled=False + 5초 후 auto-restore_
-        #   패턴 롤백. 부작용: 5초 buffer 동안 외부 게스트가 share_expired 페이지 봄.
-        #   사용자 share 안정성 > 부팅 자원 절감. enabled 는 사용자 명시 토글 때만 변경.
-        # firewall check 는 user 가 마스터 ON 토글 시점에만 (api_system.py 의 toggle endpoint).
-        # 부팅 직후 user 가 외부공유 ON 상태였다면 _check_firewall_rule_ 한 번 호출 (백그라운드).
-        try:
-            if bool(app_state.config.get("external_share_enabled", False)):
+        # 🔴 5-A (2026-06-03): 외부공유 OFF(공개 박스 0개) = 대부분 유저 → UPnP/IPv6 탐지·
+        #   refresh 워커·CF KV 등록·firewall 체크 _전부 skip_. 외부 간섭 0 (CF 사용량 절감).
+        #   공개로 전환(토글 ON)하는 _그 순간_ api_system 이 start_all 을 부른다 (부팅 선체크 폐기).
+        if bool(app_state.config.get("external_share_enabled", False)):
+            threading.Thread(
+                target=ds_start_all, args=(port,),
+                name="DirectShare-Init", daemon=True,
+            ).start()
+            try:
                 threading.Thread(
                     target=_check_firewall_rule,
                     name="firewall-check-boot", daemon=True,
                 ).start()
-        except Exception:
-            pass
+            except Exception:
+                pass
+        else:
+            logger.info("[boot] 외부공유 OFF → UPnP/IPv6 탐지·CF KV 등록 skip (외부 간섭 0)")
 
     _uvicorn_server.startup = _patched_startup
 
@@ -2535,9 +2539,11 @@ def _shutdown_all():
     # 0-pre. PR-6 (2026-05-12): KV 에 OFFLINE 신호 push (best-effort, ~3 초 timeout).
     #   친구가 share 링크 클릭 시 Worker 가 PC OFF 로 즉시 인지 → 클라우드 fallback.
     #   강제 종료 (정전·BSOD) 시는 호출 안 됨 (그 경우는 KV 가 마지막 origin 유지).
+    #   🔴 5-A: 외부공유 OFF 유저는 애초에 KV 에 등록 안 했으므로 offline push 도 skip (불필요 DELETE 방지).
     try:
-        from backend.cloudflare_kv import push_offline_sync
-        push_offline_sync(app_state)
+        if bool(app_state.config.get("external_share_enabled", False)):
+            from backend.cloudflare_kv import push_offline_sync
+            push_offline_sync(app_state)
     except Exception as e:
         logger.debug(f"KV offline push error: {e}")
 
