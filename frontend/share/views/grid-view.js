@@ -133,6 +133,10 @@ function _renderHeader(state) {
       <h1 class="gv-folder">${_esc(folderName)}</h1>
       ${dateRange ? `<div class="gv-date">${_esc(dateRange)}</div>` : ''}
       <div class="gv-badge">⊕ 캐치박스로 공유됨</div>
+      ${allowUpload ? `
+        <button class="gv-upload" type="button">📤 사진·파일 올리기</button>
+        <input type="file" class="gv-upload-input" multiple hidden>
+      ` : ''}
       ${subs.length > 0 ? `
         <div class="gv-subfolders-chip">
           <button class="gv-chip is-active" data-sub="">전체</button>
@@ -411,6 +415,34 @@ export const gridView = {
         <div class="gv-end-of-list" id="gv-end" hidden>— 모두 봤어요 —</div>
       </div>
     `;
+
+    // 칸5-D-2: 게스트 올리기 버튼 (allow_upload 박스만 헤더에 노출).
+    const upBtn = container.querySelector(".gv-upload");
+    const upInput = container.querySelector(".gv-upload-input");
+    if (upBtn && upInput && typeof apiClient.uploadGuestFiles === "function") {
+      upBtn.addEventListener("click", () => upInput.click());
+      upInput.addEventListener("change", async () => {
+        const files = Array.from(upInput.files || []);
+        upInput.value = "";
+        if (!files.length) return;
+        const orig = upBtn.textContent;
+        upBtn.disabled = true; upBtn.textContent = "올리는 중…";
+        try {
+          const r = await apiClient.uploadGuestFiles(files);
+          if (r && r.ok) {
+            upBtn.textContent = `✓ ${r.added || r.saved}개 올렸어요`;
+            setTimeout(() => location.reload(), 900);   // 박스에 새로 추가된 것 반영
+          } else {
+            upBtn.textContent = (r && r.error === "upload_not_allowed") ? "올리기가 꺼져 있어요" : "올리기 실패";
+            upBtn.disabled = false;
+            setTimeout(() => { upBtn.textContent = orig; }, 1800);
+          }
+        } catch (e) {
+          upBtn.textContent = "올리기 실패"; upBtn.disabled = false;
+          setTimeout(() => { upBtn.textContent = orig; }, 1800);
+        }
+      });
+    }
 
     // 하위 폴더 chip 클릭 → 격자 필터
     container.querySelectorAll(".gv-chip").forEach(chip => {

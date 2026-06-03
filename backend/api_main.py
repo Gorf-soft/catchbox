@@ -1334,6 +1334,78 @@ async def box_thumb(request: Request, key: str, id: int = Query(...), size: str 
     return await _serve_thumb(request, it, size)
 
 
+@router.post("/box/{key}/upload")
+async def box_upload(request: Request, key: str, files: list[UploadFile] = File(...)):
+    """게스트 업로드 (칸5-D-2) — allow_upload 박스만. 받은파일함 저장 → DB 등록 → 박스에 추가.
+    🔴 비번 박스면 cookie 통과 필수. 외부 공개 박스도 middleware 가 이 경로 허용(공개+POST)."""
+    import shutil
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if _box_locked(request, s):
+        return JSONResponse({"ok": False, "error": "needs_password"}, status_code=401)
+    if not s.get("allow_upload"):
+        return JSONResponse({"ok": False, "error": "upload_not_allowed"}, status_code=403)
+
+    try:
+        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
+        inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+    except Exception:
+        inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+    try:
+        inbox.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        return JSONResponse({"ok": False, "error": "no_inbox"}, status_code=500)
+
+    saved_paths = []
+    for uf in (files or []):
+        name = Path(uf.filename or "file").name
+        if not name:
+            continue
+        dst = inbox / name
+        if dst.exists():
+            stem, suf = dst.stem, dst.suffix
+            n = 1
+            while (inbox / f"{stem} ({n}){suf}").exists():
+                n += 1
+            dst = inbox / f"{stem} ({n}){suf}"
+        try:
+            def _write(src_file, dest):
+                with open(dest, "wb") as out:
+                    shutil.copyfileobj(src_file, out)
+            await asyncio.to_thread(_write, uf.file, dst)
+            saved_paths.append(dst)
+        except Exception as e:
+            logger.warning("[box] guest upload save failed %s: %s", name, e)
+        finally:
+            try:
+                await uf.close()
+            except Exception:
+                pass
+
+    if not saved_paths:
+        return JSONResponse({"ok": False, "error": "no_files"}, status_code=400)
+
+    # 받은파일함 source 스캔 → 새 파일 DB 등록 → 이 박스에 추가 (게스트 기여가 박스에 보임).
+    added_ids = []
+    try:
+        from backend.hub_scan import scan_source
+        inbox_norm = str(inbox)
+        src = next((x for x in idx.get_sources() if x["path"] == inbox_norm), None)
+        sid = src["id"] if src else idx.add_source(inbox_norm, "받은파일함")
+        await asyncio.to_thread(scan_source, idx, sid, inbox_norm)
+        for p in saved_paths:
+            it = idx.get_item_by_path(str(p))
+            if it:
+                added_ids.append(int(it["id"]))
+        if added_ids:
+            idx.add_share_items(s["id"], added_ids)
+    except Exception as e:
+        logger.warning("[box] guest upload index/add failed: %s", e)
+
+    return {"ok": True, "saved": len(saved_paths), "added": len(added_ids)}
+
+
 @router.get("/box/{key}/stream")
 async def box_stream(request: Request, key: str, id: int = Query(...), download: int = Query(0)):
     """게스트 원본 스트림/다운로드 — 🔴 id 멤버십 검증 후 서빙."""

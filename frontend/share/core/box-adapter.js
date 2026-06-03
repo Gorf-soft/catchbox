@@ -88,6 +88,17 @@ function _injectBoxCss() {
     body.cbx-box .gv-file-size { font-size: 12px; opacity: 0.55; flex: none; }
     body.cbx-box .gv-file-dl { font-size: 15px; opacity: 0.55; flex: none; }
 
+    /* 칸5-D-2: 게스트 올리기 버튼 (헤더, 배지 아래) */
+    body.cbx-box .gv-upload {
+      display: inline-block; margin-top: 10px; padding: 9px 16px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.28); border-radius: 999px;
+      background: rgba(255,255,255,0.08); color: #f1f1f1;
+      transition: background .12s ease;
+    }
+    body.cbx-box .gv-upload:hover { background: rgba(255,255,255,0.16); }
+    body.cbx-box .gv-upload:disabled { opacity: .6; cursor: default; }
+
     /* 칸5-D: 게스트 비번 화면 (다크) */
     .cbx-pw-screen { min-height: 70vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .cbx-pw-card { width: 100%; max-width: 320px; text-align: center; }
@@ -171,6 +182,14 @@ export function installBoxAdapter(key) {
     };
   };
   apiClient.getSubfolders = async () => [];
+
+  // 칸5-D-2: 게스트 업로드 (allow_upload 박스만) → 받은파일함 저장 + 박스에 추가.
+  apiClient.uploadGuestFiles = async (files) => {
+    const fd = new FormData();
+    (files || []).forEach(f => fd.append("files", f));
+    const r = await fetch(`${BASE}/upload`, { method: "POST", body: fd });
+    return await r.json();
+  };
 
   // 칸5-D: 게스트 비번 검증 → 성공 시 서버가 cookie 발급.
   apiClient.verifyBoxPassword = async (password) => {
