@@ -217,6 +217,45 @@ def _resolve_target_share_v5(
     return UploadTarget(root=base, kind="share_v5", meta={"link_key": share_key})
 
 
+def _resolve_target_box(state, box_key: str, request=None) -> Optional[UploadTarget]:
+    """box (칸5-D-3): 공유박스 게스트 chunked 업로드 → 받은파일함 저장, finish 후 박스에 추가.
+
+    검증 (단일 endpoint /box/{key}/upload 와 동일 정책):
+      박스 존재 + allow_upload + (비번 박스면) cm_box_pwd_{key} cookie 통과.
+    외부 공개 박스도 가능 (middleware 가 /api/upload/* 이미 허용, start 에서 박스 검증).
+    """
+    idx = getattr(state, "_hub_index", None)
+    if idx is None:
+        return None
+    s = idx.get_share_by_key(box_key)
+    if not s or not s.get("allow_upload"):
+        return None
+    # 외부(non-LAN) 요청은 _공개 박스만_ (비공개=LAN 전용). 단일 endpoint middleware 와 정합.
+    if request is not None and not _is_lan_request(request) and not s.get("is_public"):
+        logger.info("[upload/security] box external non-public rejected: key=%s", box_key)
+        return None
+    pw = s.get("password")
+    if pw:
+        cookie_val = ""
+        if request is not None:
+            cookie_val = (request.cookies.get(f"cm_box_pwd_{box_key}") or "").strip()
+        if cookie_val != pw:
+            logger.info("[upload/security] box password mismatch: key=%s", box_key)
+            return None
+    # 🔴 박스별 분리 저장: 받은파일함/{박스이름}/ (단일 endpoint /box/{key}/upload 와 동일).
+    try:
+        from backend.api_main import box_upload_dirs
+        root_inbox, dest = box_upload_dirs(s)
+    except Exception:
+        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
+        root_inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+        dest = root_inbox
+    dest.mkdir(parents=True, exist_ok=True)
+    return UploadTarget(root=dest, kind="box",
+                        meta={"box_key": box_key, "box_id": s["id"],
+                              "inbox_root": str(root_inbox)})
+
+
 class _DummyRequest:
     """state attribute 만 흉내내는 헬퍼 (api._get_catchbox 호환용 임시)."""
     def __init__(self, state):
@@ -276,6 +315,13 @@ async def upload_start(req: StartRequest, request: Request):
         if target is None:
             # P0-2: 만료/비번/노크/권한 실패 모두 한 번에 (정보 누출 방지)
             return {"ok": False, "error": "share_target_unavailable"}
+    elif req.kind == "box":
+        # 칸5-D-3: 공유박스 게스트 chunked 업로드 (share_key=box_key 재사용).
+        if not req.share_key:
+            return {"ok": False, "error": "share_key_required"}
+        target = _resolve_target_box(state, req.share_key, request=request)
+        if target is None:
+            return {"ok": False, "error": "box_upload_unavailable"}
     else:
         return {"ok": False, "error": f"unknown_kind: {req.kind}"}
 
@@ -402,6 +448,12 @@ async def upload_finish(req: FinishRequest, request: Request):
             )
         except Exception:
             logger.exception("[upload/finish] post-finish mobile_chat hook failed")
+    elif result.get("ok") and session.target.kind == "box":
+        # 칸5-D-3: chunked 큰 파일 finish → DB 등록 + 박스에 추가.
+        try:
+            await _post_finish_box(state, session.target, result)
+        except Exception:
+            logger.exception("[upload/finish] post-finish box hook failed")
 
     # 모든 파일 완료되면 on_complete 콜백 호출 + 세션 cleanup (선택)
     if result.get("ok") and len(session.files) == 0:
@@ -422,6 +474,29 @@ async def upload_finish(req: FinishRequest, request: Request):
         else:
             result["catchlink_msg_id"] = post_result
     return result
+
+
+async def _post_finish_box(state, target, finish_result):
+    """box chunked finish 후처리 (칸5-D-3): 받은파일함 저장본을 DB 등록 + 박스에 추가.
+    (단일/배치 경로 /box/{key}/upload 와 동일 결과 — 게스트 기여가 박스+허브에 보임.)"""
+    saved_path = finish_result.get("saved_path") or ""
+    if not saved_path:
+        return
+    idx = getattr(state, "_hub_index", None)
+    if idx is None:
+        return
+    import asyncio as _aio
+    from backend.hub_scan import scan_source
+    # 받은파일함 root 기준으로 등록 (재귀 스캔 → 박스 하위폴더 파일도 잡힘).
+    inbox_root = target.meta.get("inbox_root") or str(target.root)
+    src = next((x for x in idx.get_sources() if x["path"] == inbox_root), None)
+    sid = src["id"] if src else idx.add_source(inbox_root, "받은파일함")
+    await _aio.to_thread(scan_source, idx, sid, inbox_root)
+    it = idx.get_item_by_path(str(saved_path))
+    box_id = target.meta.get("box_id")
+    if it and box_id:
+        idx.add_share_items(int(box_id), [int(it["id"])])
+        logger.info("[upload/finish] box chunked added: %s → box_id=%s", saved_path, box_id)
 
 
 async def _post_finish_mobile_chat(state, target, finish_result):

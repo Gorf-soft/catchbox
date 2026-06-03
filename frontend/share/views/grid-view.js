@@ -133,10 +133,7 @@ function _renderHeader(state) {
       <h1 class="gv-folder">${_esc(folderName)}</h1>
       ${dateRange ? `<div class="gv-date">${_esc(dateRange)}</div>` : ''}
       <div class="gv-badge">⊕ 캐치박스로 공유됨</div>
-      ${allowUpload ? `
-        <button class="gv-upload" type="button">📤 사진·파일 올리기</button>
-        <input type="file" class="gv-upload-input" multiple hidden>
-      ` : ''}
+      ${allowUpload ? `<button class="gv-upload" type="button">📤 사진·파일 올리기</button>` : ''}
       ${subs.length > 0 ? `
         <div class="gv-subfolders-chip">
           <button class="gv-chip is-active" data-sub="">전체</button>
@@ -416,31 +413,19 @@ export const gridView = {
       </div>
     `;
 
-    // 칸5-D-2: 게스트 올리기 버튼 (allow_upload 박스만 헤더에 노출).
+    // 칸5-D-3: 게스트 올리기 = 모바일히어로 업로더 이식 (3버튼 chooser + UnifiedUploader).
+    //   allow_upload 박스만 헤더에 버튼 노출. 클릭 → box-uploader 의 선택 시트.
     const upBtn = container.querySelector(".gv-upload");
-    const upInput = container.querySelector(".gv-upload-input");
-    if (upBtn && upInput && typeof apiClient.uploadGuestFiles === "function") {
-      upBtn.addEventListener("click", () => upInput.click());
-      upInput.addEventListener("change", async () => {
-        const files = Array.from(upInput.files || []);
-        upInput.value = "";
-        if (!files.length) return;
-        const orig = upBtn.textContent;
-        upBtn.disabled = true; upBtn.textContent = "올리는 중…";
+    if (upBtn && typeof apiClient.uploadGuestFiles === "function") {
+      upBtn.addEventListener("click", async () => {
         try {
-          const r = await apiClient.uploadGuestFiles(files);
-          if (r && r.ok) {
-            upBtn.textContent = `✓ ${r.added || r.saved}개 올렸어요`;
-            setTimeout(() => location.reload(), 900);   // 박스에 새로 추가된 것 반영
-          } else {
-            upBtn.textContent = (r && r.error === "upload_not_allowed") ? "올리기가 꺼져 있어요" : "올리기 실패";
-            upBtn.disabled = false;
-            setTimeout(() => { upBtn.textContent = orig; }, 1800);
-          }
-        } catch (e) {
-          upBtn.textContent = "올리기 실패"; upBtn.disabled = false;
-          setTimeout(() => { upBtn.textContent = orig; }, 1800);
-        }
+          const [{ openBoxChooser }, { getBoxKey }] = await Promise.all([
+            import("../core/box-uploader.js"),
+            import("../core/box-adapter.js"),
+          ]);
+          const key = getBoxKey();
+          if (key) openBoxChooser(key);
+        } catch (e) { console.warn("[grid] box uploader open failed", e); }
       });
     }
 

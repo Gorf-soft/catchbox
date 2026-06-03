@@ -1227,6 +1227,27 @@ def _resolve_box(request: Request, key: str):
     return s, set(idx.get_share_item_ids(s["id"])), idx
 
 
+def safe_box_folder(name: str) -> str:
+    """박스 이름 → 안전한 폴더명 (Windows 금지문자/제어문자 제거, 60자). (칸5-D-3)"""
+    s = (name or "공유박스").strip()
+    for ch in '<>:"/\\|?*':
+        s = s.replace(ch, "_")
+    s = "".join(c for c in s if ord(c) >= 32)   # 제어문자 제거
+    s = s.rstrip(". ")                           # Windows 끝 점/공백 금지
+    return s[:60].strip() or "공유박스"
+
+
+def box_upload_dirs(s: dict):
+    """게스트 업로드 저장 경로 = (받은파일함 root, 받은파일함/{박스이름}/).
+    🔴 박스별 분리: 친구·가족·지인 업로드가 섞이지 않게 + 폴더째 정리 용이. (칸5-D-3)"""
+    try:
+        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
+        root_inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+    except Exception:
+        root_inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+    return root_inbox, root_inbox / safe_box_folder(s.get("name"))
+
+
 def _box_locked(request: Request, s: dict) -> bool:
     """비번 설정된 박스인데 cookie 미통과 → True(잠김). (v5 cm_v5_pwd_{key} 패턴 미러.)"""
     pw = s.get("password")
@@ -1347,13 +1368,10 @@ async def box_upload(request: Request, key: str, files: list[UploadFile] = File(
     if not s.get("allow_upload"):
         return JSONResponse({"ok": False, "error": "upload_not_allowed"}, status_code=403)
 
+    # 🔴 박스별 분리: 받은파일함/{박스이름}/ (친구·가족 등 박스별 구분·정리 용이).
+    root_inbox, dest = box_upload_dirs(s)
     try:
-        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
-        inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
-    except Exception:
-        inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
-    try:
-        inbox.mkdir(parents=True, exist_ok=True)
+        dest.mkdir(parents=True, exist_ok=True)
     except Exception:
         return JSONResponse({"ok": False, "error": "no_inbox"}, status_code=500)
 
@@ -1362,16 +1380,16 @@ async def box_upload(request: Request, key: str, files: list[UploadFile] = File(
         name = Path(uf.filename or "file").name
         if not name:
             continue
-        dst = inbox / name
+        dst = dest / name
         if dst.exists():
             stem, suf = dst.stem, dst.suffix
             n = 1
-            while (inbox / f"{stem} ({n}){suf}").exists():
+            while (dest / f"{stem} ({n}){suf}").exists():
                 n += 1
-            dst = inbox / f"{stem} ({n}){suf}"
+            dst = dest / f"{stem} ({n}){suf}"
         try:
-            def _write(src_file, dest):
-                with open(dest, "wb") as out:
+            def _write(src_file, dpath):
+                with open(dpath, "wb") as out:
                     shutil.copyfileobj(src_file, out)
             await asyncio.to_thread(_write, uf.file, dst)
             saved_paths.append(dst)
@@ -1386,14 +1404,14 @@ async def box_upload(request: Request, key: str, files: list[UploadFile] = File(
     if not saved_paths:
         return JSONResponse({"ok": False, "error": "no_files"}, status_code=400)
 
-    # 받은파일함 source 스캔 → 새 파일 DB 등록 → 이 박스에 추가 (게스트 기여가 박스에 보임).
+    # 받은파일함 root 재귀 스캔 → 새 파일(하위 박스폴더 포함) DB 등록 → 이 박스에 추가.
     added_ids = []
     try:
         from backend.hub_scan import scan_source
-        inbox_norm = str(inbox)
-        src = next((x for x in idx.get_sources() if x["path"] == inbox_norm), None)
-        sid = src["id"] if src else idx.add_source(inbox_norm, "받은파일함")
-        await asyncio.to_thread(scan_source, idx, sid, inbox_norm)
+        root_norm = str(root_inbox)
+        src = next((x for x in idx.get_sources() if x["path"] == root_norm), None)
+        sid = src["id"] if src else idx.add_source(root_norm, "받은파일함")
+        await asyncio.to_thread(scan_source, idx, sid, root_norm)
         for p in saved_paths:
             it = idx.get_item_by_path(str(p))
             if it:
