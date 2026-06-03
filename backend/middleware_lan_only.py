@@ -102,7 +102,19 @@ _SHARE_PATH_PATTERNS = [
     re.compile(r"^/api/v5/share/.*$"),
     re.compile(r"^/file/.*$"),
     re.compile(r"^/thumb/.*$"),
+    # 칸5-C: 공유박스 경로도 차단 시 expired 페이지로 (브랜드홈 아님).
+    re.compile(r"^/(?:api/)?box/[A-Za-z0-9_\-]+(?:/.*)?$"),
 ]
+
+
+# 칸5-C (2026-06-04): 공유박스 외부 경로 — /box/{key}(HTML) + /api/box/{key}/*(데이터).
+#   🔴 _공개(is_public) 박스만_ 외부 허용. 비공개 박스는 외부 차단(LAN 은 그대로).
+_BOX_PATH_RE = re.compile(r"^/(?:api/)?box/([A-Za-z0-9_\-]+)(?:/.*)?$")
+
+
+def _box_key_from_path(path: str):
+    m = _BOX_PATH_RE.match(path)
+    return m.group(1) if m else None
 
 
 def _is_share_path(path: str) -> bool:
@@ -219,6 +231,25 @@ async def lan_only_middleware(request: Request, call_next):
             request.method, path, host, target,
         )
         return RedirectResponse(url=target, status_code=302)
+
+    # 칸5-C (2026-06-04): 공유박스 외부 접근 — _공개(is_public) 박스만_ 허용.
+    #   /box/{key}(HTML) + /api/box/{key}/*(데이터). 비공개 박스는 외부 차단(LAN 영향 0).
+    #   🔴 master ON 이어도 다른 공개 박스의 존재가 _이 비공개 박스_ 를 노출하면 안 됨 → key 별 검증.
+    box_key = _box_key_from_path(path)
+    if box_key is not None:
+        try:
+            hi = getattr(state, "_hub_index", None)
+            sh = hi.get_share_by_key(box_key) if hi is not None else None
+        except Exception:
+            sh = None
+            logger.debug("[lan_only] box visibility lookup failed", exc_info=True)
+        if sh and sh.get("is_public"):
+            return await call_next(request)
+        logger.info(
+            "lan_only: external box blocked (not public) %s %s %s -> %s",
+            request.method, path, host, EXPIRED_PAGE_URL,
+        )
+        return RedirectResponse(url=EXPIRED_PAGE_URL, status_code=302)
 
     if _external_allowed(path):
         # 외부 IP 이지만 토큰 경로 / 정적 리소스 / 헬스체크 는 통과

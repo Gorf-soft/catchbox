@@ -163,7 +163,10 @@ const LANDING_HTML = `<!DOCTYPE html>
 // OG HTML 빌드 — 카톡 봇이 받는 응답
 // ════════════════════════════════════════════════════════════════════════
 
-function buildOgHtml(token, key, meta) {
+function buildOgHtml(token, key, meta, kind) {
+  // kind: 'album' (기본) | 'box' (공유박스, 칸5-C 2026-06-04) — shareUrl path 만 분기.
+  //   ⚠️ OG 카피 재설계(타입별 이모지 + count·size·설정)는 별도 칸 — 지금은 공통 카피 재사용.
+  const pathSeg = (kind === 'box') ? 'box' : 'album';
   // Phase E v6 (2026-05-29): 정체성 통일.
   //   title       = "{folder} · {dateRange} 📷"  (동적)
   //   description = 모든 share 동일 (정적, INTERFACES.md §0-1)
@@ -187,7 +190,7 @@ function buildOgHtml(token, key, meta) {
 
   const title = htmlEscape(titleText);
   const safeDesc = htmlEscape(descText);
-  const shareUrl = `https://catchbox.co.kr/album/${htmlEscape(token)}?k=${htmlEscape(key)}`;
+  const shareUrl = `https://catchbox.co.kr/${pathSeg}/${htmlEscape(token)}?k=${htmlEscape(key)}`;
 
   // 1280×640 (2:1) sprite — summary_large_image 트리거.
   // 썸네일 없으면 정적 캐치박스 로고로 폴백.
@@ -442,6 +445,49 @@ export default {
       // path 그대로 forward — Worker rewrite 부채 0. 미래 /file/, /video/ 동일.
       const redirectUrl = `http://${origin}/album/${token}?k=${encodeURIComponent(key)}`;
       console.log(`[redirect] /album/${token} → ${redirectUrl}`);
+      return Response.redirect(redirectUrl, 302);
+    }
+
+    // 5-b. GET /box/{token}?k={key} — 공유박스 외부 진입 (칸5-C, 2026-06-04).
+    //    token = user_token (KV 조회용), key = 박스 key. PC /box/{key} 로 302.
+    //    /album 과 동일 구조 — KV 는 user_token 단위(박스별 KV 쓰기 0).
+    const boxMatch = pathname.match(/^\/box\/([a-z0-9]+)\/?$/i);
+    if (boxMatch && method === 'GET') {
+      const token = boxMatch[1];
+      if (!TOKEN_PATTERN.test(token)) return new Response('Invalid token', { status: 400 });
+
+      const key = url.searchParams.get('k') || '';
+      const ua = request.headers.get('user-agent') || '';
+
+      // 5b-1. OG bot — 정적 OG HTML (박스 meta, PC fetch 0)
+      if (isOgBot(ua)) {
+        let meta = null;
+        if (key && KEY_PATTERN.test(key)) {
+          const ogRaw = await env.OG_META.get(`${token}:${key}`);
+          if (ogRaw) { try { meta = JSON.parse(ogRaw); } catch {} }
+        }
+        console.log(`[og-bot] ${ua.slice(0,40)} → /box/${token}?k=${key} folder="${meta?.folder || '(none)'}"`);
+        return new Response(buildOgHtml(token, key, meta, 'box'), {
+          headers: {
+            'content-type': 'text/html; charset=UTF-8',
+            'cache-control': 'public, max-age=600',
+          },
+        });
+      }
+
+      // 5b-2. 일반 브라우저 → KV 조회 → PC /box/{key} redirect
+      const kvRaw = await env.TOKEN_IP_MAP.get(token);
+      if (!kvRaw) {
+        return Response.redirect('https://catchbox.co.kr/offline', 302);
+      }
+      let origin;
+      try { origin = JSON.parse(kvRaw).origin; }
+      catch { origin = kvRaw; }
+      if (!origin) return new Response('Origin missing', { status: 500 });
+      if (!key || !KEY_PATTERN.test(key)) return new Response('Invalid key', { status: 400 });
+
+      const redirectUrl = `http://${origin}/box/${encodeURIComponent(key)}`;
+      console.log(`[redirect] /box/${token} → ${redirectUrl}`);
       return Response.redirect(redirectUrl, 302);
     }
 
