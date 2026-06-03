@@ -738,6 +738,86 @@ async def external_share_status_api(request: Request):
     }
 
 
+async def external_master_enable(state, *, revert_if_not_ready: bool) -> dict:
+    """외부공유 마스터 ON (재사용 헬퍼 — 수동 토글 + 공개 박스 자동유도 공유).
+
+    🔴 5-A: config 를 start_all _전_ 에 True 로 (refresh 워커가 마스터 OFF 보고
+            self-stop 하는 것 방지). 그 순간 UPnP/IPv6 탐지 + 경로계산 + 워커 시작.
+    revert_if_not_ready=True  → 도달 불가 시 config 를 다시 False 로 (수동 토글: 안 켜짐).
+    revert_if_not_ready=False → 도달 못해도 ON 유지 (공개 박스 존재=intent, UI 가 3갈래 안내).
+    반환: {"ready", "reason", "message"}.
+    """
+    state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, True)
+    try:
+        from backend.direct_share import start_all as _ds_start_all
+        _port = getattr(state, "port", 0) or 8000
+        await asyncio.to_thread(_ds_start_all, _port)   # 블로킹 SSDP 탐지를 스레드로
+    except Exception as e:
+        logger.warning("[external-share] enable probe failed: %s", e)
+
+    try:
+        from backend.api_share import _external_share_status
+        ext = _external_share_status(state)
+    except Exception as e:
+        ext = {"ready": False, "reason": "status_check_failed", "message": str(e)}
+    ready = bool(ext.get("ready"))
+
+    if not ready and revert_if_not_ready:
+        state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)   # 도달 불가 → OFF 복귀 (워커 self-stop)
+        return {"ready": False, "reason": ext.get("reason", ""), "message": ext.get("message", "")}
+
+    # config 유지 (ready 또는 박스 intent) → 사용자 의도 명시
+    state.config.set(_EXTERNAL_SHARE_USER_INTENT_KEY, True)
+    if ready:
+        logger.info("[external-share] enabled=True")
+    else:
+        logger.info("[external-share] enabled=True (intent) — 외부 도달 아직 안 됨 (수동 공유기 안내)")
+    # 마스터 ON 시 firewall 룰 확인 (백그라운드, 로그만).
+    try:
+        import threading as _th
+        from main import _check_firewall_rule
+        _th.Thread(target=_check_firewall_rule, daemon=True, name="firewall-check-on-toggle").start()
+    except Exception:
+        pass
+    return {"ready": ready, "reason": ext.get("reason", ""), "message": ext.get("message", "")}
+
+
+async def external_master_disable(state) -> None:
+    """외부공유 마스터 OFF (재사용 헬퍼). _우리가 만진 것만_ 되돌림 — 사용자 시스템 불변.
+    KV user_token 매핑 unregister + UPnP unmap + manual override clear + config False.
+    🔴 공유 link/박스 삭제 안 함 (의도 = 외부만 끔, 링크 보존). middleware 가 외부 IP 차단.
+    """
+    try:
+        from backend.cloudflare_kv import unregister_user_token
+        await unregister_user_token(state)
+    except ImportError:
+        pass
+    except Exception as e:
+        logger.debug(f"[external-share] CF KV unregister skipped: {e}")
+    try:
+        from backend.direct_share import unmap_now
+        unmap_now(state)
+    except ImportError:
+        pass
+    except Exception as e:
+        logger.debug(f"[external-share] UPnP unmap skipped: {e}")
+    try:
+        prev_override = (state.config.get("direct_external_override", "") or "").strip()
+        if prev_override:
+            state.config.set("direct_external_override", "")
+            logger.info(f"[external-share] manual_override cleared on OFF: was={prev_override}")
+            try:
+                from backend.direct_share import recompute_direct_external_route
+                recompute_direct_external_route()
+            except Exception:
+                pass
+    except Exception as e:
+        logger.debug(f"[external-share] override clear skipped: {e}")
+    state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)
+    state.config.set(_EXTERNAL_SHARE_USER_INTENT_KEY, False)
+    logger.info("[external-share] enabled=False (links preserved, middleware will block external)")
+
+
 @router.post("/system/external-share/toggle")
 async def external_share_toggle_api(request: Request):
     """외부 공유 ON/OFF 토글. body: { enabled: bool }
@@ -760,43 +840,16 @@ async def external_share_toggle_api(request: Request):
     want_enabled = bool(body.get("enabled", False))
 
     if want_enabled:
-        # 🔴 5-A (2026-06-03): 부팅 때 외부 탐지를 skip 하므로, _켜는 이 순간_ UPnP/IPv6 탐지+
-        #   경로계산+워커 시작. 통과 → 링크 발급 / CGNAT·이중NAT → ready=False + 수동 공유기 안내.
-        #   ⚠️ start_all 워커가 _external_master_on()(=config flag)을 보고 self-stop 하므로,
-        #      탐지 _전_ 에 config 를 True 로 먼저 세팅(워커 유지). 실패 시 아래에서 False 로 되돌림.
-        state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, True)
-        try:
-            from backend.direct_share import start_all as _ds_start_all
-            _port = getattr(state, "port", 0) or 8000
-            await asyncio.to_thread(_ds_start_all, _port)   # 블로킹 SSDP 탐지를 스레드로
-        except Exception as e:
-            logger.warning("[external-share] on-toggle probe failed: %s", e)
-
-        # 외부 접속 가능 확인
-        try:
-            from backend.api_share import _external_share_status
-            ext = _external_share_status(state)
-        except Exception as e:
-            state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)   # 되돌림
-            return {"ok": False, "error": "status_check_failed", "message": str(e)}
-        if not ext.get("ready"):
-            state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)   # 도달 불가 → OFF 복귀 (워커 self-stop)
+        # 5-A/5-B: 켜는 순간 탐지 (수동 토글 = 도달 불가 시 안 켜짐 → revert).
+        r = await external_master_enable(state, revert_if_not_ready=True)
+        if not r["ready"]:
             return {
                 "ok": True,
                 "enabled": False,
                 "external_ready": False,
-                "reason": ext.get("reason", ""),
-                "message": ext.get("message", "외부 공유가 아직 활성화되지 않았습니다."),
+                "reason": r["reason"],
+                "message": r["message"] or "외부 공유가 아직 활성화되지 않았습니다.",
             }
-        state.config.set(_EXTERNAL_SHARE_USER_INTENT_KEY, True)  # Phase 6-U36
-        logger.info("[external-share] enabled=True")
-        # Phase 6-U36 (2026-05-26): 마스터 ON 시 firewall 룰 확인 (백그라운드, 로그만).
-        try:
-            import threading as _th
-            from main import _check_firewall_rule
-            _th.Thread(target=_check_firewall_rule, daemon=True, name="firewall-check-on-toggle").start()
-        except Exception:
-            pass
         # WS broadcast
         try:
             from backend.api import manager
@@ -805,53 +858,8 @@ async def external_share_toggle_api(request: Request):
             pass
         return {"ok": True, "enabled": True, "external_ready": True}
 
-    # OFF — Phase 5-R18 (2026-05-23): _우리가 만진 것만_ 되돌림. 사용자 시스템 일체 안 건드림.
-    #   ✓ 우리 책임 범위:
-    #     - UPnP mapping (우리가 추가) → unmap
-    #     - direct_external_override (우리가 저장) → clear
-    #     - CF KV user_token → origin 매핑 (우리가 push) → unregister
-    #     - middleware 가 외부 IP 일체 차단 (config flag 만 변경, FastAPI 자체 동작)
-    #   ❌ 절대 안 함:
-    #     - 공유 link 삭제 (R13d 까지 했던 동작 폐기 — 사용자 의도 = "잠시 stop" 일 뿐)
-    #     - IPv6 시스템 설정 변경 (사용자 NAS/다른 장비 영향)
-    #     - 공유기 포트포워딩 룰 (사용자가 직접 설정)
-    #     - Windows 방화벽 룰 (다른 앱 영향)
-
-    # CF KV: user_token → IP 매핑 제거 (best-effort) — 우리가 push 한 것만
-    try:
-        from backend.cloudflare_kv import unregister_user_token
-        await unregister_user_token(state)
-    except ImportError:
-        pass
-    except Exception as e:
-        logger.debug(f"[external-share] CF KV unregister skipped: {e}")
-
-    # UPnP unmap (best-effort) — 우리가 추가한 mapping 만
-    try:
-        from backend.direct_share import unmap_now
-        unmap_now(state)
-    except ImportError:
-        pass
-    except Exception as e:
-        logger.debug(f"[external-share] UPnP unmap skipped: {e}")
-
-    # Phase 5-R14f (2026-05-23): 우리가 저장한 manual override 만 클리어.
-    try:
-        prev_override = (state.config.get("direct_external_override", "") or "").strip()
-        if prev_override:
-            state.config.set("direct_external_override", "")
-            logger.info(f"[external-share] manual_override cleared on OFF: was={prev_override}")
-            try:
-                from backend.direct_share import recompute_direct_external_route
-                recompute_direct_external_route()
-            except Exception:
-                pass
-    except Exception as e:
-        logger.debug(f"[external-share] override clear skipped: {e}")
-
-    state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)
-    state.config.set(_EXTERNAL_SHARE_USER_INTENT_KEY, False)  # Phase 6-U36: 명시적 OFF
-    logger.info("[external-share] enabled=False (links preserved, middleware will block external)")
+    # OFF — _우리가 만진 것만_ 되돌림 (헬퍼). 공유 link/박스 보존, middleware 가 외부 차단.
+    await external_master_disable(state)
 
     # WS broadcast
     try:

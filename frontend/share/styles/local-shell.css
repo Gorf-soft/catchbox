@@ -623,6 +623,21 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 }
 .sb-copy:hover, .sb-qr:hover, .sb-rename:hover, .sb-del:hover { background: var(--rail-hover-bg); }
 
+/* 칸5-B: 공개/비공개 (무채색 content-first — System Blue 금지) */
+.sb-pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px;
+  border: 1px solid var(--rail-border); color: var(--rail-sub); white-space: nowrap; }
+.sb-pill.pub { color: var(--rail-active-text); border-color: var(--rail-active-text); font-weight: 600; }
+.sb-vis {
+  flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+  border: 1px solid var(--rail-border); background: transparent; color: var(--rail-text);
+  transition: background .12s ease, border-color .12s ease;
+}
+.sb-vis:hover { background: var(--rail-hover-bg); }
+.sb-vis:disabled { opacity: .55; cursor: default; }
+.sb-card.is-public { border-color: var(--rail-active-text); }
+.sb-card.is-public .sb-cover { box-shadow: inset 0 0 0 2px var(--rail-active-text); }
+
 /* 공유박스 QR 모달 (cbx-confirm-modal 재사용) */
 .sb-qrbox { background: #fff; border-radius: 12px; padding: 12px; width: 200px; height: 200px;
   margin: 16px auto 10px; display: flex; align-items: center; justify-content: center; }

@@ -38,38 +38,43 @@ async function _render() {
   catch (e) { console.warn("[sharebox] load failed", e); }
   const shares = (data && data.shares) || [];
 
-  const cards = shares.map(s => `
-    <div class="sb-card" data-id="${s.id}">
+  const cards = shares.map(s => {
+    const pub = !!s.isPublic;
+    return `
+    <div class="sb-card${pub ? " is-public" : ""}" data-id="${s.id}">
       <div class="sb-cover">${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : "<span>📦</span>"}</div>
       <div class="sb-main">
         <div class="sb-name">${_esc(s.name)}</div>
-        <div class="sb-meta">${s.count}개 · ${_fmtDate(s.createdAt)}</div>
+        <div class="sb-meta">${s.count}개 · ${_fmtDate(s.createdAt)} · <span class="sb-pill ${pub ? "pub" : "priv"}">${pub ? "🌐 공개" : "🔒 비공개"}</span></div>
       </div>
       <div class="sb-acts">
+        <button class="sb-vis" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" data-pub="${pub ? 1 : 0}" type="button" title="${pub ? "비공개로 전환" : "공개로 전환"}">${pub ? "비공개로" : "공개로"}</button>
         <button class="sb-copy" data-key="${_esc(s.key)}" type="button" aria-label="링크 복사" title="LAN 링크 복사">🔗</button>
         <button class="sb-qr" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" type="button" aria-label="QR" title="QR 코드">📱</button>
         <button class="sb-rename" data-id="${s.id}" type="button" aria-label="이름 변경" title="이름 변경">✏️</button>
         <button class="sb-del" data-id="${s.id}" type="button" aria-label="삭제" title="삭제">🗑️</button>
       </div>
-    </div>`).join("");
+    </div>`;
+  }).join("");
 
   _container.innerHTML = `
     <div class="sb-view">
       <div class="sb-head"><h2 class="sb-title">🔗 공유박스</h2></div>
       <div class="sb-list">${cards || `<div class="sb-empty">아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.</div>`}</div>
-      <div class="sb-foot">같은 Wi-Fi 에서 🔗 링크·📱 QR 로 바로 열려요. (외부 공유는 다음 단계) · 삭제해도 원본은 그대로.</div>
+      <div class="sb-foot">🔒 비공개 = 같은 Wi-Fi 에서만 · 🌐 공개 = 외부 인터넷에서도 열려요 · 삭제해도 원본은 그대로.</div>
     </div>`;
   _bind();
 }
 
-function _openQr(key, name) {
+function _openQr(key, name, opts) {
+  const published = !!(opts && opts.published);
   document.getElementById("cbx-confirm-modal")?.remove();
   const m = document.createElement("div");
   m.id = "cbx-confirm-modal";
   m.innerHTML =
     `<div class="cbx-sm-card">` +
-      `<div class="cbx-sm-title">${_esc(name || "공유박스")}</div>` +
-      `<div class="cbx-sm-sub">같은 Wi-Fi 에서 폰 카메라로 스캔하거나 링크를 전달하세요</div>` +
+      `<div class="cbx-sm-title">${published ? "🌐 공개됐어요" : _esc(name || "공유박스")}</div>` +
+      `<div class="cbx-sm-sub sb-qr-sub">${published ? `“${_esc(name || "공유박스")}” — 폰 카메라로 스캔하거나 링크를 전달하세요` : "폰 카메라로 스캔하거나 링크를 전달하세요"}</div>` +
       `<div class="sb-qrbox"><img src="/api/main/share/qr?key=${encodeURIComponent(key)}" alt="QR"></div>` +
       `<div class="sb-qr-url">불러오는 중…</div>` +
       `<div class="cbx-sm-acts">` +
@@ -87,6 +92,10 @@ function _openQr(key, name) {
   apiClient.getShareLink(key).then(r => {
     _url = (r && r.url) || "";
     const u = m.querySelector(".sb-qr-url"); if (u) u.textContent = _url;
+    const sub = m.querySelector(".sb-qr-sub");
+    if (sub && r) sub.textContent = r.is_public
+      ? "🌐 외부 인터넷 어디서나 폰 카메라로 스캔하거나 링크를 전달하세요"
+      : "📶 같은 Wi-Fi 에서 폰 카메라로 스캔하거나 링크를 전달하세요";
   }).catch(() => {});
   m.querySelector(".sb-qr-copy").addEventListener("click", async () => {
     if (!_url) { _toast("주소를 불러오는 중…"); return; }
@@ -95,14 +104,71 @@ function _openQr(key, name) {
   });
 }
 
+// 공개 시도했지만 외부 도달 불가 → 왜 안 됐는지만 안내 (성공 시엔 안 띄움). (칸5-B)
+function _visFailInfo(reason) {
+  if (reason === "cgnat") {
+    return { icon: "📶", title: "이 인터넷에선 외부 공개가 안 돼요",
+             body: "통신사 공유망·카페 Wi-Fi 등에선 외부에서 직접 닿을 수 없어요.\n같은 Wi-Fi 에 연결된 기기끼리는 🔗 링크·📱 QR 로 그대로 열립니다." };
+  }
+  // no_external_route / private_ip / 기타 → 집 공유기 수동 설정
+  return { icon: "🔧", title: "외부 자동 연결을 못 했어요",
+           body: "공유기 포트포워딩을 직접 설정하면 외부 공개가 가능해요 (공유기마다 방법이 달라요).\n지금도 같은 Wi-Fi 에선 🔗 링크·📱 QR 로 열립니다." };
+}
+
+function _openVisFail(info) {
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">${info.icon} ${_esc(info.title)}</div>` +
+      `<div class="cbx-sm-sub" style="white-space:pre-line">${_esc(info.body)}</div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-ok sb-vis-close" type="button">확인</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".sb-vis-close")?.addEventListener("click", close);
+}
+
 function _bind() {
   if (!_container) return;
+
+  _container.querySelectorAll(".sb-vis").forEach(b => b.addEventListener("click", async () => {
+    const id = b.dataset.id;
+    const toPublic = b.dataset.pub !== "1";   // 현재 비공개면 → 공개로
+    const prev = b.textContent;
+    b.disabled = true;
+    if (toPublic) b.textContent = "확인 중…";   // UPnP/IPv6 탐지 1~3초
+    try {
+      const r = await apiClient.setShareVisibility(id, toPublic);
+      if (!r || !r.ok) { _toast("전환 실패"); b.disabled = false; b.textContent = prev; return; }
+      _render();   // 카드 상태(🌐/🔒) 갱신 → 🔗·📱 도 자동으로 맞는 링크
+      if (!toPublic) {
+        _toast("비공개로 바꿨어요 (같은 Wi-Fi 에서만)");
+      } else if (r.is_public) {
+        // 공개 성공 → QR + URL + 복사 팝업
+        _openQr(b.dataset.key, b.dataset.name, { published: true });
+      } else {
+        // 공개 시도 → 외부 도달 불가 → 비공개 유지, 이유만 안내
+        _openVisFail(_visFailInfo(r.reason));
+      }
+    } catch (e) {
+      _toast("전환 실패"); b.disabled = false; b.textContent = prev;
+    }
+  }));
 
   _container.querySelectorAll(".sb-copy").forEach(b => b.addEventListener("click", async () => {
     try {
       const r = await apiClient.getShareLink(b.dataset.key);
-      if (r && r.url) { await navigator.clipboard.writeText(r.url); _toast("LAN 링크를 복사했어요"); }
-      else _toast("링크 생성 실패");
+      if (r && r.url) {
+        await navigator.clipboard.writeText(r.url);
+        _toast(r.is_public ? "🌐 외부 링크를 복사했어요" : "🔗 링크를 복사했어요 (같은 Wi-Fi)");
+      } else _toast("링크 생성 실패");
     } catch (e) { _toast("복사 실패"); }
   }));
 

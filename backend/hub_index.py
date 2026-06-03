@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -146,7 +146,14 @@ class HubIndex:
                     id          INTEGER PRIMARY KEY AUTOINCREMENT,
                     key         TEXT UNIQUE NOT NULL,    -- 링크용 짧은 토큰
                     name        TEXT,
-                    created_at  INTEGER
+                    created_at  INTEGER,
+                    -- 칸5-B (2026-06-04): 공개/비공개 + 보안옵션 (v5 링크 모델을 박스에 이식).
+                    is_public        INTEGER NOT NULL DEFAULT 0,  -- 0=비공개(LAN만) 1=공개(외부 CF)
+                    password         TEXT,                        -- 4~8 영숫자, null=없음
+                    expires_at       INTEGER,                     -- Unix 만료시각, null=무제한
+                    max_access_count INTEGER,                     -- 접근 횟수 제한, null=무제한
+                    allow_upload     INTEGER NOT NULL DEFAULT 0,  -- 📤 게스트 올리기 허용
+                    require_otp      INTEGER NOT NULL DEFAULT 0   -- 🔔 접속 승인(노크)
                 )
             """)
             c.execute("""
@@ -174,7 +181,21 @@ class HubIndex:
         지금은 v1 이라 비어있음.
         """
         logger.info("hub_index migrate from v%s → v%s", from_version, self.SCHEMA_VERSION)
-        # if from_version < 2: c.execute("ALTER TABLE items ADD COLUMN content_hash TEXT")
+        if from_version < 2:
+            # 칸5-B: 기존 shares 테이블에 공개/비공개 + 보안옵션 컬럼 추가 (additive).
+            for ddl in (
+                "ALTER TABLE shares ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE shares ADD COLUMN password TEXT",
+                "ALTER TABLE shares ADD COLUMN expires_at INTEGER",
+                "ALTER TABLE shares ADD COLUMN max_access_count INTEGER",
+                "ALTER TABLE shares ADD COLUMN allow_upload INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE shares ADD COLUMN require_otp INTEGER NOT NULL DEFAULT 0",
+            ):
+                try:
+                    c.execute(ddl)
+                except Exception as e:
+                    # 이미 컬럼 존재(부분 마이그레이션 재실행 등) = 무해.
+                    logger.debug("hub_index migrate v2 skip: %s (%s)", ddl, e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -285,6 +306,19 @@ class HubIndex:
         with self._conn() as c:
             cur = c.execute("DELETE FROM shares WHERE id=?", (share_id,))
             return cur.rowcount
+
+    # ── 칸5-B: 공개/비공개 + 보안옵션 ──
+    def set_share_public(self, share_id: int, is_public: bool) -> None:
+        """박스 공개/비공개 전환. (마스터 자동유도·외부 탐지는 API 레이어에서.)"""
+        with self._conn() as c:
+            c.execute("UPDATE shares SET is_public=? WHERE id=?",
+                      (1 if is_public else 0, share_id))
+
+    def count_public_shares(self) -> int:
+        """공개(is_public=1) 박스 개수. 마스터 자동유도(≥1 → ON / 0 → OFF) 판정용."""
+        with self._conn() as c:
+            row = c.execute("SELECT COUNT(*) AS n FROM shares WHERE is_public=1").fetchone()
+            return int(row["n"]) if row else 0
 
     def query_items_by_ids(self, item_ids: list) -> list:
         """item_id 목록 → 메타 (입력 순서 보존). 삭제돼 없는 id 는 건너뜀.

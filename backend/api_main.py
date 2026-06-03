@@ -970,6 +970,7 @@ async def main_share_list(request: Request):
             "count": s.get("count", 0),
             "coverUrl": (f"/api/main/thumb?id={cov}" if cov else None),
             "createdAt": s.get("created_at"),
+            "isPublic": bool(s.get("is_public")),   # 칸5-B: 공개/비공개
         })
     return {"ok": True, "shares": out}
 
@@ -1007,10 +1008,80 @@ async def main_share_rename(request: Request, id: int = Body(...), name: str = B
 async def main_share_remove(request: Request, id: int = Body(...)):
     """공유박스 삭제 — 가상 묶음만 제거. 🔴 원본 파일·인덱스 0 영향."""
     idx = _get_index(request)
-    if not idx.get_share(id):
+    s = idx.get_share(id)
+    if not s:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    was_public = bool(s.get("is_public"))
     idx.remove_share(id)
+    # 공개 박스를 삭제한 경우 = 공개 0개 되면 마스터 자동 OFF (visibility 와 동일 규칙).
+    if was_public:
+        await _derive_master_after_unpublish(request)
     return {"ok": True}
+
+
+# ── 칸5-B (2026-06-04): 공개/비공개 + 마스터 자동유도 ─────────────
+async def _derive_master_after_unpublish(request: Request) -> None:
+    """공개 박스가 줄어든 뒤(비공개 전환 or 삭제) 공개 0개면 마스터 자동 OFF."""
+    idx = _get_index(request)
+    state = request.app.state.app_state
+    try:
+        from backend.api_system import external_master_disable, _EXTERNAL_SHARE_CONFIG_KEY
+        master_on = bool(state.config.get(_EXTERNAL_SHARE_CONFIG_KEY, False))
+        if idx.count_public_shares() == 0 and master_on:
+            await external_master_disable(state)
+    except Exception as e:
+        logger.warning("[share] master auto-off skipped: %s", e)
+
+
+@router.post("/main/share/visibility")
+async def main_share_visibility(request: Request, id: int = Body(...), is_public: bool = Body(...)):
+    """공유박스 공개/비공개 전환 + 마스터 자동유도 (사용자 모델: "공개 박스 ≥1개면 외부 ON").
+
+    공개(True)   → is_public=1. 첫 공개 박스면 외부 마스터 자동 ON (그 순간 UPnP/IPv6 탐지).
+                  도달 불가(CGNAT/카페)여도 박스는 공개 유지 → UI 가 3갈래 안내(수동 공유기).
+                  외부 URL = https://catchbox.co.kr/box/{token}?k={key} (Worker 라우팅=칸5-C).
+    비공개(False) → is_public=0. 남은 공개 박스 0개면 마스터 자동 OFF (KV unregister 등).
+    """
+    idx = _get_index(request)
+    state = request.app.state.app_state
+    s = idx.get_share(id)
+    if not s:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+
+    if not is_public:
+        # 공개 → 비공개: 즉시. 남은 공개 0개면 마스터 자동 OFF.
+        idx.set_share_public(id, False)
+        await _derive_master_after_unpublish(request)
+        return {"ok": True, "id": id, "is_public": False,
+                "url": _box_lan_url(request, s["key"])}
+
+    # 비공개 → 공개: 🔴 외부 도달 가능할 때만 공개 확정 (안 되면 비공개 유지 + 정직 안내).
+    from backend.api_system import external_master_enable, _EXTERNAL_SHARE_CONFIG_KEY
+    master_on = bool(state.config.get(_EXTERNAL_SHARE_CONFIG_KEY, False))
+    if master_on:
+        # 이미 다른 공개 박스로 마스터 ON → 도달성만 조회.
+        try:
+            from backend.api_share import _external_share_status
+            ext = _external_share_status(state)
+        except Exception:
+            ext = {"ready": False, "reason": "internal_error", "message": ""}
+    else:
+        # 첫 공개 박스 → 그 순간 UPnP/IPv6 탐지 (도달 불가 시 마스터 자동 revert).
+        ext = await external_master_enable(state, revert_if_not_ready=True)
+
+    if not ext.get("ready"):
+        # 외부 안 되면 공개 못 켬 → 비공개 유지. UI 가 3갈래(carfe/공유기) 안내.
+        return {"ok": True, "id": id, "is_public": False,
+                "external_ready": False,
+                "reason": ext.get("reason", ""),
+                "message": ext.get("message", ""),
+                "url": _box_lan_url(request, s["key"])}
+
+    # 도달 OK → 공개 확정.
+    idx.set_share_public(id, True)
+    return {"ok": True, "id": id, "is_public": True,
+            "external_ready": True, "reason": ext.get("reason", "ok"),
+            "url": _box_public_url(request, s["key"]) or _box_lan_url(request, s["key"])}
 
 
 # ── 칸4-D: 공유박스 LAN 링크 + QR (실사용 진입점) ──────────────
@@ -1026,24 +1097,42 @@ def _box_lan_url(request: Request, key: str) -> str:
     return f"http://{lan_ip}:{port}/box/{key}"
 
 
+def _box_public_url(request: Request, key: str) -> str:
+    """외부 공개 박스 주소: https://catchbox.co.kr/box/{token}?k={key}. user_token 없으면 ""."""
+    state = request.app.state.app_state
+    ut = (getattr(getattr(state, "_share_v5", None), "user_token", "") or "").lower()
+    return f"https://catchbox.co.kr/box/{ut}?k={key}" if ut else ""
+
+
+def _box_active_url(request: Request, share: dict) -> str:
+    """🔴 박스당 링크 _하나_ (단순화 2026-06-04): 공개면 공개주소, 비공개면 LAN 주소.
+    (둘 다 노출 X — 공개링크면 같은 Wi-Fi 도 자동 직결, LAN 은 외부 안 되는 사람용.)"""
+    if share.get("is_public"):
+        pub = _box_public_url(request, share["key"])
+        if pub:
+            return pub
+    return _box_lan_url(request, share["key"])
+
+
 @router.get("/main/share/link")
 async def main_share_link(request: Request, key: str = Query(...)):
-    """공유박스 LAN 링크 (복사용). 외부(CF) 링크는 칸5에서 추가."""
+    """공유박스 링크 (복사용) — 박스 상태에 따라 _하나_: 공개=공개주소 / 비공개=LAN."""
     idx = _get_index(request)
     s = idx.get_share_by_key(key)
     if not s:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     return {"ok": True, "key": key, "name": s.get("name") or "공유박스",
-            "url": _box_lan_url(request, key)}
+            "is_public": bool(s.get("is_public")), "url": _box_active_url(request, s)}
 
 
 @router.get("/main/share/qr")
 async def main_share_qr(request: Request, key: str = Query(...)):
-    """공유박스 LAN 링크 QR PNG. (mobile QR 과 동일 qrcode 라이브러리.)"""
+    """공유박스 링크 QR PNG (공개=공개주소 / 비공개=LAN). qrcode 라이브러리."""
     idx = _get_index(request)
-    if not idx.get_share_by_key(key):
+    s = idx.get_share_by_key(key)
+    if not s:
         return Response(content="not found", status_code=404)
-    url = _box_lan_url(request, key)
+    url = _box_active_url(request, s)
     try:
         import qrcode as _qrcode  # type: ignore
         import io as _io

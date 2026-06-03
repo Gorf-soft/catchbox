@@ -251,6 +251,15 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 🌐 공유박스 공개/비공개 전환 + 마스터 자동유도 + 외부 도달 3갈래. (2026-06-04 칸5-B)
+  //   응답: { ok, is_public, external_ready, reason, message, lan_url, public_url }
+  apiClient.setShareVisibility = async (idLike, isPublic) => {
+    const r = await fetch("/api/main/share/visibility", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike), is_public: !!isPublic }),
+    });
+    return r.json();
+  };
   // ⬇ 다운로드 — 원본을 Downloads 폴더로 복사 (pywebview <a download> 무시 회피). idLike = item_id.
   apiClient.downloadToDownloads = async (idLike) => {
     const r = await fetch("/api/main/download", {
