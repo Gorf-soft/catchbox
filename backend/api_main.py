@@ -1038,6 +1038,9 @@ async def main_share_options(request: Request, id: int = Body(...),
         kwargs["allow_upload"] = bool(allow_upload)
     idx.set_share_options(id, **kwargs)
     s = idx.get_share(id)
+    # 공개 박스면 옵션(비번/올리기) 변경을 OG 카드에 반영.
+    if s.get("is_public"):
+        _push_box_og(request, s, "put")
     return {"ok": True, "id": id,
             "hasPassword": bool(s.get("password")),
             "allowUpload": bool(s.get("allow_upload"))}
@@ -1054,6 +1057,7 @@ async def main_share_remove(request: Request, id: int = Body(...)):
     idx.remove_share(id)
     # 공개 박스를 삭제한 경우 = 공개 0개 되면 마스터 자동 OFF (visibility 와 동일 규칙).
     if was_public:
+        _push_box_og(request, s, "delete")   # OG 카드 KV 제거
         await _derive_master_after_unpublish(request)
     return {"ok": True}
 
@@ -1090,6 +1094,7 @@ async def main_share_visibility(request: Request, id: int = Body(...), is_public
     if not is_public:
         # 공개 → 비공개: 즉시. 남은 공개 0개면 마스터 자동 OFF.
         idx.set_share_public(id, False)
+        _push_box_og(request, s, "delete")   # OG 카드 KV 제거
         await _derive_master_after_unpublish(request)
         return {"ok": True, "id": id, "is_public": False,
                 "url": _box_lan_url(request, s["key"])}
@@ -1118,6 +1123,7 @@ async def main_share_visibility(request: Request, id: int = Body(...), is_public
 
     # 도달 OK → 공개 확정.
     idx.set_share_public(id, True)
+    _push_box_og(request, s, "put")   # OG 카드 KV 등록 (카톡 미리보기)
     return {"ok": True, "id": id, "is_public": True,
             "external_ready": True, "reason": ext.get("reason", "ok"),
             "url": _box_public_url(request, s["key"]) or _box_lan_url(request, s["key"])}
@@ -1246,6 +1252,111 @@ def box_upload_dirs(s: dict):
     except Exception:
         root_inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
     return root_inbox, root_inbox / safe_box_folder(s.get("name"))
+
+
+# ── 칸5-OG (2026-06-04): 공유박스 OG 카드 (카톡 미리보기) ──────────
+def _box_og_date_range(items) -> str:
+    """박스 아이템 taken_at min~max → "24년 10월 2일~6일" 식."""
+    import datetime
+    ts = [int(it.get("taken_at") or it.get("mtime") or 0) for it in items]
+    ts = [t for t in ts if t > 0]
+    if not ts:
+        return ""
+    a = datetime.datetime.fromtimestamp(min(ts))
+    b = datetime.datetime.fromtimestamp(max(ts))
+    ymd = lambda d: f"{d.year % 100}년 {d.month}월 {d.day}일"
+    if a.year == b.year and a.month == b.month and a.day == b.day:
+        return ymd(a)
+    if a.year == b.year and a.month == b.month:
+        return f"{a.year % 100}년 {a.month}월 {a.day}일~{b.day}일"
+    return f"{ymd(a)}~{ymd(b)}"
+
+
+def _box_og_thumb(items):
+    """대표 이미지 1장 b64 (첫 사진 → 없으면 첫 영상 프레임). _build_og_sprite 재사용(파일 1개=1×1)."""
+    from backend.api_share_v5 import _build_og_sprite
+    for it in items:
+        if it.get("type") == "photo":
+            try:
+                t = _build_og_sprite(Path(it["path"]))
+                if t:
+                    return t
+            except Exception:
+                pass
+            break
+    for it in items:
+        if it.get("type") == "video":
+            try:
+                from backend.api_share_video import _ffmpeg_paths, _build_sprite, _sprite_path
+                ffmpeg, _ = _ffmpeg_paths()
+                if ffmpeg:
+                    v = Path(it["path"])
+                    sp = _sprite_path(v, 0)
+                    if not (sp.is_file() and sp.stat().st_size > 0):
+                        _build_sprite(ffmpeg, v, sp, seek_sec=1.0)
+                    if sp.is_file():
+                        return _build_og_sprite(sp)
+            except Exception:
+                pass
+            break
+    return None
+
+
+def _build_box_og_meta(idx, share: dict) -> dict:
+    """공유박스 → OG_META. 타입별 이모지(📷/🎬/🎵/☁️) + count·용량·설정 (Worker 가 카드 구성)."""
+    items = idx.query_items_by_ids(idx.get_share_item_ids(share["id"]))
+    count = len(items)
+    total_size = sum(int(it.get("size") or 0) for it in items)
+    has = {"photo": False, "video": False, "audio": False, "file": False}
+    for it in items:
+        t = it.get("type")
+        if t in ("photo", "video", "audio"):
+            has[t] = True
+        else:
+            has["file"] = True   # doc/other
+    parts = [n for n, k in (("사진", "photo"), ("영상", "video"), ("음악", "audio"), ("파일", "file")) if has[k]]
+    type_text = "·".join(parts) or "파일"
+    # 🔴 사용자 스펙: 파일 섞이면 ☁️, 음악 🎵, 영상만 🎬, 그 외(사진/사진영상) 📷
+    if has["file"]:
+        emoji = "☁️"
+    elif has["audio"]:
+        emoji = "🎵"
+    elif has["video"] and not has["photo"]:
+        emoji = "🎬"
+    else:
+        emoji = "📷"
+    meta = {
+        "folder": share.get("name") or "공유박스",
+        "date_range": _box_og_date_range(items),
+        "count": count,
+        "total_size": total_size,
+        "type_text": type_text,
+        "type_emoji": emoji,
+        "has_password": bool(share.get("password")),
+        "allow_upload": bool(share.get("allow_upload")),
+        "is_box": True,
+    }
+    thumb = _box_og_thumb(items)
+    if thumb:
+        meta["thumb_b64"] = thumb
+    return meta
+
+
+def _push_box_og(request: Request, share: dict, action: str = "put") -> None:
+    """박스 OG meta KV 동기화 (공개 시 put / 비공개·삭제 시 delete). fire-and-forget."""
+    try:
+        state = request.app.state.app_state
+        ut = (getattr(getattr(state, "_share_v5", None), "user_token", "") or "").lower()
+        if not ut:
+            return
+        from backend.api_share_v5 import _og_meta_fire_and_forget
+        if action == "delete":
+            _og_meta_fire_and_forget(state, ut, share["key"], None, action="delete")
+        else:
+            meta = _build_box_og_meta(_get_index(request), share)
+            _og_meta_fire_and_forget(state, ut, share["key"], meta, action="put")
+    except Exception:
+        logger.debug("[box-og] push failed", exc_info=True)
 
 
 def _box_locked(request: Request, s: dict) -> bool:

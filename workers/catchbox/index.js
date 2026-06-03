@@ -163,6 +163,27 @@ const LANDING_HTML = `<!DOCTYPE html>
 // OG HTML 빌드 — 카톡 봇이 받는 응답
 // ════════════════════════════════════════════════════════════════════════
 
+function fmtBytesOg(n) {
+  n = n || 0;
+  if (n < 1024) return n + 'B';
+  if (n < 1024 * 1024) return Math.round(n / 1024) + 'KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + 'MB';
+  return (n / 1024 / 1024 / 1024).toFixed(1) + 'GB';   // 소수점 1자리
+}
+
+// 칸5-OG (2026-06-04): 공유박스 description — {타입 N개}·{용량}·공유박스{ 🔒암호}{ · 📤올리기}.
+//   🔴 조건 있을 때만 추가, 없으면 생략 (누구나/대체 문구 X — 일관성). 카톡은 ~35자에서 자름.
+function buildBoxDesc(meta) {
+  const tt = (meta && meta.type_text) || '파일';
+  const count = (meta && meta.count) || 0;
+  const unit = (tt === '사진') ? '장' : '개';
+  const size = fmtBytesOg(meta && meta.total_size);
+  let s = `${tt} ${count}${unit} · ${size} · 공유박스`;
+  if (meta && meta.has_password) s += ' 🔒암호';
+  if (meta && meta.allow_upload) s += ' · 📤올리기';
+  return s;
+}
+
 function buildOgHtml(token, key, meta, kind) {
   // kind: 'album' (기본) | 'box' (공유박스, 칸5-C 2026-06-04) — shareUrl path 만 분기.
   //   ⚠️ OG 카피 재설계(타입별 이모지 + count·size·설정)는 별도 칸 — 지금은 공통 카피 재사용.
@@ -176,17 +197,23 @@ function buildOgHtml(token, key, meta, kind) {
   //   옛 5분기 카피 풀 + count/size/type 표시 _전면 폐기_.
   //   사용자 결정: "쌩눈으로 보고 눈뽕이 오면 홍보 다 된 겁니다" — 정체성 통일이 핵심.
 
-  const folder = (meta && meta.folder) || '캐치박스 4K 원본앨범';
+  // 칸5-OG: 공유박스(is_box)는 타입 이모지 + count·용량·설정 카드. 앨범은 기존 정적 카피.
+  const isBox = (kind === 'box') && meta && meta.is_box;
+  const folder = (meta && meta.folder) || (isBox ? '공유박스' : '캐치박스 4K 원본앨범');
   const dateRange = (meta && typeof meta.date_range === 'string' && meta.date_range.trim())
     ? meta.date_range.trim()
     : '';
 
-  const titleText = dateRange
-    ? `${folder} · ${dateRange} 📷`
-    : `${folder} 📷`;
-
-  // 정적 description (3줄, INTERFACES.md §0-1, 부록 B-2)
-  const descText = '캐치박스 4K 원본앨범\n사진도 영상도,\n찍은 그대로 공유하세요.';
+  let titleText, descText;
+  if (isBox) {
+    const emoji = (meta && meta.type_emoji) || '📷';
+    titleText = dateRange ? `${folder} · ${dateRange} ${emoji}` : `${folder} ${emoji}`;
+    descText = buildBoxDesc(meta);
+  } else {
+    // 앨범 = 정적 (INTERFACES.md §0-1)
+    titleText = dateRange ? `${folder} · ${dateRange} 📷` : `${folder} 📷`;
+    descText = '캐치박스 4K 원본앨범\n사진도 영상도,\n찍은 그대로 공유하세요.';
+  }
 
   const title = htmlEscape(titleText);
   const safeDesc = htmlEscape(descText);
@@ -222,11 +249,11 @@ ${hasThumb ? `<meta property="og:image:width" content="1280">
 <body>
 <h1>${title}</h1>
 <p>${safeDesc.replace(/\n/g, '<br>')}</p>
-<p><a href="${shareUrl}">캐치박스 4K 원본앨범 열기 →</a></p>
-<p style="margin-top:40px;padding:20px;background:#f0f9ff;border-left:4px solid #38BDF8;font-size:14px;color:#475569">
+<p><a href="${shareUrl}">${isBox ? htmlEscape(folder) + ' 열기 →' : '캐치박스 4K 원본앨범 열기 →'}</a></p>
+${isBox ? '' : `<p style="margin-top:40px;padding:20px;background:#f0f9ff;border-left:4px solid #38BDF8;font-size:14px;color:#475569">
 사진도 영상도 압축 없이 — 찍은 그대로 4K 원본을 공유합니다.<br>
 업로드 / 댓글 / 좋아요 — 카톡 앨범에 없는 3가지.
-</p>
+</p>`}
 </body>
 </html>`;
 }
