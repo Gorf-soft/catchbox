@@ -46,6 +46,8 @@ async function _render() {
         <div class="sb-meta">${s.count}개 · ${_fmtDate(s.createdAt)}</div>
       </div>
       <div class="sb-acts">
+        <button class="sb-copy" data-key="${_esc(s.key)}" type="button" aria-label="링크 복사" title="LAN 링크 복사">🔗</button>
+        <button class="sb-qr" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" type="button" aria-label="QR" title="QR 코드">📱</button>
         <button class="sb-rename" data-id="${s.id}" type="button" aria-label="이름 변경" title="이름 변경">✏️</button>
         <button class="sb-del" data-id="${s.id}" type="button" aria-label="삭제" title="삭제">🗑️</button>
       </div>
@@ -55,13 +57,58 @@ async function _render() {
     <div class="sb-view">
       <div class="sb-head"><h2 class="sb-title">🔗 공유박스</h2></div>
       <div class="sb-list">${cards || `<div class="sb-empty">아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.</div>`}</div>
-      <div class="sb-foot">공유 링크·QR은 다음 단계에서 연결돼요. 삭제해도 원본 파일은 그대로예요.</div>
+      <div class="sb-foot">같은 Wi-Fi 에서 🔗 링크·📱 QR 로 바로 열려요. (외부 공유는 다음 단계) · 삭제해도 원본은 그대로.</div>
     </div>`;
   _bind();
 }
 
+function _openQr(key, name) {
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">${_esc(name || "공유박스")}</div>` +
+      `<div class="cbx-sm-sub">같은 Wi-Fi 에서 폰 카메라로 스캔하거나 링크를 전달하세요</div>` +
+      `<div class="sb-qrbox"><img src="/api/main/share/qr?key=${encodeURIComponent(key)}" alt="QR"></div>` +
+      `<div class="sb-qr-url">불러오는 중…</div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel sb-qr-close" type="button">닫기</button>` +
+        `<button class="cbx-sm-ok sb-qr-copy" type="button">링크 복사</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".sb-qr-close").addEventListener("click", close);
+  let _url = "";
+  apiClient.getShareLink(key).then(r => {
+    _url = (r && r.url) || "";
+    const u = m.querySelector(".sb-qr-url"); if (u) u.textContent = _url;
+  }).catch(() => {});
+  m.querySelector(".sb-qr-copy").addEventListener("click", async () => {
+    if (!_url) { _toast("주소를 불러오는 중…"); return; }
+    try { await navigator.clipboard.writeText(_url); _toast("링크를 복사했어요"); }
+    catch (e) { _toast("복사 실패"); }
+  });
+}
+
 function _bind() {
   if (!_container) return;
+
+  _container.querySelectorAll(".sb-copy").forEach(b => b.addEventListener("click", async () => {
+    try {
+      const r = await apiClient.getShareLink(b.dataset.key);
+      if (r && r.url) { await navigator.clipboard.writeText(r.url); _toast("LAN 링크를 복사했어요"); }
+      else _toast("링크 생성 실패");
+    } catch (e) { _toast("복사 실패"); }
+  }));
+
+  _container.querySelectorAll(".sb-qr").forEach(b => b.addEventListener("click", () => {
+    _openQr(b.dataset.key, b.dataset.name);
+  }));
 
   _container.querySelectorAll(".sb-del").forEach(b => b.addEventListener("click", async () => {
     if (!confirm("이 공유박스를 삭제할까요?\n원본 파일은 그대로예요 (묶음만 사라집니다).")) return;

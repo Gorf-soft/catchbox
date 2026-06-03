@@ -239,6 +239,11 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 🔗 공유박스 LAN 링크 (복사·QR용). (2026-06-03 칸4-D)
+  apiClient.getShareLink = async (key) => {
+    const r = await fetch(`/api/main/share/link?key=${encodeURIComponent(key)}`, { cache: "no-store" });
+    return r.json();
+  };
   apiClient.renameShare = async (idLike, name) => {
     const r = await fetch("/api/main/share/rename", {
       method: "POST", headers: { "Content-Type": "application/json" },

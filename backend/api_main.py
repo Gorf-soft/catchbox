@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Request, Query, Body, UploadFile, File
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 
 logger = logging.getLogger("catchbox.api_main")
 
@@ -1011,6 +1011,52 @@ async def main_share_remove(request: Request, id: int = Body(...)):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     idx.remove_share(id)
     return {"ok": True}
+
+
+# ── 칸4-D: 공유박스 LAN 링크 + QR (실사용 진입점) ──────────────
+def _box_lan_url(request: Request, key: str) -> str:
+    """같은 Wi-Fi 게스트가 여는 박스 주소: http://<lan-ip>:<port>/box/{key}."""
+    state = request.app.state.app_state
+    try:
+        from backend.mobile_transfer import refresh_lan_ip
+        lan_ip = refresh_lan_ip(state)
+    except Exception:
+        lan_ip = getattr(state, "lan_ip", "") or "127.0.0.1"
+    port = getattr(state, "port", 0) or 8000
+    return f"http://{lan_ip}:{port}/box/{key}"
+
+
+@router.get("/main/share/link")
+async def main_share_link(request: Request, key: str = Query(...)):
+    """공유박스 LAN 링크 (복사용). 외부(CF) 링크는 칸5에서 추가."""
+    idx = _get_index(request)
+    s = idx.get_share_by_key(key)
+    if not s:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    return {"ok": True, "key": key, "name": s.get("name") or "공유박스",
+            "url": _box_lan_url(request, key)}
+
+
+@router.get("/main/share/qr")
+async def main_share_qr(request: Request, key: str = Query(...)):
+    """공유박스 LAN 링크 QR PNG. (mobile QR 과 동일 qrcode 라이브러리.)"""
+    idx = _get_index(request)
+    if not idx.get_share_by_key(key):
+        return Response(content="not found", status_code=404)
+    url = _box_lan_url(request, key)
+    try:
+        import qrcode as _qrcode  # type: ignore
+        import io as _io
+        img = _qrcode.make(url)
+        buf = _io.BytesIO()
+        img.save(buf, format="PNG")
+        return Response(content=buf.getvalue(), media_type="image/png",
+                        headers={"Cache-Control": "no-store"})
+    except ImportError:
+        return Response(content="qrcode 패키지가 필요합니다.", status_code=503)
+    except Exception as e:
+        logger.exception("box QR failed: %s", e)
+        return Response(content=str(e), status_code=500)
 
 
 # ═════════════════════════════════════════════════════════════════
