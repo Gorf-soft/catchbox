@@ -128,7 +128,9 @@ _THUMB_QUALITY = 70        # 옛 — 미사용
 _SPRITE_WIDTH = 1280
 _SPRITE_HEIGHT = 640
 _SPRITE_QUALITY = 85
-_SPRITE_MAX_PHOTOS = 6
+# 2026-06-03 (사용자): 6장 sprite 무리 → _대표 1장_ 만 OG 이미지로. n=1 경로가
+#   1280×640 을 단일 사진으로 꽉 채움(center-crop). (몽타주 폐기, KV value 도 가벼워짐.)
+_SPRITE_MAX_PHOTOS = 1
 
 
 def _build_og_sprite(scope_path: Path) -> Optional[str]:
