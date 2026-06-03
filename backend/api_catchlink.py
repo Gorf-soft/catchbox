@@ -1047,6 +1047,22 @@ async def broadcast_new(msg: Dict[str, Any]) -> None:
             logger.debug("summon_for_chat failed", exc_info=True)
 
 
+async def append_box_arrival(box_name: str, count: int) -> None:
+    """칸5-D-4: 공유박스 게스트 업로드 도착 → 채팅 타임라인에 알림 메시지 + broadcast.
+    origin='mobile' → 기존 채팅 도착 알림(창 소환·작업표시줄 깜빡 + 포커스 시 자동 리프레시)이
+    _그대로_ 동작 → 별도 알림 구현 불필요 (사용자 결정 2026-06-04)."""
+    try:
+        n = int(count or 0)
+        if n <= 0:
+            return
+        box = (box_name or "공유박스").strip() or "공유박스"
+        text = f"📦 '{box}' 공유박스에 새 파일 {n}개가 도착했어요"
+        msg = await _append_message(origin="mobile", msg_type="text", content=text)
+        await broadcast_new(msg)
+    except Exception:
+        logger.debug("append_box_arrival failed", exc_info=True)
+
+
 # ---------------------------------------------------------------------------
 # Pydantic 모델
 # ---------------------------------------------------------------------------

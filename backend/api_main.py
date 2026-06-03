@@ -1421,6 +1421,14 @@ async def box_upload(request: Request, key: str, files: list[UploadFile] = File(
     except Exception as e:
         logger.warning("[box] guest upload index/add failed: %s", e)
 
+    # 🔔 알림 (칸5-D-4): 채팅 타임라인에 "새 파일 도착" 메시지 → 기존 채팅 도착 알림
+    #   (창 소환·작업표시줄 깜빡 + 포커스 시 자동 리프레시)이 그대로 동작. (사용자 결정)
+    try:
+        from backend.api_catchlink import append_box_arrival
+        await append_box_arrival(s.get("name"), len(added_ids) or len(saved_paths))
+    except Exception:
+        pass
+
     return {"ok": True, "saved": len(saved_paths), "added": len(added_ids)}
 
 

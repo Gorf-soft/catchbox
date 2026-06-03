@@ -88,15 +88,22 @@ function _injectBoxCss() {
     body.cbx-box .gv-file-size { font-size: 12px; opacity: 0.55; flex: none; }
     body.cbx-box .gv-file-dl { font-size: 15px; opacity: 0.55; flex: none; }
 
-    /* 칸5-D-2: 게스트 올리기 버튼 (헤더, 배지 아래) */
-    body.cbx-box .gv-upload {
-      display: inline-block; margin-top: 10px; padding: 9px 16px;
-      font-size: 13px; font-weight: 700; cursor: pointer;
-      border: 1px solid rgba(255,255,255,0.28); border-radius: 999px;
-      background: rgba(255,255,255,0.08); color: #f1f1f1;
-      transition: background .12s ease;
+    /* 칸5-D-2/5-D-4: 게스트 올리기 버튼 — "캐치박스로 공유됨" 배지와 _같은 pill 톤_ 으로 정렬.
+       배지=정보(반투명 accent), 올리기=accent 액션. 둘 다 둥근 pill, 같은 줄 가운데 정렬. */
+    body.cbx-box .gv-badge {
+      vertical-align: middle; margin: 0 4px 14px;
+      text-decoration: none; cursor: pointer;
     }
-    body.cbx-box .gv-upload:hover { background: rgba(255,255,255,0.16); }
+    body.cbx-box .gv-upload {
+      display: inline-block; vertical-align: middle; margin: 0 4px 14px;
+      padding: 4px 14px; border: 0; border-radius: 999px;
+      font-size: 11px; font-weight: 700; cursor: pointer; color: #0F172A;
+      /* 모바일히어로 "채팅 보내기" 버튼과 동일 톤 (sky→indigo→lavender) */
+      background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+      transition: filter .12s ease;
+    }
+    body.cbx-box .gv-upload:hover { filter: brightness(1.08); }
+    body.cbx-box .gv-upload:active { filter: brightness(0.94); }
     body.cbx-box .gv-upload:disabled { opacity: .6; cursor: default; }
 
     /* 칸5-D: 게스트 비번 화면 (다크) */

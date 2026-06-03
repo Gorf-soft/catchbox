@@ -253,6 +253,7 @@ def _resolve_target_box(state, box_key: str, request=None) -> Optional[UploadTar
     dest.mkdir(parents=True, exist_ok=True)
     return UploadTarget(root=dest, kind="box",
                         meta={"box_key": box_key, "box_id": s["id"],
+                              "box_name": s.get("name") or "공유박스",
                               "inbox_root": str(root_inbox)})
 
 
@@ -497,6 +498,12 @@ async def _post_finish_box(state, target, finish_result):
     if it and box_id:
         idx.add_share_items(int(box_id), [int(it["id"])])
         logger.info("[upload/finish] box chunked added: %s → box_id=%s", saved_path, box_id)
+        # 🔔 알림 (칸5-D-4): 채팅 메시지로 도착 알림 (기존 채팅 알림 재사용).
+        try:
+            from backend.api_catchlink import append_box_arrival
+            await append_box_arrival(target.meta.get("box_name") or "공유박스", 1)
+        except Exception:
+            pass
 
 
 async def _post_finish_mobile_chat(state, target, finish_result):

@@ -132,7 +132,7 @@ function _renderHeader(state) {
     <header class="gv-header">
       <h1 class="gv-folder">${_esc(folderName)}</h1>
       ${dateRange ? `<div class="gv-date">${_esc(dateRange)}</div>` : ''}
-      <div class="gv-badge">⊕ 캐치박스로 공유됨</div>
+      <a class="gv-badge" href="https://catchbox.co.kr" target="_blank" rel="noopener">⊕ 캐치박스로 공유됨</a>
       ${allowUpload ? `<button class="gv-upload" type="button">📤 사진·파일 올리기</button>` : ''}
       ${subs.length > 0 ? `
         <div class="gv-subfolders-chip">
