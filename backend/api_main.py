@@ -971,6 +971,8 @@ async def main_share_list(request: Request):
             "coverUrl": (f"/api/main/thumb?id={cov}" if cov else None),
             "createdAt": s.get("created_at"),
             "isPublic": bool(s.get("is_public")),   # 칸5-B: 공개/비공개
+            "hasPassword": bool(s.get("password")),   # 칸5-D
+            "allowUpload": bool(s.get("allow_upload")),
         })
     return {"ok": True, "shares": out}
 
@@ -1002,6 +1004,43 @@ async def main_share_rename(request: Request, id: int = Body(...), name: str = B
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     idx.rename_share(id, name)
     return {"ok": True}
+
+
+# ── 칸5-D (2026-06-04): 박스 보안옵션 — 비밀번호 + 올리기 허용 (v5 모델 미러) ──
+def _validate_box_password(value):
+    """4~8자 ASCII 영문/숫자. None/"" = 비번 없음(제거). (v5 _validate_password 미러.)"""
+    if value is None:
+        return ""
+    s = str(value).strip()
+    if s == "":
+        return ""
+    if not (s.isascii() and s.isalnum() and 4 <= len(s) <= 8):
+        raise ValueError("비밀번호는 4~8자리 영문/숫자")
+    return s
+
+
+@router.post("/main/share/options")
+async def main_share_options(request: Request, id: int = Body(...),
+                             password: Optional[str] = Body(None),
+                             allow_upload: Optional[bool] = Body(None)):
+    """박스 보안옵션 설정 (owner). 비번(4~8 영숫자, ""=제거) + 📤 올리기 허용."""
+    idx = _get_index(request)
+    if not idx.get_share(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    kwargs = {}
+    if password is not None:
+        try:
+            kwargs["password"] = _validate_box_password(password)
+        except ValueError as e:
+            return JSONResponse({"ok": False, "error": "invalid_password",
+                                 "message": str(e)}, status_code=400)
+    if allow_upload is not None:
+        kwargs["allow_upload"] = bool(allow_upload)
+    idx.set_share_options(id, **kwargs)
+    s = idx.get_share(id)
+    return {"ok": True, "id": id,
+            "hasPassword": bool(s.get("password")),
+            "allowUpload": bool(s.get("allow_upload"))}
 
 
 @router.post("/main/share/remove")
@@ -1188,12 +1227,48 @@ def _resolve_box(request: Request, key: str):
     return s, set(idx.get_share_item_ids(s["id"])), idx
 
 
-@router.get("/box/{key}/meta")
-async def box_meta(request: Request, key: str):
-    """게스트 박스 메타 — 이름 + 타입별 카운트. (어댑터가 SPA 형태로 매핑.)"""
+def _box_locked(request: Request, s: dict) -> bool:
+    """비번 설정된 박스인데 cookie 미통과 → True(잠김). (v5 cm_v5_pwd_{key} 패턴 미러.)"""
+    pw = s.get("password")
+    if not pw:
+        return False
+    cookie = (request.cookies.get(f"cm_box_pwd_{s['key']}") or "").strip()
+    return cookie != pw
+
+
+@router.post("/box/{key}/verify-password")
+async def box_verify_password(request: Request, key: str,
+                              password: str = Body(..., embed=True)):
+    """게스트 비번 입력 → 검증 성공 시 cookie cm_box_pwd_{key} 발급(24h)."""
     s, ids, idx = _resolve_box(request, key)
     if s is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    pw = s.get("password")
+    if not pw:
+        return {"ok": False, "error": "no_password_set"}
+    if (password or "").strip() != pw:
+        return JSONResponse({"ok": False, "error": "wrong_password"}, status_code=403)
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(key=f"cm_box_pwd_{key}", value=pw, max_age=24 * 60 * 60,
+                    path="/", httponly=True, samesite="lax")
+    return resp
+
+
+@router.get("/box/{key}/meta")
+async def box_meta(request: Request, key: str):
+    """게스트 박스 메타 — 이름 + 타입별 카운트 + 보안옵션. (어댑터가 SPA 형태로 매핑.)"""
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    has_pw = bool(s.get("password"))
+    allow_upload = bool(s.get("allow_upload"))
+    if _box_locked(request, s):
+        # 🔒 잠김 — 이름만 노출, 콘텐츠 0 (게스트는 비번 화면). 비번 통과 후 재요청.
+        return {
+            "ok": True, "name": s.get("name") or "공유박스",
+            "count": 0, "groups": {"photo": 0, "video": 0, "audio": 0, "doc": 0},
+            "hasPassword": True, "locked": True, "allowUpload": allow_upload,
+        }
     items = idx.query_items_by_ids(idx.get_share_item_ids(s["id"]))  # 비숨김·순서보존
     groups = {"photo": 0, "video": 0, "audio": 0, "doc": 0}
     for it in items:
@@ -1204,6 +1279,7 @@ async def box_meta(request: Request, key: str):
         "name": s.get("name") or "공유박스",
         "count": len(items),
         "groups": groups,
+        "hasPassword": has_pw, "locked": False, "allowUpload": allow_upload,
     }
 
 
@@ -1218,6 +1294,8 @@ async def box_photos(
     s, ids, idx = _resolve_box(request, key)
     if s is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if _box_locked(request, s):
+        return JSONResponse({"ok": False, "error": "needs_password"}, status_code=401)
     items = idx.query_items_by_ids(idx.get_share_item_ids(s["id"]))  # 비숨김·순서보존
     # 'media'=사진+영상(격자) / 'files'=문서+기타+음악(리스트). 그 외는 그룹 매핑(doc=doc+other 등).
     if type == "media":
@@ -1246,6 +1324,8 @@ async def box_thumb(request: Request, key: str, id: int = Query(...), size: str 
     s, ids, idx = _resolve_box(request, key)
     if s is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if _box_locked(request, s):
+        return JSONResponse({"ok": False, "error": "needs_password"}, status_code=401)
     if id not in ids:
         return JSONResponse({"ok": False, "error": "not_in_box"}, status_code=403)
     it = idx.get_item(id)
@@ -1260,6 +1340,8 @@ async def box_stream(request: Request, key: str, id: int = Query(...), download:
     s, ids, idx = _resolve_box(request, key)
     if s is None:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if _box_locked(request, s):
+        return JSONResponse({"ok": False, "error": "needs_password"}, status_code=401)
     if id not in ids:
         return JSONResponse({"ok": False, "error": "not_in_box"}, status_code=403)
     it = idx.get_item(id)

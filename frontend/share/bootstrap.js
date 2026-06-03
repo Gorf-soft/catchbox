@@ -84,8 +84,10 @@ async function bootstrap() {
   }
 
   let _localEmpty = false;   // 로컬 빈 라이브러리(첫 실행) → 가져오기 온보딩 진입
+  let _boxLocked = false;    // 칸5-D: 비번 박스 미통과 → 비번 화면
   try {
     const meta = await apiClient.getMeta(token, key);
+    if (isBox && meta.locked) _boxLocked = true;
     stateStore.set({
       folderName: meta.folder,
       dateRange: meta.dateRange,
@@ -140,6 +142,14 @@ async function bootstrap() {
 
   // 뷰 라우터 init + 진입
   const vc = document.getElementById("viewContainer");
+
+  // 칸5-D: 비번 박스 잠김 → 비번 화면 (그리드 렌더 전에 차단).
+  if (_boxLocked) {
+    const { renderBoxPasswordScreen } = await import("./core/box-adapter.js");
+    renderBoxPasswordScreen(vc, stateStore.get("folderName"));
+    return;
+  }
+
   viewRouter.init(vc);
   // 로컬 첫 실행(사진 0장) → 가져오기 온보딩. 그 외 = grid (구글 포토식).
   if (_localEmpty) {

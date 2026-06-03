@@ -45,12 +45,13 @@ async function _render() {
       <div class="sb-cover">${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : "<span>📦</span>"}</div>
       <div class="sb-main">
         <div class="sb-name">${_esc(s.name)}</div>
-        <div class="sb-meta">${s.count}개 · ${_fmtDate(s.createdAt)} · <span class="sb-pill ${pub ? "pub" : "priv"}">${pub ? "🌐 공개" : "🔒 비공개"}</span></div>
+        <div class="sb-meta">${s.count}개 · ${_fmtDate(s.createdAt)} · <span class="sb-pill ${pub ? "pub" : "priv"}">${pub ? "🌐 공개" : "🔒 비공개"}</span>${s.hasPassword ? ` <span class="sb-opt" title="비밀번호 보호">🔒</span>` : ""}${s.allowUpload ? ` <span class="sb-opt" title="게스트 올리기 허용">📤</span>` : ""}</div>
       </div>
       <div class="sb-acts">
         <button class="sb-vis" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" data-pub="${pub ? 1 : 0}" type="button" title="${pub ? "비공개로 전환" : "공개로 전환"}">${pub ? "비공개로" : "공개로"}</button>
-        <button class="sb-copy" data-key="${_esc(s.key)}" type="button" aria-label="링크 복사" title="LAN 링크 복사">🔗</button>
+        <button class="sb-copy" data-key="${_esc(s.key)}" type="button" aria-label="링크 복사" title="링크 복사">🔗</button>
         <button class="sb-qr" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" type="button" aria-label="QR" title="QR 코드">📱</button>
+        <button class="sb-set" data-id="${s.id}" data-name="${_esc(s.name)}" data-haspw="${s.hasPassword ? 1 : 0}" data-upload="${s.allowUpload ? 1 : 0}" type="button" aria-label="설정" title="설정 (비번·올리기)">⚙️</button>
         <button class="sb-rename" data-id="${s.id}" type="button" aria-label="이름 변경" title="이름 변경">✏️</button>
         <button class="sb-del" data-id="${s.id}" type="button" aria-label="삭제" title="삭제">🗑️</button>
       </div>
@@ -135,8 +136,76 @@ function _openVisFail(info) {
   m.querySelector(".sb-vis-close")?.addEventListener("click", close);
 }
 
+// ⚙ 박스 설정 — 비번 + 올리기 (칸5-D)
+function _openSettings(id, name, hasPw, allowUpload) {
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card sb-set-card">` +
+      `<div class="cbx-sm-title">⚙️ ${_esc(name || "공유박스")} 설정</div>` +
+      `<label class="sb-set-row">` +
+        `<input type="checkbox" class="sb-set-pwon" ${hasPw ? "checked" : ""}> 🔒 비밀번호 보호` +
+      `</label>` +
+      `<input class="sb-set-pw" type="text" inputmode="text" autocomplete="off" maxlength="8" ` +
+        `placeholder="${hasPw ? "변경하려면 새 비번 (비우면 유지)" : "4~8자리 영문/숫자"}" ${hasPw ? "" : "style='display:none'"}>` +
+      `<div class="sb-set-hint">게스트가 링크를 열 때 이 비번을 입력해야 해요.</div>` +
+      `<label class="sb-set-row" style="margin-top:14px">` +
+        `<input type="checkbox" class="sb-set-upload" ${allowUpload ? "checked" : ""}> 📤 게스트가 사진·파일 올리기 허용` +
+      `</label>` +
+      `<div class="sb-set-err"></div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel sb-set-close" type="button">취소</button>` +
+        `<button class="cbx-sm-ok sb-set-save" type="button">저장</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const pwOn = m.querySelector(".sb-set-pwon");
+  const pwIn = m.querySelector(".sb-set-pw");
+  const upload = m.querySelector(".sb-set-upload");
+  const err = m.querySelector(".sb-set-err");
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".sb-set-close").addEventListener("click", close);
+  pwOn.addEventListener("change", () => {
+    pwIn.style.display = pwOn.checked ? "" : "none";
+    if (pwOn.checked) pwIn.focus();
+  });
+  m.querySelector(".sb-set-save").addEventListener("click", async () => {
+    err.textContent = "";
+    const opts = {};
+    if (!pwOn.checked) {
+      opts.password = "";                       // 비번 제거
+    } else {
+      const v = (pwIn.value || "").trim();
+      if (v) {
+        if (!/^[A-Za-z0-9]{4,8}$/.test(v)) { err.textContent = "비밀번호는 4~8자리 영문/숫자"; return; }
+        opts.password = v;                      // 새 비번
+      } else if (!hasPw) {
+        err.textContent = "비밀번호를 입력하세요"; return;   // 처음 켜는데 비움
+      }                                         // 기존 비번 유지 = password 안 보냄
+    }
+    opts.allow_upload = upload.checked;
+    const btn = m.querySelector(".sb-set-save");
+    btn.disabled = true;
+    try {
+      const r = await apiClient.setShareOptions(id, opts);
+      if (!r || !r.ok) { err.textContent = (r && r.message) || "저장 실패"; btn.disabled = false; return; }
+      close();
+      _toast("설정을 저장했어요");
+      _render();
+    } catch (e) { err.textContent = "저장 실패"; btn.disabled = false; }
+  });
+}
+
 function _bind() {
   if (!_container) return;
+
+  _container.querySelectorAll(".sb-set").forEach(b => b.addEventListener("click", () => {
+    _openSettings(b.dataset.id, b.dataset.name, b.dataset.haspw === "1", b.dataset.upload === "1");
+  }));
 
   _container.querySelectorAll(".sb-vis").forEach(b => b.addEventListener("click", async () => {
     const id = b.dataset.id;

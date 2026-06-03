@@ -320,6 +320,27 @@ class HubIndex:
             row = c.execute("SELECT COUNT(*) AS n FROM shares WHERE is_public=1").fetchone()
             return int(row["n"]) if row else 0
 
+    def set_share_options(self, share_id: int, *, password=None, allow_upload=None,
+                          expires_at=None, max_access_count=None, require_otp=None) -> None:
+        """박스 보안옵션 _부분_ 갱신 (칸5-D). None=그 칸 변경 안 함.
+        password="" (빈문자) = 비번 제거(NULL). v5 링크 옵션 모델 미러."""
+        sets, vals = [], []
+        if password is not None:
+            sets.append("password=?"); vals.append(password or None)        # "" → NULL
+        if allow_upload is not None:
+            sets.append("allow_upload=?"); vals.append(1 if allow_upload else 0)
+        if expires_at is not None:
+            sets.append("expires_at=?"); vals.append(int(expires_at) or None)
+        if max_access_count is not None:
+            sets.append("max_access_count=?"); vals.append(int(max_access_count) or None)
+        if require_otp is not None:
+            sets.append("require_otp=?"); vals.append(1 if require_otp else 0)
+        if not sets:
+            return
+        vals.append(share_id)
+        with self._conn() as c:
+            c.execute(f"UPDATE shares SET {', '.join(sets)} WHERE id=?", vals)
+
     def query_items_by_ids(self, item_ids: list) -> list:
         """item_id 목록 → 메타 (입력 순서 보존). 삭제돼 없는 id 는 건너뜀.
         (공유박스 표지/게스트 서빙용. 비숨김만.)"""

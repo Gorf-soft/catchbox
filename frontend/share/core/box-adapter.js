@@ -87,8 +87,55 @@ function _injectBoxCss() {
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     body.cbx-box .gv-file-size { font-size: 12px; opacity: 0.55; flex: none; }
     body.cbx-box .gv-file-dl { font-size: 15px; opacity: 0.55; flex: none; }
+
+    /* 칸5-D: 게스트 비번 화면 (다크) */
+    .cbx-pw-screen { min-height: 70vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .cbx-pw-card { width: 100%; max-width: 320px; text-align: center; }
+    .cbx-pw-ico { font-size: 40px; margin-bottom: 10px; }
+    .cbx-pw-title { font-size: 18px; font-weight: 700; color: #f1f1f1; margin-bottom: 4px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cbx-pw-sub { font-size: 13px; color: #9aa0a6; margin-bottom: 18px; }
+    .cbx-pw-input { width: 100%; box-sizing: border-box; padding: 13px 14px; font-size: 16px;
+      text-align: center; letter-spacing: 2px; border-radius: 10px; border: 1px solid #3a3a3a;
+      background: #1b1b1b; color: #f1f1f1; outline: none; }
+    .cbx-pw-input:focus { border-color: #6aa9ff; }
+    .cbx-pw-err { min-height: 18px; font-size: 12px; color: #ff7a7a; margin: 8px 0; }
+    .cbx-pw-btn { width: 100%; padding: 13px; font-size: 15px; font-weight: 700; border: 0;
+      border-radius: 10px; background: #f1f1f1; color: #111; cursor: pointer; }
+    .cbx-pw-btn:disabled { opacity: .55; cursor: default; }
   `;
   document.head.appendChild(el);
+}
+
+// 칸5-D: 게스트 비번 입력 화면. 성공 시 cookie 발급 → location.reload 로 해제 진입.
+export function renderBoxPasswordScreen(container, boxName) {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+  container.innerHTML = `
+    <div class="cbx-pw-screen"><div class="cbx-pw-card">
+      <div class="cbx-pw-ico">🔒</div>
+      <div class="cbx-pw-title">${esc(boxName || "공유박스")}</div>
+      <div class="cbx-pw-sub">비밀번호를 입력하세요</div>
+      <input class="cbx-pw-input" type="password" inputmode="text" autocomplete="off" maxlength="8" placeholder="비밀번호">
+      <div class="cbx-pw-err"></div>
+      <button class="cbx-pw-btn" type="button">열기</button>
+    </div></div>`;
+  const input = container.querySelector(".cbx-pw-input");
+  const btn = container.querySelector(".cbx-pw-btn");
+  const err = container.querySelector(".cbx-pw-err");
+  setTimeout(() => input && input.focus(), 50);
+  const submit = async () => {
+    const pw = (input.value || "").trim();
+    if (!pw) { input.focus(); return; }
+    btn.disabled = true; err.textContent = "";
+    const r = await apiClient.verifyBoxPassword(pw);
+    if (r && r.ok) { location.reload(); return; }   // cookie 발급됨 → 재진입 시 잠금 해제
+    err.textContent = (r && r.error === "wrong_password") ? "비밀번호가 틀렸어요" : "확인에 실패했어요";
+    btn.disabled = false; input.select();
+  };
+  btn.addEventListener("click", submit);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
 }
 
 export function installBoxAdapter(key) {
@@ -112,8 +159,9 @@ export function installBoxAdapter(key) {
       ok: true,
       folder: g.name || "공유박스",
       dateRange: "",
-      allowUpload: false,
-      hasPassword: false,
+      allowUpload: !!g.allowUpload,    // 칸5-D
+      hasPassword: !!g.hasPassword,    // 칸5-D
+      locked: !!g.locked,              // 칸5-D: 비번 미통과 = 잠김
       requireOtp: false,
       photoCount: groups.photo || 0,
       videoCount: groups.video || 0,
@@ -123,6 +171,17 @@ export function installBoxAdapter(key) {
     };
   };
   apiClient.getSubfolders = async () => [];
+
+  // 칸5-D: 게스트 비번 검증 → 성공 시 서버가 cookie 발급.
+  apiClient.verifyBoxPassword = async (password) => {
+    try {
+      const r = await fetch(`${BASE}/verify-password`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: String(password || "") }),
+      });
+      return await r.json();
+    } catch (e) { return { ok: false, error: "network" }; }
+  };
 
   // 칸4-C: 파일(문서+기타+음악) 목록 — 혼합 앨범의 하단 '파일' 섹션용. (사진/영상은 격자)
   apiClient.getFiles = async () => {

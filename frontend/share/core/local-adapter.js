@@ -260,6 +260,18 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // ⚙ 공유박스 보안옵션 — 비번(4~8 영숫자, ""=제거) + 올리기. (2026-06-04 칸5-D)
+  //   opts: { password?: string, allow_upload?: boolean } — 준 칸만 변경.
+  apiClient.setShareOptions = async (idLike, opts = {}) => {
+    const body = { id: Number(idLike) };
+    if (opts.password !== undefined) body.password = String(opts.password);
+    if (opts.allow_upload !== undefined) body.allow_upload = !!opts.allow_upload;
+    const r = await fetch("/api/main/share/options", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return r.json();
+  };
   // ⬇ 다운로드 — 원본을 Downloads 폴더로 복사 (pywebview <a download> 무시 회피). idLike = item_id.
   apiClient.downloadToDownloads = async (idLike) => {
     const r = await fetch("/api/main/download", {
