@@ -53,6 +53,13 @@ function _tuneIframeDoc() {
         "#tdrop-hint{display:none!important;}#drop-overlay{display:none!important;}" +
         // 🔴 배경 검정 (hub 디자인 --cb-bg:#000 일치 — 옛 네이비 폐기)
         'html,body,.window,.body,main,.pane[data-pane="chat"],.chat-layout,.chat-main,.chat-body{background:#000!important;}' +
+        // 🔴 PC 채팅 미디어 크게 (채팅창이 넓어짐) — 묶음(2~4장)을 낱장과 _같은 폭_ + _세로(3/4)_ 셀로.
+        //   옛 320px·4:3(가로) → 세로 스크린샷이 작게 잘리던 문제. 모바일(/mobile/chat)은 별도 페이지라 무관.
+        '.pane[data-pane="chat"] .tl-thumb-grid{max-width:460px!important;gap:4px!important;}' +
+        '.pane[data-pane="chat"] .tl-thumb-grid .tl-thumb-cell{aspect-ratio:3/4!important;}' +
+        '.pane[data-pane="chat"] .tl-thumb-grid.single{max-width:460px!important;}' +
+        '.pane[data-pane="chat"] .tl-thumb-grid.single .tl-thumb-cell{aspect-ratio:auto!important;}' +
+        '.pane[data-pane="chat"] .tl-bubble:has(.tl-thumb-grid){max-width:480px!important;width:auto!important;}' +
         // 🔴 스크롤바 검정 톤 (트랙 검정 + 썸 짙은 회색 — 검정 위 가독)
         "::-webkit-scrollbar{width:10px;height:10px;}" +
         "::-webkit-scrollbar-track{background:#000!important;}" +
