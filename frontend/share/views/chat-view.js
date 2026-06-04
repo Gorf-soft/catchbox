@@ -52,7 +52,13 @@ function _tuneIframeDoc() {
         // 옛 iframe 드래그 레이어 숨김 (드롭은 hub 단일 오버레이 전담)
         "#tdrop-hint{display:none!important;}#drop-overlay{display:none!important;}" +
         // 🔴 배경 검정 (hub 디자인 --cb-bg:#000 일치 — 옛 네이비 폐기)
-        'html,body,.window,.body,main,.pane[data-pane="chat"],.chat-layout,.chat-main,.chat-body{background:#000!important;}';
+        'html,body,.window,.body,main,.pane[data-pane="chat"],.chat-layout,.chat-main,.chat-body{background:#000!important;}' +
+        // 🔴 스크롤바 검정 톤 (트랙 검정 + 썸 짙은 회색 — 검정 위 가독)
+        "::-webkit-scrollbar{width:10px;height:10px;}" +
+        "::-webkit-scrollbar-track{background:#000!important;}" +
+        "::-webkit-scrollbar-thumb{background:#2c2c30!important;border-radius:6px;border:2px solid #000;}" +
+        "::-webkit-scrollbar-thumb:hover{background:#3c3c42!important;}" +
+        "::-webkit-scrollbar-corner{background:#000!important;}";
       doc.head.appendChild(st);
     }
     _applyChatTheme(_hubTheme());
