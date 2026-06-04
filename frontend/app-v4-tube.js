@@ -1794,11 +1794,23 @@
             }
           }
 
-          // 일반 파일 stack
+          // 2026-06-05: 영상 = 인라인 <video> (썸네일 첫프레임 + 클릭 재생). 코덱 문제 해결 → hub 처럼 직접 재생.
+          //   preload="metadata" → 첫 프레임만 poster 로 (디코딩 최소). 나머지 파일은 카드.
+          const _isVidF = (f) => {
+            const mm = (f.mime || '').toLowerCase();
+            const nm = (f.name || '').toLowerCase();
+            return mm.startsWith('video/') || /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(nm);
+          };
           for (let nfi = 0; nfi < nonImgsX.length; nfi++) {
             const nf = nonImgsX[nfi];
             const nfIdx = files.indexOf(nf);
-            stackHtml += buildFileCard(nf, nfIdx);
+            const vurl = _escAttr(nf.url || '');
+            if (_isVidF(nf) && vurl) {
+              stackHtml += `<div class="tl-thumb-grid single"><div class="tl-thumb-cell">`
+                + `<video src="${vurl}#t=0.1" preload="metadata" playsinline controls></video></div></div>`;
+            } else {
+              stackHtml += buildFileCard(nf, nfIdx);
+            }
           }
 
           inner = `<div class="tl-body">${originChip}${stackHtml}</div>`;

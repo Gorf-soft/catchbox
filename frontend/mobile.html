@@ -790,7 +790,8 @@
       box-shadow: none !important;
     }
     .thumb-single, .thumb-grid, .thumb-grid-cell,
-    .thumb-single img, .thumb-grid-cell img {
+    .thumb-single img, .thumb-grid-cell img,
+    .thumb-single video, .thumb-grid-cell video {
       border: 0 !important; outline: 0 !important;
     }
     /* Phase 6-U86 v3 (2026-05-27): self-row 가 처음부터 tl-row+tl-bubble 적용되므로
@@ -1224,6 +1225,16 @@
       border-radius: 12px;
       cursor: pointer;
       background: #e0e0e0;
+    }
+    /* 2026-06-05: 영상 인라인 플레이어 — 이미지 썸네일과 동일 박스, 세로 영상은 세로로 */
+    .thumb-single video {
+      display: block;
+      max-width: 360px;
+      max-height: 480px;
+      width: 100%;
+      border-radius: 12px;
+      background: #000;
+      outline: 0;
     }
     .thumb-grid {
       display: grid;

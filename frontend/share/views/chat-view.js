@@ -66,7 +66,10 @@ function _tuneIframeDoc() {
         ':root[data-theme="dark"] .chat-row .chat-bubble.tl-bubble:has(.tl-thumb-grid),' +
         '.pane[data-pane="chat"] .chat-row .chat-bubble.tl-bubble:has(.tl-thumb-grid)' +
         '{border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;}' +
-        '.pane[data-pane="chat"] .tl-thumb-grid,.pane[data-pane="chat"] .tl-thumb-cell,.pane[data-pane="chat"] .tl-thumb-cell img{border:0!important;outline:0!important;}' +
+        '.pane[data-pane="chat"] .tl-thumb-grid,.pane[data-pane="chat"] .tl-thumb-cell,.pane[data-pane="chat"] .tl-thumb-cell img,.pane[data-pane="chat"] .tl-thumb-cell video{border:0!important;outline:0!important;}' +
+        // 영상 인라인 플레이어 — 첫 프레임 썸네일 + 클릭 재생 (2026-06-05)
+        '.pane[data-pane="chat"] .tl-thumb-grid.single .tl-thumb-cell:has(video){aspect-ratio:auto!important;}' +
+        '.pane[data-pane="chat"] .tl-thumb-cell video{display:block;width:100%!important;max-width:460px!important;max-height:520px!important;background:#000;border-radius:14px;}' +
         // 🔴 스크롤바 검정 톤 (트랙 검정 + 썸 짙은 회색 — 검정 위 가독)
         "::-webkit-scrollbar{width:10px;height:10px;}" +
         "::-webkit-scrollbar-track{background:#000!important;}" +

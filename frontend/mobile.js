@@ -808,6 +808,15 @@
       '<div class="thumb-meta">'+esc(name)+(size?' · '+fmtSize(size):'')+'</div>';
   }
 
+  // 2026-06-05: 영상 = 썸네일(첫 프레임) + 인라인 재생. (코덱 문제 해결 → hub 처럼 video src 직접 재생)
+  //   preload="metadata" → 브라우저가 첫 프레임을 poster 로 표시(영상 디코딩 최소). 클릭=재생.
+  function _videoSingle(url, name, size) {
+    var full = url || '';
+    if (full && !/^https?:/.test(full)) full = BASE + full;
+    return '<div class="thumb-single"><video src="'+esc(full)+'#t=0.1" preload="metadata" playsinline controls></video></div>'+
+      '<div class="thumb-meta">'+esc(name||'영상')+(size?' · '+fmtSize(size):'')+'</div>';
+  }
+
   // 1B-fix-3 (2026-04-18): 4장 초과 시 +N 오버레이가 이미지 onclick 을 차단해
   //   4번째 이후 사진을 볼 수 없던 버그 수정. 오버레이 자체에 onclick 을 걸어
   //   전체 이미지 갤러리 모달을 띄운다 (gid 로 원본 배열 참조).
@@ -1349,6 +1358,9 @@
         // 단일 이미지 (mime 누락으로 type='file' 로 잘못 분류된 케이스)
         var _fbThumb = firstF.thumb_url || firstF.url;
         inner = '<div class="tl-body">'+_thumbSingle(_fbThumb, firstF.name, firstF.size, firstF.url)+'</div>';
+      } else if (files.length === 1 && firstIsVideo && firstF.url) {
+        // 2026-06-05: 단일 영상 = 인라인 <video> (썸네일 첫프레임 + 클릭 재생). 옛 파일카드 폐기.
+        inner = '<div class="tl-body">'+_videoSingle(firstF.url, firstF.name, firstF.size)+'</div>';
       } else if (files.length === 1 && firstF.url
                  && ((firstMime.indexOf('audio/') === 0)
                      || /\.(mp3|m4a|aac|wav|flac|ogg|opus)(\?|$)/i.test(firstName))) {
