@@ -779,10 +779,11 @@
     .msg-row.tl-row .msg-card.tl-bubble:has(.thumb-single) .thumb-meta {
       display: none;
     }
-    /* 🔴 2026-06-05: 사진 버블 = 노 프레임 보강 (행 클래스 무관). PC 채팅과 통일 —
-       파란 테두리(#bfdbfe) 완전 제거. 액자 없이 사진만 딱. */
-    .msg-card:has(.thumb-grid),
-    .msg-card:has(.thumb-single) {
+    /* 🔴 2026-06-05: 사진 버블 = 노 프레임 (PC 채팅과 통일 — 액자 없이 사진만 딱).
+       범인: 아래 .msg-card.tl-bubble{border:cyan !important}(명시도 0,2,0)이 모든 버블에 시안 테두리.
+       → .tl-bubble 추가로 명시도 0,3,0 으로 올려야 이김(같은 0,2,0 이면 cascade 순서로 짐). */
+    .msg-card.tl-bubble:has(.thumb-grid),
+    .msg-card.tl-bubble:has(.thumb-single) {
       background: transparent !important;
       border: 0 !important;
       padding: 0 !important;
