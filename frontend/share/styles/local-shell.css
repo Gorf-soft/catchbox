@@ -167,7 +167,7 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
    사이드바 오른쪽 콘텐츠 영역을 고정으로 덮음(#viewContainer 가 비워져도 iframe 유지). */
 #cbx-chat-host {
   position: fixed; top: 0; right: 0; bottom: 0; left: var(--rail-w);
-  display: none; z-index: 5; background: var(--rail-bg, #0F172A);
+  display: none; z-index: 5; background: #000;   /* hub --cb-bg 검정 일치 (노출 전 잠깐도 검정) */
 }
 body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
 #cbx-chat-host.show { display: block; }
