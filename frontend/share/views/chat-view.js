@@ -23,7 +23,13 @@ function _applyChatTheme(theme) {
   try {
     const w = _iframe.contentWindow;
     if (!w || !w.document) return;
-    w.document.documentElement.setAttribute("data-theme", theme);
+    const de = w.document.documentElement;
+    de.setAttribute("data-theme", theme);
+    // 🔴 2026-06-05: 배경/스크롤바를 테마별로 (embed CSS 가 var 사용). 라이트=기본(밝은) 스타일.
+    const light = theme === "light";
+    de.style.setProperty("--cbx-chat-bg", light ? "#ffffff" : "#000");
+    de.style.setProperty("--cbx-chat-sb", light ? "#cbd0d8" : "#2c2c30");
+    de.style.setProperty("--cbx-chat-sb-h", light ? "#b3bac4" : "#3c3c42");
     try { w.localStorage.setItem("cb-theme", theme); } catch (_) {}
   } catch (_) { /* 접근 불가(로드 전/교차출처) 무시 */ }
 }
@@ -53,8 +59,8 @@ function _tuneIframeDoc() {
         //   tray-view 의 :has(.chat-row.tl-row) 규칙이 자동 숨김.
         // 옛 iframe 드래그 레이어 숨김 (드롭은 hub 단일 오버레이 전담)
         "#tdrop-hint{display:none!important;}#drop-overlay{display:none!important;}" +
-        // 🔴 배경 검정 (hub 디자인 --cb-bg:#000 일치 — 옛 네이비 폐기)
-        'html,body,.window,.body,main,.pane[data-pane="chat"],.chat-layout,.chat-main,.chat-body{background:#000!important;}' +
+        // 🔴 배경 = 테마 변수 (다크 #000 / 라이트 #fff). _applyChatTheme 가 --cbx-chat-bg 설정.
+        'html,body,.window,.body,main,.pane[data-pane="chat"],.chat-layout,.chat-main,.chat-body{background:var(--cbx-chat-bg,#000)!important;}' +
         // 🔴 PC 채팅 미디어 크게 (채팅창이 넓어짐) — 묶음(2~4장)을 낱장과 _같은 폭_ + _세로(3/4)_ 셀로.
         //   옛 320px·4:3(가로) → 세로 스크린샷이 작게 잘리던 문제. 모바일(/mobile/chat)은 별도 페이지라 무관.
         '.pane[data-pane="chat"] .tl-thumb-grid{max-width:460px!important;gap:4px!important;}' +
@@ -74,10 +80,10 @@ function _tuneIframeDoc() {
         '.pane[data-pane="chat"] .tl-thumb-cell video{display:block;width:100%!important;max-width:460px!important;max-height:520px!important;background:#000;border-radius:14px;}' +
         // 🔴 스크롤바 검정 톤 (트랙 검정 + 썸 짙은 회색 — 검정 위 가독)
         "::-webkit-scrollbar{width:10px;height:10px;}" +
-        "::-webkit-scrollbar-track{background:#000!important;}" +
-        "::-webkit-scrollbar-thumb{background:#2c2c30!important;border-radius:6px;border:2px solid #000;}" +
-        "::-webkit-scrollbar-thumb:hover{background:#3c3c42!important;}" +
-        "::-webkit-scrollbar-corner{background:#000!important;}";
+        "::-webkit-scrollbar-track{background:var(--cbx-chat-bg,#000)!important;}" +
+        "::-webkit-scrollbar-thumb{background:var(--cbx-chat-sb,#2c2c30)!important;border-radius:6px;border:2px solid var(--cbx-chat-bg,#000);}" +
+        "::-webkit-scrollbar-thumb:hover{background:var(--cbx-chat-sb-h,#3c3c42)!important;}" +
+        "::-webkit-scrollbar-corner{background:var(--cbx-chat-bg,#000)!important;}";
       doc.head.appendChild(st);
     }
     _applyChatTheme(_hubTheme());

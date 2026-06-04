@@ -167,8 +167,9 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
    사이드바 오른쪽 콘텐츠 영역을 고정으로 덮음(#viewContainer 가 비워져도 iframe 유지). */
 #cbx-chat-host {
   position: fixed; top: 0; right: 0; bottom: 0; left: var(--rail-w);
-  display: none; z-index: 5; background: #000;   /* hub --cb-bg 검정 일치 (노출 전 잠깐도 검정) */
+  display: none; z-index: 5; background: #000;   /* 다크=검정 (채팅 #000 일치, 노출 전 잠깐도) */
 }
+body.cbx-local[data-hub-theme="light"] #cbx-chat-host { background: #fff; }   /* 라이트=흰색 */
 /* 🔴 hub 스크롤바 검정 톤 (검정 배경 일치) — 2026-06-05 */
 body.cbx-local ::-webkit-scrollbar { width: 10px; height: 10px; }
 body.cbx-local ::-webkit-scrollbar-track { background: #000; }
