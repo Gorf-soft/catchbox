@@ -1214,16 +1214,17 @@ def _bind_hub_drop_handler(window) -> None:
                 res = _submit_paths_to_hub(paths)
                 logger.info("[drop-hub] %d path(s) %s", len(paths), res)
                 try:
-                    msg = (res or {}).get("message") or ""
-                    if msg:
-                        import json as _json
-                        window.evaluate_js("window.cbxToast && window.cbxToast(" + _json.dumps(msg) + ")")
-                    # 🔴 파일이 채팅에 들어갔으면 → _채팅_ 으로 전환 (cbxArrivalFlush 는 '최근'으로
-                    #   가버리므로 호출하지 않음 — 이게 '최근으로 튀던' 원인). 폴더만이면 라이브러리 갱신.
                     if (res or {}).get("chat_files"):
+                        # 🔴 파일 → 채팅: _토스트 없이_ 채팅으로 전환만 (이미지가 채팅에 눈에 보여
+                        #   토스트 불필요 + 빠른 연속 드롭 방해. 2026-06-05 사용자 요청).
                         window.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
                     else:
+                        # 폴더 등록 등 = 라이브러리 갱신 + 결과 토스트(시각 피드백 필요).
                         window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
+                        msg = (res or {}).get("message") or ""
+                        if msg:
+                            import json as _json
+                            window.evaluate_js("window.cbxToast && window.cbxToast(" + _json.dumps(msg) + ")")
                 except Exception:
                     logger.debug("[drop-hub] refresh js failed", exc_info=True)
             except Exception:

@@ -242,6 +242,56 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
             "dup": dup, "nested": nested, "failed": failed, "message": message}
 
 
+@router.post("/main/paste-image")
+async def main_paste_image(request: Request):
+    """클립보드 _이미지 비트맵_ 붙여넣기 (스크린샷·브라우저 이미지 등 — 파일경로 없음).
+    채팅 폴더에 저장 → 인덱스 → 채팅 타임라인. (파일 붙여넣기는 CF_HDROP 경로참조; 이건
+    원본 파일이 없어 _저장_ 함. 모바일→PC 도착과 동일하게 채팅 폴더에 실파일로 쌓임.) 2026-06-05"""
+    idx = _get_index(request)
+    data = await request.body()
+    if not data:
+        return JSONResponse({"ok": False, "error": "empty"}, status_code=400)
+    ctype = (request.headers.get("content-type") or "image/png").split(";")[0].strip().lower()
+    ext = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif",
+           "image/webp": "webp", "image/bmp": "bmp"}.get(ctype, "png")
+    import time as _t
+    import secrets as _secrets
+    try:
+        from backend.mobile_transfer import get_transfer_base
+        chat_dir = Path(get_transfer_base("chat"))
+    except Exception:
+        chat_dir = Path.home() / "Downloads" / "CatchBox" / "채팅"
+    try:
+        chat_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    stamp = _t.strftime("%Y%m%d_%H%M%S")
+    dst = chat_dir / f"붙여넣기_{stamp}.{ext}"
+    while dst.exists():
+        dst = chat_dir / f"붙여넣기_{stamp}_{_secrets.token_hex(2)}.{ext}"
+    try:
+        dst.write_bytes(data)
+    except Exception:
+        logger.exception("[paste-image] save failed")
+        return JSONResponse({"ok": False, "error": "save_failed"}, status_code=500)
+    try:
+        from backend.hub_scan import add_and_scan
+        add_and_scan(idx, str(chat_dir))   # hub 표시
+    except Exception:
+        pass
+    try:
+        from backend.api_catchlink import append_file_arrival, broadcast_new
+        fd = {"name": dst.name, "size": len(data), "mime": ctype,
+              "rel": dst.name, "local_path": str(dst.resolve())}
+        msg = await append_file_arrival(origin="pc", files=[fd], total_size=len(data),
+                                        upload_session_id="paste-" + _secrets.token_hex(6))
+        if msg:
+            await broadcast_new(msg)
+    except Exception:
+        logger.exception("[paste-image] catchlink append failed")
+    return {"ok": True, "name": dst.name, "size": len(data)}
+
+
 @router.get("/main/storage")
 async def main_storage(request: Request):
     """저장 공간 — 타입별 개수/용량 + 받은파일함 드라이브 여유공간.

@@ -2272,17 +2272,22 @@
           //   하지만 OS 클립보드의 CF_HDROP 에는 path 가 있음. 'Files' type 만 신호로 사용.
           const types = dt.types || [];
           const hasFiles = Array.prototype.indexOf.call(types, 'Files') >= 0;
-          // items 도 한 번 살펴봄 — 이미지(스크린샷 등)는 items.kind=file 으로 옴.
-          //   이 경우는 bytes-only 라 CF_HDROP 에 path 없을 가능성 큼 → 백엔드가 빈 결과 반환 → 토스트.
           const items = dt.items || [];
-          let hasItemFile = false;
-          for (let i = 0; i < items.length; i++) {
-            if (items[i] && items[i].kind === 'file') { hasItemFile = true; break; }
-          }
-          if (hasFiles || hasItemFile) {
+          // 1) 실제 _파일_ 복사(탐색기 Ctrl+C) → CF_HDROP 에 경로 있음 → _경로 참조_(복사 0).
+          //    'Files' type 가 CF_HDROP 신호. (드래그가 불안정할 때 Ctrl+V 가 100% 안정 경로.)
+          if (hasFiles) {
             e.preventDefault();
-            _directUpload();  // CF_HDROP 에서 path 추출 → drop-paths 송신
+            _directUpload();  // /api/system/clipboard-paths (CF_HDROP) → drop-paths
             return;
+          }
+          // 2) 'Files' 없음 + 이미지 아이템 = _비트맵_(스크린샷·브라우저 이미지 — 원본 파일 없음).
+          //    → 바이트를 채팅 폴더에 저장. (2026-06-05 — 옛날엔 CF_HDROP 비어 실패하던 케이스)
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (it && it.kind === 'file' && (it.type || '').indexOf('image/') === 0) {
+              const blob = it.getAsFile();
+              if (blob) { e.preventDefault(); _pasteImageBlob(blob); return; }
+            }
           }
           // 텍스트만 — textarea 기본 동작 그대로 (URL 자동 OG fetch 도 textarea 이벤트에서 처리)
         } catch (err) {
@@ -2300,6 +2305,23 @@
     //     - 50ms 대기: WebView2 가 paste 직후 클립보드 lock 풀 시간 확보.
     //     - HTTP status/body 디버깅 로그: 백엔드 응답이 404/500/{success:false} 중
     //       어느 것인지 콘솔에서 즉시 진단.
+    // 클립보드 _이미지 비트맵_ 붙여넣기 (스크린샷·브라우저 이미지 — 파일경로 없음) → 채팅 폴더에 저장.
+    //   같은 출처 fetch 라 iframe 안에서도 동작 (pywebview 브리지 불필요). 2026-06-05
+    async function _pasteImageBlob(blob) {
+      try {
+        const r = await fetch('/api/main/paste-image', {
+          method: 'POST',
+          headers: { 'Content-Type': blob.type || 'image/png' },
+          body: blob,
+        });
+        if (!r || !r.ok) { _toast('이미지 붙여넣기 실패', 'error'); }
+        // 성공 시 catchlink_new WS 가 채팅에 자동 표시.
+      } catch (e) {
+        console.warn('[Tube] paste image failed:', e);
+        _toast('이미지 붙여넣기 실패', 'error');
+      }
+    }
+
     async function _directUpload(entries) {
       // WebView2 가 e.clipboardData 처리 끝내고 OS 클립보드 lock 풀 시간 확보 (Gemini).
       await new Promise(resolve => setTimeout(resolve, 50));
@@ -3275,8 +3297,12 @@
       document.addEventListener('dragover', (e) => {
         e.preventDefault();
         try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
-        // 임베드 시엔 iframe 자체 파란 오버레이를 띄우지 않음 (hub 오버레이가 전담).
-        if (!_embedded && ov && e.dataTransfer && e.dataTransfer.types &&
+        // 🔴 임베드 시 dragover _마다_ 부모에 알려 즉시 hub 오버레이 활성 + iframe 투명화.
+        //   썸네일 이미지 위로 들어와도 첫 dragover 에 바로 투명화 → 이미지가 드롭 가로채는 것 차단.
+        //   (dragenter 누락/지연 보완. 투명화되면 iframe 은 이벤트 못 받으니 중복 호출 무해.) 2026-06-05
+        if (_embedded) {
+          try { window.parent.cbxChatDragEnter && window.parent.cbxChatDragEnter(); } catch (_) {}
+        } else if (ov && e.dataTransfer && e.dataTransfer.types &&
             Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) {
           ov.classList.add('active');
           clearTimeout(_dropOverlayTimer);
@@ -3292,9 +3318,21 @@
         if (ov) ov.classList.remove('active');
         const dt = e.dataTransfer;
         if (!dt) return;
-        // 🔴 임베드 시 파일 드롭은 _hub 오버레이(상위 문서)_ 가 받아 pywebview 가 처리.
-        //    여기선 파일 처리 안 함 (채팅 전용 드롭존/iframe path 추출 폐기 — 레이스 제거).
+        // 🔴 임베드 시 파일 드롭은 보통 _hub 오버레이(상위 문서)_ 가 받아 pywebview 가 처리.
+        //   여기 도달 = 오버레이가 놓친 드롭(이미지 위 등) → _폴백_ 으로 pywebviewFullPath 직접 추출 전송
+        //   (가능할 때만 — 유실 방지). 오버레이가 받았다면 iframe 엔 드롭이 안 오므로 중복 아님. 2026-06-05
         if (_embedded && dt.files && dt.files.length) {
+          try {
+            const paths = Array.from(dt.files)
+              .map(f => (f && f.pywebviewFullPath) ? String(f.pywebviewFullPath) : '')
+              .filter(Boolean);
+            if (paths.length) {
+              fetch('/api/pc-to-mobile/drop-paths', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ paths })
+              }).catch(() => {});
+            }
+          } catch (_) {}
           return;
         }
         // URL 드래그 (유튜브 등) → 채팅 입력창 (캐치링크 뷰 안일 때만)
