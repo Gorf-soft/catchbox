@@ -3158,7 +3158,16 @@
     }
 
     function _bridge() {
-      return (window.pywebview && window.pywebview.api) || null;
+      // 🔴 채팅이 hub 에 iframe 으로 임베드되면 iframe 안엔 window.pywebview 가 없음
+      //   (pywebview 는 _최상위_ 창에만 주입). 같은 출처라 parent/top 의 브리지를 빌려 씀. (2026-06-05)
+      try {
+        if (window.pywebview && window.pywebview.api) return window.pywebview.api;
+        if (window.parent && window.parent !== window && window.parent.pywebview && window.parent.pywebview.api)
+          return window.parent.pywebview.api;
+        if (window.top && window.top !== window && window.top.pywebview && window.top.pywebview.api)
+          return window.top.pywebview.api;
+      } catch (_) { /* 교차출처 접근 불가 시 무시 */ }
+      return null;
     }
 
     // 첨부 메뉴 토글 (ci-clip 클릭)
@@ -3238,12 +3247,27 @@
         }
       });
       document.addEventListener('drop', async (e) => {
-        // 파일 드롭은 pywebview Python 사이드가 path 추출 → /pc-to-mobile/drop-paths.
-        // JS 는 오버레이 숨기기 + URL 드래그 (text 페이로드) 만 처리.
+        // 파일 드롭은 원래 pywebview Python 사이드가 path 추출 → /pc-to-mobile/drop-paths.
+        // 🔴 그러나 채팅이 hub 에 _iframe_ 으로 임베드되면 최상위 Python 드롭 핸들러가
+        //    iframe 안 드롭을 못 잡음 → 여기서 pywebviewFullPath 직접 추출해 전송. (2026-06-05)
         e.preventDefault();
         if (ov) ov.classList.remove('active');
         const dt = e.dataTransfer;
         if (!dt) return;
+        try {
+          const dropped = (dt.files && dt.files.length) ? Array.from(dt.files) : [];
+          const paths = dropped
+            .map(f => (f && f.pywebviewFullPath) ? String(f.pywebviewFullPath) : '')
+            .filter(Boolean);
+          if (paths.length) {
+            fetch('/api/pc-to-mobile/drop-paths', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths })
+            }).catch(() => {});
+            return;   // 파일 드롭 처리 완료 (URL 분기로 안 내려감)
+          }
+        } catch (_) { /* pywebviewFullPath 미지원(iframe) 시 아래 URL 분기로 */ }
         // URL 드래그 (유튜브 등) → 채팅 입력창 (캐치링크 뷰 안일 때만)
         const inCatchlink = e.target && e.target.closest && e.target.closest('#view-catchtube');
         if (inCatchlink) {

@@ -210,15 +210,10 @@ function _bind() {
     const id = row.dataset.id;
     const type = row.dataset.type;
     const item = _items.find(i => String(i.id) === String(id));
-    row.querySelector('[data-act="fav"]').addEventListener("click", async (e) => {
+    // 🔴 즐겨찾기 = 사진·영상 앨범 전용 (2026-06-05). 문서·음악은 안내만 (버튼은 살아있되 헛돌지 않음).
+    row.querySelector('[data-act="fav"]').addEventListener("click", (e) => {
       e.stopPropagation();
-      if (!item || !apiClient.setFavorite) return;
-      try {
-        const next = !item.isFavorite;
-        await apiClient.setFavorite(item.id, next);
-        item.isFavorite = next;
-        _render();
-      } catch (err) { console.warn("[doclist] fav failed", err); }
+      _toast("사진·영상만 즐겨찾기할 수 있어요");
     });
     row.querySelector('[data-act="more"]').addEventListener("click", (e) => {
       e.stopPropagation();
