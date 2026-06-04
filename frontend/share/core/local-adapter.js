@@ -273,6 +273,16 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 🌐 외부 공유 환경 상태 (내부IP/포트 + ready/reason) — 외부연결 실패 안내 UI용. (2026-06-05)
+  apiClient.getExternalStatus = async () => {
+    try { const r = await fetch("/api/system/external-share/status", { cache: "no-store" }); return r.json(); }
+    catch (e) { return null; }
+  };
+  // 🔧 수동 포트포워딩 완료 선언 → ipify 공인 IP override 저장 + ready 재계산.
+  apiClient.externalManualApply = async () => {
+    try { const r = await fetch("/api/system/external-share/manual-apply", { method: "POST" }); return r.json(); }
+    catch (e) { return { ok: false, error: "network" }; }
+  };
   // ⚙ 허브 설정 (2026-06-04 칸5-S-2)
   apiClient.getSavePaths = async () => {
     const r = await fetch("/api/system/save-paths", { cache: "no-store" }); return r.json();

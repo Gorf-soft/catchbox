@@ -105,18 +105,8 @@ function _openQr(key, name, opts) {
   });
 }
 
-// 공개 시도했지만 외부 도달 불가 → 왜 안 됐는지만 안내 (성공 시엔 안 띄움). (칸5-B)
-function _visFailInfo(reason) {
-  if (reason === "cgnat") {
-    return { icon: "📶", title: "이 인터넷에선 외부 공개가 안 돼요",
-             body: "통신사 공유망·카페 Wi-Fi 등에선 외부에서 직접 닿을 수 없어요.\n같은 Wi-Fi 에 연결된 기기끼리는 🔗 링크·📱 QR 로 그대로 열립니다." };
-  }
-  // no_external_route / private_ip / 기타 → 집 공유기 수동 설정
-  return { icon: "🔧", title: "외부 자동 연결을 못 했어요",
-           body: "공유기 포트포워딩을 직접 설정하면 외부 공개가 가능해요 (공유기마다 방법이 달라요).\n지금도 같은 Wi-Fi 에선 🔗 링크·📱 QR 로 열립니다." };
-}
-
-function _openVisFail(info) {
+// 간단 안내 (CGNAT 등 포트포워딩으로도 안 되는 경우).
+function _openVisSimple(info) {
   document.getElementById("cbx-confirm-modal")?.remove();
   const m = document.createElement("div");
   m.id = "cbx-confirm-modal";
@@ -124,9 +114,7 @@ function _openVisFail(info) {
     `<div class="cbx-sm-card">` +
       `<div class="cbx-sm-title">${info.icon} ${_esc(info.title)}</div>` +
       `<div class="cbx-sm-sub" style="white-space:pre-line">${_esc(info.body)}</div>` +
-      `<div class="cbx-sm-acts">` +
-        `<button class="cbx-sm-ok sb-vis-close" type="button">확인</button>` +
-      `</div>` +
+      `<div class="cbx-sm-acts"><button class="cbx-sm-ok sb-vis-close" type="button">확인</button></div>` +
     `</div>`;
   document.body.appendChild(m);
   const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
@@ -134,6 +122,101 @@ function _openVisFail(info) {
   document.addEventListener("keydown", onKey, true);
   m.addEventListener("click", (e) => { if (e.target === m) close(); });
   m.querySelector(".sb-vis-close")?.addEventListener("click", close);
+}
+
+function _pfRow(label, val) {
+  return `<div class="sb-ext-pfrow"><span class="sb-ext-pflab">${_esc(label)}</span>` +
+    `<span class="sb-ext-pfval">${_esc(String(val))}</span>` +
+    `<button class="sb-ext-pfcopy" type="button" data-v="${_esc(String(val))}" title="복사">⧉</button></div>`;
+}
+
+// 🔧 외부 자동 연결 실패 — 두 가지 해결법(UPnP/IPv6 · 포트포워딩) + 수동모드 + 연결확인 + 카페.
+//   (tray-view 공유 pane 의 ms-help UI 이식. 2026-06-05) ctx={id,key,name} 으로 해결 후 재공개 시도.
+async function _openVisFail(reason, ctx) {
+  ctx = ctx || {};
+  // CGNAT = 포트포워딩으로도 외부 도달 불가 → 간단 안내만.
+  if (reason === "cgnat") {
+    return _openVisSimple({ icon: "📶", title: "이 인터넷에선 외부 공개가 안 돼요",
+      body: "통신사 공유망·카페 Wi-Fi 등에선 외부에서 직접 닿을 수 없어요.\n같은 Wi-Fi 에 연결된 기기끼리는 🔗 링크·📱 QR 로 그대로 열립니다." });
+  }
+  let st = null;
+  try { st = await apiClient.getExternalStatus(); } catch (_) {}
+  const ip = (st && st.local_ip) || "192.168.0.x";
+  const port = (st && st.local_port) || 8000;
+  const gw = /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.replace(/\.\d+$/, ".1") : "192.168.0.1";
+
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card sb-ext-card">` +
+      `<div class="cbx-sm-title">🔧 외부 자동 연결을 못 했어요</div>` +
+      `<div class="cbx-sm-sub">지금도 <b>같은 Wi-Fi</b> 에선 🔗 링크·📱 QR 로 열려요. 외부 인터넷 공개는 아래 둘 중 하나로 돼요.</div>` +
+      `<div class="sb-ext-method">` +
+        `<div class="sb-ext-mhead"><b>① 공유기 UPnP/IPv6 켜기</b> <span class="sb-ext-badge">추천</span></div>` +
+        `<div class="sb-ext-mbody">공유기 설정(예: <b>${_esc(gw)}</b>)에서 <b>UPnP</b> 또는 <b>IPv6</b> 메뉴를 <b>사용함</b>으로 바꾸세요.<br>포트포워딩 없이 자동 연결돼요.</div>` +
+      `</div>` +
+      `<div class="sb-ext-method">` +
+        `<div class="sb-ext-mhead"><b>② 공유기 포트포워딩 설정</b></div>` +
+        `<div class="sb-ext-mbody">공유기 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.</div>` +
+        `<div class="sb-ext-pf">${_pfRow("내부 IP", ip)}${_pfRow("내부 포트", port)}${_pfRow("외부 포트", port)}</div>` +
+        `<button type="button" class="sb-ext-manual">수동 모드 적용</button>` +
+      `</div>` +
+      `<div class="sb-ext-msg"></div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel sb-ext-close" type="button">닫기</button>` +
+        `<button class="cbx-sm-ok sb-ext-retry" type="button">연결 확인</button>` +
+      `</div>` +
+      `<button type="button" class="sb-ext-cafe" data-url="https://cafe.naver.com/catchbox">캐치박스 공식 카페 cafe.naver.com/catchbox</button>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const msg = m.querySelector(".sb-ext-msg");
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".sb-ext-close").addEventListener("click", close);
+  // 복사 버튼
+  m.querySelectorAll(".sb-ext-pfcopy").forEach(b => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.dataset.v); _toast("복사했어요 · " + b.dataset.v); } catch (_) {}
+  }));
+  // 카페 열기 (외부 브라우저)
+  m.querySelector(".sb-ext-cafe").addEventListener("click", (e) => {
+    try { window.open(e.currentTarget.dataset.url, "_blank"); } catch (_) {}
+  });
+  // 해결됐는지 확인 후 다시 공개 시도 (연결확인 / 수동모드 공용).
+  const _tryPublish = async (btn, label) => {
+    if (!ctx.id) { close(); return; }
+    btn.disabled = true; const t0 = btn.textContent; btn.textContent = "확인 중…";
+    try {
+      const r = await apiClient.setShareVisibility(ctx.id, true);
+      if (r && r.ok && r.is_public) {
+        close(); _render(); _openQr(ctx.key, ctx.name, { published: true }); return;
+      }
+      if (msg) msg.textContent = "아직 외부 연결이 안 돼요. 공유기 설정을 확인하고 다시 눌러주세요.";
+    } catch (_) {
+      if (msg) msg.textContent = "확인 실패 — 잠시 후 다시 시도해 주세요.";
+    }
+    btn.disabled = false; btn.textContent = t0;
+  };
+  m.querySelector(".sb-ext-retry").addEventListener("click", (e) => _tryPublish(e.currentTarget, "연결 확인"));
+  m.querySelector(".sb-ext-manual").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true; const t0 = btn.textContent; btn.textContent = "적용 중…";
+    if (msg) msg.textContent = "공인 IP 확인 중…";
+    try {
+      const r = await apiClient.externalManualApply();
+      if (!r || !r.ok) {
+        if (msg) msg.textContent = (r && r.message) || "수동 모드 적용 실패";
+        btn.disabled = false; btn.textContent = t0; return;
+      }
+    } catch (_) {
+      if (msg) msg.textContent = "수동 모드 적용 실패"; btn.disabled = false; btn.textContent = t0; return;
+    }
+    // override 저장됨 → 공개 재시도
+    await _tryPublish(m.querySelector(".sb-ext-retry"), "연결 확인");
+    btn.disabled = false; btn.textContent = t0;
+  });
 }
 
 // ⚙ 박스 설정 — 비번 + 올리기 (칸5-D)
@@ -223,8 +306,8 @@ function _bind() {
         // 공개 성공 → QR + URL + 복사 팝업
         _openQr(b.dataset.key, b.dataset.name, { published: true });
       } else {
-        // 공개 시도 → 외부 도달 불가 → 비공개 유지, 이유만 안내
-        _openVisFail(_visFailInfo(r.reason));
+        // 공개 시도 → 외부 도달 불가 → 해결법(UPnP/포트포워딩/수동모드) 안내 + 해결 후 재공개.
+        _openVisFail(r.reason, { id, key: b.dataset.key, name: b.dataset.name });
       }
     } catch (e) {
       _toast("전환 실패"); b.disabled = false; b.textContent = prev;
