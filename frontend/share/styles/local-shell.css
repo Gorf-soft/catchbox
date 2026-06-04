@@ -163,6 +163,15 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
 #cbx-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* ── 채팅 = 기존 /tray-view iframe 임베드 (Phase D-2e) ── */
+/* 🔴 2026-06-05: 영속 호스트 — 채팅을 매번 재로드하지 않고 한 번 로드 후 show/hide.
+   사이드바 오른쪽 콘텐츠 영역을 고정으로 덮음(#viewContainer 가 비워져도 iframe 유지). */
+#cbx-chat-host {
+  position: fixed; top: 0; right: 0; bottom: 0; left: var(--rail-w);
+  display: none; z-index: 5; background: var(--rail-bg, #0F172A);
+}
+body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
+#cbx-chat-host.show { display: block; }
+#cbx-chat-host > .cv-iframe { width: 100%; height: 100%; }
 .cv-iframe { display: block; width: 100%; height: 100vh; border: 0; }
 
 /* ── 📦 내 박스 (출처 목록, 평면 — 2026-06-02) ── */
