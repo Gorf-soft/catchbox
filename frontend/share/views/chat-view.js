@@ -60,8 +60,12 @@ function _tuneIframeDoc() {
         '.pane[data-pane="chat"] .tl-thumb-grid.single{max-width:460px!important;}' +
         '.pane[data-pane="chat"] .tl-thumb-grid.single .tl-thumb-cell{aspect-ratio:auto!important;}' +
         '.pane[data-pane="chat"] .tl-bubble:has(.tl-thumb-grid){max-width:480px!important;width:auto!important;}' +
-        // 🔴 채팅 사진 = 노 프레임 (다크테마 .tl-bubble 시안 테두리 제거 — 액자처럼 사진만 딱). 2026-06-05
-        '.pane[data-pane="chat"] .tl-bubble:has(.tl-thumb-grid){border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;}' +
+        // 🔴 채팅 사진 = 노 프레임 (액자처럼 사진만 딱). 2026-06-05
+        //   다크테마 규칙 ':root[data-theme=dark] .chat-row.right .chat-bubble'(명시도 0,5,0)이
+        //   cyan 테두리를 !important 로 박아서, 더 높은 명시도(0,6,0)로 덮어야 함.
+        ':root[data-theme="dark"] .chat-row .chat-bubble.tl-bubble:has(.tl-thumb-grid),' +
+        '.pane[data-pane="chat"] .chat-row .chat-bubble.tl-bubble:has(.tl-thumb-grid)' +
+        '{border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;}' +
         '.pane[data-pane="chat"] .tl-thumb-grid,.pane[data-pane="chat"] .tl-thumb-cell,.pane[data-pane="chat"] .tl-thumb-cell img{border:0!important;outline:0!important;}' +
         // 🔴 스크롤바 검정 톤 (트랙 검정 + 썸 짙은 회색 — 검정 위 가독)
         "::-webkit-scrollbar{width:10px;height:10px;}" +
