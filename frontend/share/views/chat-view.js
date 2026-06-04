@@ -48,7 +48,9 @@ function _tuneIframeDoc() {
         ".body{grid-template-columns:1fr!important;}" +
         // 🔴 채팅 외 페인(연결/공유/설정) 숨김 → 진입 시 '연결' 페인 깜빡임 제거.
         '.pane:not([data-pane="chat"]){display:none!important;}' +
-        ".send-empty-state{display:none!important;}" +
+        // 🔴 2026-06-05: send-empty-state(나와의 채팅 온보딩 카드 + QR) _숨김 해제_ —
+        //   빈 채팅(최초 설치/대화 비운 후)에 온보딩+QR(/mobile/chat) 표시. 메시지 있으면
+        //   tray-view 의 :has(.chat-row.tl-row) 규칙이 자동 숨김.
         // 옛 iframe 드래그 레이어 숨김 (드롭은 hub 단일 오버레이 전담)
         "#tdrop-hint{display:none!important;}#drop-overlay{display:none!important;}" +
         // 🔴 배경 검정 (hub 디자인 --cb-bg:#000 일치 — 옛 네이비 폐기)
