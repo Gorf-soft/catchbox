@@ -449,7 +449,7 @@ function _installDropOverlay() {
       try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
       _dropOverlayActivate();
       clearTimeout(t);
-      t = setTimeout(_dropOverlayDeactivate, 260);
+      t = setTimeout(_dropOverlayDeactivate, 500);
     }
   });
   window.addEventListener("dragover", (e) => {
@@ -459,7 +459,7 @@ function _installDropOverlay() {
       _dropOverlayActivate();
       // 드래그가 _멈추면_(창 밖 이탈 등) 자동 숨김 + iframe 클릭 복구.
       clearTimeout(t);
-      t = setTimeout(_dropOverlayDeactivate, 260);
+      t = setTimeout(_dropOverlayDeactivate, 500);
     }
   });
   window.addEventListener("dragleave", (e) => {
