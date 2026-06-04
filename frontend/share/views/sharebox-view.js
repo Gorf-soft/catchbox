@@ -158,9 +158,8 @@ async function _openVisFail(reason, ctx) {
       `</div>` +
       `<div class="sb-ext-method">` +
         `<div class="sb-ext-mhead"><b>② 공유기 포트포워딩 설정</b></div>` +
-        `<div class="sb-ext-mbody">공유기 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.</div>` +
+        `<div class="sb-ext-mbody">공유기 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.<br>완료한 뒤 아래 <b>[연결 확인]</b> 을 누르면 외부에서 실제로 열리는지 확인해요.</div>` +
         `<div class="sb-ext-pf">${_pfRow("내부 IP", ip)}${_pfRow("내부 포트", port)}${_pfRow("외부 포트", port)}</div>` +
-        `<button type="button" class="sb-ext-manual">수동 모드 적용</button>` +
       `</div>` +
       `<div class="sb-ext-msg"></div>` +
       `<div class="cbx-sm-acts">` +
@@ -184,39 +183,31 @@ async function _openVisFail(reason, ctx) {
   m.querySelector(".sb-ext-cafe").addEventListener("click", (e) => {
     try { window.open(e.currentTarget.dataset.url, "_blank"); } catch (_) {}
   });
-  // 해결됐는지 확인 후 다시 공개 시도 (연결확인 / 수동모드 공용).
-  const _tryPublish = async (btn, label) => {
+  // 🔵 연결 확인 = 외부 도달 _실측 검증_ (재탐지 + CF 엣지에서 publicIP:port → /healthz 도달 테스트).
+  //   실제로 열릴 때만 공개 확정. 옛 "수동 모드 적용"(무조건 신뢰) 버튼은 폐기 (2026-06-05).
+  const _verifyPublish = async (btn) => {
     if (!ctx.id) { close(); return; }
     btn.disabled = true; const t0 = btn.textContent; btn.textContent = "확인 중…";
+    if (msg) msg.textContent = "외부에서 실제로 열리는지 확인 중… (최대 10초)";
     try {
+      const v = await apiClient.externalVerify();
+      if (!v || !v.reachable) {
+        if (msg) msg.textContent = (v && v.message)
+          || "외부에서 아직 포트가 안 열려요. 공유기 포트포워딩을 확인하고 다시 눌러주세요.";
+        btn.disabled = false; btn.textContent = t0; return;
+      }
+      // 외부 도달 검증됨 → 공개 확정.
       const r = await apiClient.setShareVisibility(ctx.id, true);
       if (r && r.ok && r.is_public) {
         close(); _render(); _openQr(ctx.key, ctx.name, { published: true }); return;
       }
-      if (msg) msg.textContent = "아직 외부 연결이 안 돼요. 공유기 설정을 확인하고 다시 눌러주세요.";
+      if (msg) msg.textContent = "외부 연결은 확인됐는데 공개 처리에 실패했어요. 다시 시도해 주세요.";
     } catch (_) {
       if (msg) msg.textContent = "확인 실패 — 잠시 후 다시 시도해 주세요.";
     }
     btn.disabled = false; btn.textContent = t0;
   };
-  m.querySelector(".sb-ext-retry").addEventListener("click", (e) => _tryPublish(e.currentTarget, "연결 확인"));
-  m.querySelector(".sb-ext-manual").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true; const t0 = btn.textContent; btn.textContent = "적용 중…";
-    if (msg) msg.textContent = "공인 IP 확인 중…";
-    try {
-      const r = await apiClient.externalManualApply();
-      if (!r || !r.ok) {
-        if (msg) msg.textContent = (r && r.message) || "수동 모드 적용 실패";
-        btn.disabled = false; btn.textContent = t0; return;
-      }
-    } catch (_) {
-      if (msg) msg.textContent = "수동 모드 적용 실패"; btn.disabled = false; btn.textContent = t0; return;
-    }
-    // override 저장됨 → 공개 재시도
-    await _tryPublish(m.querySelector(".sb-ext-retry"), "연결 확인");
-    btn.disabled = false; btn.textContent = t0;
-  });
+  m.querySelector(".sb-ext-retry").addEventListener("click", (e) => _verifyPublish(e.currentTarget));
 }
 
 // ⚙ 박스 설정 — 비번 + 올리기 (칸5-D)

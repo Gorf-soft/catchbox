@@ -278,10 +278,11 @@ export function installLocalAdapter() {
     try { const r = await fetch("/api/system/external-share/status", { cache: "no-store" }); return r.json(); }
     catch (e) { return null; }
   };
-  // 🔧 수동 포트포워딩 완료 선언 → ipify 공인 IP override 저장 + ready 재계산.
-  apiClient.externalManualApply = async () => {
-    try { const r = await fetch("/api/system/external-share/manual-apply", { method: "POST" }); return r.json(); }
-    catch (e) { return { ok: false, error: "network" }; }
+  // 🔵 연결 확인 = 재탐지 + CF 엣지에서 publicIP:port 외부 도달 _실측_ → 통과 시에만 override 저장.
+  //   (옛 externalManualApply = "수동 포트포워딩 했다" 무조건 신뢰 → 폐기. 검증된 verify 로 대체.)
+  apiClient.externalVerify = async () => {
+    try { const r = await fetch("/api/system/external-share/verify", { method: "POST" }); return r.json(); }
+    catch (e) { return { ok: false, reachable: false, error: "network" }; }
   };
   // ⚙ 허브 설정 (2026-06-04 칸5-S-2)
   apiClient.getSavePaths = async () => {

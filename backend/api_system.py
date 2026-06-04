@@ -935,6 +935,124 @@ async def external_share_manual_apply_api(request: Request):
 
 
 # ---------------------------------------------------------------------------
+# 2026-06-05 — 외부 도달 _실제 검증_ probe (정석). manual-apply 의 blind override 대체.
+# ---------------------------------------------------------------------------
+# 문제: manual-apply 는 "수동 포트포워딩 했다" 선언만으로 override 를 저장 → _external_share_status
+#   가 무조건 ready=True (api_share.py:1352). 사용자가 실제 포워딩 안 했어도 공개 → 링크는
+#   나오는데 페이지는 안 열림. 게다가 override 가 남아 다음에도 "공개"로 오인.
+# 해법: Cloudflare Worker(/api/probe)를 _외부 관점_ 으로 써서 publicIP:port → /healthz 가
+#   실제로 열리는지 검증. 통과한 _뒤에만_ override 저장. (재탐지 + 외부 도달 테스트 = 연결 확인)
+#   ⚠️ probe 가 /healthz 게이트를 통과하려면 외부공유 마스터가 ON 이어야 함
+#     (middleware_lan_only: 마스터 OFF 면 /healthz 포함 외부 요청 일체 302 차단).
+#   → verify 가 마스터를 켜고 probe, 실패 시 (이전이 OFF 였으면) 원복.
+
+_PROBE_WORKER_URL = "https://catchbox.co.kr/api/probe"
+
+
+async def _external_reach_probe(host: str, port: int, secret: str) -> dict:
+    """CF Worker 경유 외부 도달 검증. 반환: {reachable, status_code, latency_ms, error}."""
+    try:
+        import httpx
+        params = {"host": host, "port": str(int(port)), "secret": secret or ""}
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            r = await client.get(_PROBE_WORKER_URL, params=params)
+            data = r.json()
+        return data if isinstance(data, dict) else {"reachable": False, "error": "bad_response"}
+    except Exception as e:
+        logger.debug(f"[external-share] probe call failed: {e}")
+        return {"reachable": False, "error": f"probe_call_failed"}
+
+
+@router.post("/system/external-share/verify")
+async def external_share_verify_api(request: Request):
+    """🔵 연결 확인 = 재탐지(UPnP/IPv6) + _외부에서 publicIP:port 도달 테스트_ → 통과 시에만 공개 가능.
+
+    Flow:
+      1) 외부공유 마스터 ON (probe 가 /healthz 외부 게이트 통과하려면 필수) + UPnP/IPv6 재탐지.
+      2) 공인 IP 확보 (UPnP 외부 IP 우선 → ipify).
+      3) register_secret 으로 CF Worker /api/probe 호출 → 실제 도달 검증.
+      4) 도달 OK → direct_external_override 저장(이제 _검증된_ 값) + recompute + 마스터 ON 유지.
+         도달 실패 → override 설정 안 함. 마스터가 이전에 OFF 였으면 원복.
+    반환: {ok, reachable, ip, latency_ms?, status_code?, reason?, message?}
+    """
+    from backend.api import _get_app_state
+    state = _get_app_state(request)
+    port = int(getattr(state, "port", 0) or 8000)
+    prev_master = bool(state.config.get(_EXTERNAL_SHARE_CONFIG_KEY, False))
+
+    # 1) 마스터 ON (게이트 통과용) + UPnP/IPv6 재탐지.
+    state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, True)
+    try:
+        from backend.direct_share import retry_all
+        await asyncio.to_thread(retry_all, port)
+    except Exception as e:
+        logger.debug(f"[external-share] verify retry_all skipped: {e}")
+
+    def _revert_master():
+        if not prev_master:
+            try:
+                state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, False)
+                from backend.direct_share import recompute_direct_external_route
+                recompute_direct_external_route()
+            except Exception:
+                pass
+
+    # 2) 공인 IP — UPnP 외부 IP 우선, 없으면 ipify.
+    public_ip = (getattr(state, "upnp_external_ip", "") or "").strip()
+    if not public_ip:
+        try:
+            from backend.direct_share import _detect_public_ip_sync
+            public_ip = await asyncio.to_thread(_detect_public_ip_sync, 5.0)
+        except Exception:
+            public_ip = ""
+    if not public_ip:
+        _revert_master()
+        return {"ok": True, "reachable": False, "reason": "no_public_ip",
+                "message": "공인 IP 를 가져올 수 없어요. 인터넷 연결을 확인해 주세요."}
+
+    # 3) register_secret + Worker probe.
+    secret = ""
+    try:
+        store = getattr(state, "_share_v5", None)
+        if store is not None:
+            secret = store.get_or_create_register_secret()
+    except Exception:
+        secret = ""
+
+    probe = await _external_reach_probe(public_ip, port, secret)
+
+    if probe.get("reachable"):
+        # 4a) 검증됨 → override 저장 (manual-apply 와 동일하나 _실측_ 통과한 값).
+        try:
+            state.config.set("direct_external_override", public_ip)
+            state.config.set(_EXTERNAL_SHARE_USER_INTENT_KEY, True)
+            from backend.direct_share import recompute_direct_external_route
+            recompute_direct_external_route()
+        except Exception as e:
+            logger.debug(f"[external-share] verify override save warn: {e}")
+        try:
+            from backend.api import manager
+            await manager.broadcast({"type": "direct_share_retry_done", "ready": True, "source": "verified"})
+        except Exception:
+            pass
+        logger.info(f"[external-share] verify OK: {public_ip}:{port} reachable ({probe.get('latency_ms')}ms)")
+        return {"ok": True, "reachable": True, "ip": public_ip,
+                "latency_ms": probe.get("latency_ms")}
+
+    # 4b) 도달 실패 → override 설정 안 함. 마스터 원복.
+    _revert_master()
+    logger.info(
+        f"[external-share] verify FAIL: {public_ip}:{port} not reachable "
+        f"(status={probe.get('status_code')} err={probe.get('error')})"
+    )
+    return {"ok": True, "reachable": False, "ip": public_ip,
+            "status_code": probe.get("status_code"),
+            "error": probe.get("error"),
+            "reason": "not_reachable",
+            "message": "외부에서 아직 포트가 안 열려요. 공유기 포트포워딩(외부 포트 → 내부 IP:포트, TCP)을 확인하고 다시 눌러주세요."}
+
+
+# ---------------------------------------------------------------------------
 # Phase 5 (2026-05-23) — 탐색기 우클릭 "캐치박스로 공유" IPC 수신
 # ---------------------------------------------------------------------------
 # 두 번째 인스턴스 (CatchBox.exe --share "%1") 가 main.py 의 _send_share_request_ipc()

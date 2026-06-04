@@ -12,6 +12,7 @@
  *   DELETE /api/og-meta/{token}/{key}      → 공유링크 삭제 시 OG meta 정리
  *   GET  /s/{token}?k={key}                → KV 조회 후 PC IP 로 302 redirect
  *                                            (+ OG bot UA 감지 시 정적 OG HTML)
+ *   GET  /api/probe?host=&port=&secret=    → 외부 도달 검증 (nip.io 경유 /healthz fetch)
  *   봇 path (.env, actuator 등)            → 즉시 404 (KV / fetch 0)
  *
  * ─── KV ───
@@ -516,6 +517,78 @@ export default {
       const redirectUrl = `http://${origin}/box/${encodeURIComponent(key)}`;
       console.log(`[redirect] /box/${token} → ${redirectUrl}`);
       return Response.redirect(redirectUrl, 302);
+    }
+
+    // 5-c. GET /api/probe?host=&port=&secret= — 외부 도달 검증 (2026-06-05).
+    //   PC 가 "내 공인 IP:port 가 _바깥에서_ 실제로 열려있나?" 를 묻는다.
+    //   Worker(= CF 엣지 = 진짜 외부 관점)가 nip.io 경유로 PC /healthz 를 fetch.
+    //   200 + CatchBox 시그니처 확인 → reachable. LAN 안에서 검증 못 하던 _수동
+    //   포트포워딩_ 의 실제 개방 여부를 메운다. (옛 redirect-only Worker 의 공백)
+    //   raw IP fetch 금지(1003) → nip.io wrapper 필수. 사설/루프백 IP 거부(SSRF 방지).
+    if (pathname === '/api/probe' && method === 'GET') {
+      const host = (url.searchParams.get('host') || '').trim();
+      const portRaw = (url.searchParams.get('port') || '').trim();
+      const secret = url.searchParams.get('secret') || '';
+
+      // secret 게이트 — PC register_secret(token_urlsafe(24)≈32자) 재사용. 무작위 호출 차단.
+      if (typeof secret !== 'string' || secret.length < 20) {
+        return jsonResponse({ ok: false, error: 'secret required' }, 400);
+      }
+      // IPv4 만 지원 (수동 포트포워딩 = IPv4). IPv6/hostname 미지원.
+      if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+        return jsonResponse({ ok: false, error: 'ipv4 host required' }, 400);
+      }
+      const octs = host.split('.').map(Number);
+      if (octs.some(o => o > 255)) {
+        return jsonResponse({ ok: false, error: 'bad ip' }, 400);
+      }
+      // 사설/루프백/링크로컬/CGNAT 거부 — SSRF 방지 + 어차피 외부 도달 불가.
+      const [a, b] = octs;
+      const isNonPublic =
+        a === 0 || a === 10 || a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127);  // CGNAT 100.64/10
+      if (isNonPublic) {
+        return jsonResponse({ ok: true, reachable: false, error: 'non_public_ip' }, 200);
+      }
+      const port = parseInt(portRaw, 10);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return jsonResponse({ ok: false, error: 'bad port' }, 400);
+      }
+
+      // raw IP → nip.io hostname (175.207.47.120 → 175-207-47-120.nip.io)
+      const nipHost = `${host.replace(/\./g, '-')}.nip.io`;
+      const probeUrl = `http://${nipHost}:${port}/healthz`;
+      const startMs = Date.now();
+      try {
+        const r = await fetch(probeUrl, {
+          method: 'GET',
+          headers: { 'user-agent': 'catchbox-probe/1.0' },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        });
+        const latency = Date.now() - startMs;
+        let bodyText = '';
+        try { bodyText = (await r.text()).slice(0, 120); } catch {}
+        // CatchBox 시그니처 — 아무 열린 포트가 아니라 _진짜 우리 PC_ 인지 확인.
+        //   현 /healthz = JSON {"service":"catchbox"} (body 매칭) / 옛 stub = X-CatchBox-Alive 헤더.
+        const alive = r.headers.get('X-CatchBox-Alive') === '1' || /catchbox/i.test(bodyText);
+        console.log(`[probe] ${host}:${port} → status=${r.status} alive=${alive} ${latency}ms`);
+        return jsonResponse({
+          ok: true,
+          reachable: r.status === 200 && alive,
+          status_code: r.status,
+          alive,
+          latency_ms: latency,
+        });
+      } catch (e) {
+        const latency = Date.now() - startMs;
+        const err = (e && e.name === 'TimeoutError') ? 'timeout' : ((e && e.message) || 'fetch_failed');
+        console.log(`[probe] ${host}:${port} → ERROR ${err} ${latency}ms`);
+        return jsonResponse({ ok: true, reachable: false, error: err, latency_ms: latency }, 200);
+      }
     }
 
     // 6. 그 외 → 404
