@@ -55,7 +55,10 @@ export const chatView = {
             // .body 는 grid (nav폭 + 1fr). nav 숨기면 main 이 좁은 첫칸으로 감 → 1칸으로.
             ".body{grid-template-columns:1fr!important;}" +
             // 진입 시 온보딩 카드(나와의 채팅+QR) 깜빡임 제거 (사용자 요청 2026-06-01).
-            ".send-empty-state{display:none!important;}";
+            ".send-empty-state{display:none!important;}" +
+            // 🔴 2026-06-05: 옛 iframe 드래그 레이어 숨김 — 드롭은 hub 단일 오버레이가 전담
+            //   (iframe 은 드래그 중 pointer-events:none 로 투명화됨). 레이스/유실 원인 제거.
+            "#tdrop-hint{display:none!important;}#drop-overlay{display:none!important;}";
           doc.head.appendChild(st);
         }
         // 3) hub 테마(다크/라이트)와 동기화

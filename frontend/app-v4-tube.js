@@ -2696,6 +2696,34 @@
     //   3) 빈 영역 → 아무것도 안 함. (옛 "대화내용 비우기" 메뉴 폐기 — 사용자 요청 2026-05-27)
     //
     // 옛 _showChatCtxMenu / _showMsgCtxMenu / _hideChatCtxMenu / _ctxOff* 일체 제거.
+    // 빈 영역 우클릭 → '대화기록 비우기' 단일 메뉴 (사용자 요청 2026-06-05 재추가).
+    //   CSS 의존 없이 인라인 스타일 (tray-view 임베드 어디서든 동작).
+    function _showChatEmptyMenu(e) {
+      document.getElementById('chat-empty-menu')?.remove();
+      const m = document.createElement('div');
+      m.id = 'chat-empty-menu';
+      m.style.cssText = 'position:fixed;z-index:99999;background:#1f2937;border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px;box-shadow:0 10px 28px rgba(0,0,0,.45);min-width:170px;';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '🗑  대화기록 비우기';
+      btn.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:0;color:#e5e7eb;font-size:14px;padding:10px 12px;border-radius:7px;cursor:pointer;white-space:nowrap;';
+      btn.addEventListener('mouseenter', () => { btn.style.background = 'rgba(255,255,255,.08)'; });
+      btn.addEventListener('mouseleave', () => { btn.style.background = 'none'; });
+      btn.addEventListener('click', () => { m.remove(); try { T.clearTimeline(); } catch (_) {} });
+      m.appendChild(btn);
+      document.body.appendChild(m);
+      const x = Math.min(e.clientX, window.innerWidth - 185);
+      const y = Math.min(e.clientY, window.innerHeight - 64);
+      m.style.left = Math.max(6, x) + 'px';
+      m.style.top = Math.max(6, y) + 'px';
+      setTimeout(() => {
+        const close = (ev) => {
+          if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', close, true); }
+        };
+        document.addEventListener('mousedown', close, true);
+      }, 0);
+    }
+
     function _bindChatCtxMenu() {
       const body = document.getElementById('chat-body');
       if (!body || body._ctxMenuBound) return;
@@ -2711,7 +2739,9 @@
           _openMenuForMsgRow(row, e);
           return;
         }
-        // 빈 영역 — 메뉴 안 띄움 (단일 메뉴 정책)
+        // 빈 영역 우클릭 → 대화기록 비우기 메뉴
+        e.preventDefault();
+        _showChatEmptyMenu(e);
       });
       // 선택 모드에서 chat-row 클릭 = 토글 선택. capture 단계로 잡아 a/button click 보다 먼저.
       body.addEventListener('click', (e) => {
@@ -3227,47 +3257,46 @@
     // 2026-05-21 (Phase 2.1): dragenter 추가 — HTML5 spec 상 WebView2 가 valid drop
     //   target 으로 인식하려면 dragenter / dragover _둘 다_ preventDefault 필요 (Gemini 검수).
     let _dropOverlayTimer = null;
+    // hub 에 iframe 으로 임베드됐는지 (채팅 = 항상 임베드). 임베드면 드롭은 _hub 단일 오버레이_ 가 전담.
+    const _embedded = (() => { try { return !!(window.parent && window.parent !== window); } catch (_) { return false; } })();
     function _bindDropVisual() {
       const ov = document.getElementById('drop-overlay');
       document.addEventListener('dragenter', (e) => {
         e.preventDefault();
+        // 진입 _즉시_ copy 커서 (마우스 이동 전에도 드롭 가능 표시 → 반응 예민하게). 2026-06-05
+        try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+        // 🔴 채팅 전용 드래그존 폐기 — 드래그 진입을 부모 hub 에 알려 _단일_ hub 드롭 오버레이를 켜고
+        //   iframe 을 투명화(pointer-events:none) → 드롭을 hub 문서가 받음 → pywebview 경로 추출
+        //   → 파일=채팅 / 폴더=내박스 (레이스 제거).
+        if (_embedded) {
+          try { window.parent.cbxChatDragEnter && window.parent.cbxChatDragEnter(); } catch (_) {}
+        }
       });
       document.addEventListener('dragover', (e) => {
         e.preventDefault();
         try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
-        if (ov && e.dataTransfer && e.dataTransfer.types &&
+        // 임베드 시엔 iframe 자체 파란 오버레이를 띄우지 않음 (hub 오버레이가 전담).
+        if (!_embedded && ov && e.dataTransfer && e.dataTransfer.types &&
             Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) {
           ov.classList.add('active');
           clearTimeout(_dropOverlayTimer);
         }
       });
       document.addEventListener('dragleave', (e) => {
-        if (e.relatedTarget === null && ov) {
+        if (!_embedded && e.relatedTarget === null && ov) {
           _dropOverlayTimer = setTimeout(() => ov.classList.remove('active'), 80);
         }
       });
       document.addEventListener('drop', async (e) => {
-        // 파일 드롭은 원래 pywebview Python 사이드가 path 추출 → /pc-to-mobile/drop-paths.
-        // 🔴 그러나 채팅이 hub 에 _iframe_ 으로 임베드되면 최상위 Python 드롭 핸들러가
-        //    iframe 안 드롭을 못 잡음 → 여기서 pywebviewFullPath 직접 추출해 전송. (2026-06-05)
         e.preventDefault();
         if (ov) ov.classList.remove('active');
         const dt = e.dataTransfer;
         if (!dt) return;
-        try {
-          const dropped = (dt.files && dt.files.length) ? Array.from(dt.files) : [];
-          const paths = dropped
-            .map(f => (f && f.pywebviewFullPath) ? String(f.pywebviewFullPath) : '')
-            .filter(Boolean);
-          if (paths.length) {
-            fetch('/api/pc-to-mobile/drop-paths', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ paths })
-            }).catch(() => {});
-            return;   // 파일 드롭 처리 완료 (URL 분기로 안 내려감)
-          }
-        } catch (_) { /* pywebviewFullPath 미지원(iframe) 시 아래 URL 분기로 */ }
+        // 🔴 임베드 시 파일 드롭은 _hub 오버레이(상위 문서)_ 가 받아 pywebview 가 처리.
+        //    여기선 파일 처리 안 함 (채팅 전용 드롭존/iframe path 추출 폐기 — 레이스 제거).
+        if (_embedded && dt.files && dt.files.length) {
+          return;
+        }
         // URL 드래그 (유튜브 등) → 채팅 입력창 (캐치링크 뷰 안일 때만)
         const inCatchlink = e.target && e.target.closest && e.target.closest('#view-catchtube');
         if (inCatchlink) {

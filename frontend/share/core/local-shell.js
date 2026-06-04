@@ -418,6 +418,21 @@ try { window.cbxApplyTheme = _applyTheme; } catch (e) {}
 // ＋가져오기 → 폰에서 (QR 모달). 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입. (Phase D-2d-2)
 // 창 전체 드롭 오버레이 — 시각만(실제 OS 경로 추출/추가는 pywebview Python _bind_hub_drop_handler).
 //   tray-view 의 검증된 패턴 재사용: JS 는 navigation 차단 + 오버레이, Python 이 path-only 추가.
+// 채팅 임베드 iframe — 드래그 중엔 _투명화(pointer-events:none)_ 해서 드롭이 hub 문서로 떨어지게.
+//   (iframe 안에선 pywebview 가 파일 경로를 못 줌 + 옛 드래그 레이어가 가로채던 문제 근본 차단.) 2026-06-05
+function _chatIframe() { return document.querySelector("iframe.cv-iframe"); }
+function _dropOverlayActivate() {
+  const ov = document.getElementById("cbx-drop-overlay");
+  if (ov) ov.classList.add("active");
+  const ifr = _chatIframe();
+  if (ifr) ifr.style.pointerEvents = "none";
+}
+function _dropOverlayDeactivate() {
+  const ov = document.getElementById("cbx-drop-overlay");
+  if (ov) ov.classList.remove("active");
+  const ifr = _chatIframe();
+  if (ifr) ifr.style.pointerEvents = "";   // 드래그 끝 → 채팅 클릭 복구
+}
 function _installDropOverlay() {
   if (document.getElementById("cbx-drop-overlay")) return;
   const ov = document.createElement("div");
@@ -427,23 +442,49 @@ function _installDropOverlay() {
   let t = null;
   const hasFiles = (e) => e.dataTransfer && e.dataTransfer.types &&
     Array.prototype.indexOf.call(e.dataTransfer.types, "Files") >= 0;
-  window.addEventListener("dragenter", (e) => { e.preventDefault(); });
+  // 🔴 dragenter 에서 _즉시_ 활성 + dropEffect=copy (마우스 이동 없이도 바로 드롭존). 2026-06-05
+  window.addEventListener("dragenter", (e) => {
+    e.preventDefault();
+    if (hasFiles(e)) {
+      try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
+      _dropOverlayActivate();
+      clearTimeout(t);
+      t = setTimeout(_dropOverlayDeactivate, 260);
+    }
+  });
   window.addEventListener("dragover", (e) => {
     e.preventDefault();
     try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
     if (hasFiles(e)) {
-      ov.classList.add("active");
-      // 🔴 dragover 가 _멈추면_(=채팅 iframe 진입 / 창 밖 이탈) 자동 숨김.
-      //   iframe 이 drop 을 가로채 window 의 drop/dragleave 가 안 와서 오버레이가 stuck 되던 버그.
+      _dropOverlayActivate();
+      // 드래그가 _멈추면_(창 밖 이탈 등) 자동 숨김 + iframe 클릭 복구.
       clearTimeout(t);
-      t = setTimeout(() => ov.classList.remove("active"), 240);
+      t = setTimeout(_dropOverlayDeactivate, 260);
     }
   });
   window.addEventListener("dragleave", (e) => {
-    if (e.relatedTarget === null) { clearTimeout(t); t = setTimeout(() => ov.classList.remove("active"), 80); }
+    if (e.relatedTarget === null) { clearTimeout(t); t = setTimeout(_dropOverlayDeactivate, 80); }
   });
-  window.addEventListener("drop", (e) => { e.preventDefault(); clearTimeout(t); ov.classList.remove("active"); });
+  window.addEventListener("drop", (e) => { e.preventDefault(); clearTimeout(t); _dropOverlayDeactivate(); });
 }
+
+// 🔴 채팅(iframe) 드롭 우회 (2026-06-05) — iframe 안에선 pywebview 가 파일 경로를 못 줌.
+//   채팅 iframe 에 드래그가 들어오면(app-v4-tube → window.cbxChatDragEnter) _기존_ 전체 드롭
+//   오버레이(#cbx-drop-overlay.active)를 강제 활성화 → pointer-events:auto 로 iframe 을 덮어
+//   드롭이 _hub 문서_ 에서 일어나게 함 → pywebview hub drop 핸들러가 경로 추출
+//   (view=chat → /pc-to-mobile/drop-paths = 채팅 참조 + 폰 전송).
+//   원래 이 오버레이는 hub 창이 dragover 를 받을 때만 켜졌는데, iframe 에 곧장 드래그하면
+//   hub 가 dragover 를 못 받아 안 켜지던 게 '채팅 드롭 안 됨'의 원인이었음.
+try {
+  window.cbxChatDragEnter = () => {
+    try {
+      if (stateStore.get("view") !== "chat") return;
+      // iframe 을 즉시 투명화(pointer-events:none) + hub 오버레이 활성 → 드롭이 hub 문서로.
+      //   이후 dragover/drop/dragleave 는 hub window 핸들러가 받아 수명 관리 + iframe 복구.
+      _dropOverlayActivate();
+    } catch (_) {}
+  };
+} catch (_) {}
 
 function _navItem({ id, ico, label, soon }) {
   const btn = document.createElement("button");

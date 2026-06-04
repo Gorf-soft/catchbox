@@ -163,21 +163,11 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
 @router.post("/main/drop-add")
 async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
     """OS 드래그앤드롭 추가 (pywebview 가 추출한 _실제 경로_).
-    🔴 폴더 = 출처 등록(복사 0). 파일 = _채팅 폴더_ 에 복사 + 채팅 타임라인 기록
-       (사용자 결정 2026-06-05: 낱개 파일은 '채팅에 입력'처럼 동작 → hub·채팅 양쪽에 보이고,
-        필요 없으면 채팅 폴더를 비우면 됨). 옛 받은파일함 복사 폐기."""
+    🔴 폴더 _전용_ — 라이브러리 출처 등록(복사 0). (2026-06-05 사용자 결정 A)
+       낱개 파일은 PC측 복사 0 원칙에 따라 _채팅 참조_(/pc-to-mobile/drop-paths)로 분리됨 →
+       이 엔드포인트엔 폴더만 도달. 혹시 파일이 와도 복사하지 않고 건너뜀."""
     idx = _get_index(request)
-    import shutil
     from backend.hub_scan import add_and_scan
-    try:
-        from backend.mobile_transfer import get_transfer_base   # 칸5-S-3: 설정 경로 반영
-        chat_dir = Path(get_transfer_base("chat"))
-    except Exception:
-        chat_dir = Path.home() / "Downloads" / "CatchBox" / "채팅"
-    try:
-        chat_dir.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
 
     # 중첩/중복 폴더 검사 (/main/add-source 와 동일 규칙) — 조용히 넘어가지 않게 결과 집계.
     import os as _os
@@ -193,7 +183,6 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
     failed = 0
     dup = 0       # 이미 추가된 동일 폴더 (재스캔만)
     nested = 0    # 이미 추가된 폴더의 상위/하위 (스킵)
-    dropped_files = []   # 채팅 타임라인 기록용 descriptor {name,size,mime,rel,local_path}
     for raw in (paths or []):
         try:
             p = Path(str(raw))
@@ -230,21 +219,7 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
                 else:
                     folders += 1
             elif p.is_file():
-                dst = chat_dir / p.name
-                if dst.exists():
-                    stem, suf = dst.stem, dst.suffix
-                    n = 1
-                    while (chat_dir / f"{stem} ({n}){suf}").exists():
-                        n += 1
-                    dst = chat_dir / f"{stem} ({n}){suf}"
-                await asyncio.to_thread(shutil.copy2, str(p), str(dst))
-                import mimetypes
-                mime, _ = mimetypes.guess_type(dst.name)
-                dropped_files.append({
-                    "name": dst.name, "size": dst.stat().st_size if dst.exists() else 0,
-                    "mime": mime or "application/octet-stream",
-                    "rel": dst.name, "local_path": str(dst.resolve()),
-                })
+                # 낱개 파일은 복사하지 않음 — 채팅 참조로 분리 처리됨(상위 핸들러). 여기선 건너뜀.
                 files += 1
             else:
                 failed += 1
@@ -252,30 +227,9 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
             logger.warning("[drop-add] failed %s: %s", raw, e)
             failed += 1
 
-    if files:   # 채팅 폴더에 복사된 파일 인덱스 반영 (멱등 재스캔) → hub 에 표시
-        try:
-            add_and_scan(idx, str(chat_dir))
-        except Exception:
-            pass
-        # 채팅 타임라인에도 한 그룹으로 기록 (origin="pc" — PC가 직접 넣음, 창 소환 X).
-        try:
-            from backend.api_catchlink import append_file_arrival, broadcast_new
-            import secrets as _secrets
-            total = sum(int(f.get("size") or 0) for f in dropped_files)
-            cl_msg = await append_file_arrival(
-                origin="pc", files=dropped_files, total_size=total,
-                upload_session_id="drop-" + _secrets.token_hex(6),
-            )
-            if cl_msg:
-                await broadcast_new(cl_msg)
-        except Exception:
-            logger.exception("[drop-add] catchlink append failed")
-
     parts = []
     if folders:
         parts.append(f"폴더 {folders}개 추가")
-    if files:
-        parts.append(f"채팅에 파일 {files}개 추가")
     if dup:
         parts.append(f"{dup}개는 이미 추가된 폴더")
     if nested:

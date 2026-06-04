@@ -1150,22 +1150,48 @@ def _open_action_sheet_js(paths: list, attempt: int = 0) -> None:
 
 
 def _submit_paths_to_hub(paths: list) -> dict:
-    """HUB 드롭 — /api/main/drop-add 에 paths 전송 (폴더=출처연결 / 파일=받은파일함)."""
+    """HUB 드롭 — 🔴 2026-06-05 (사용자 결정 A): PC측 파일 복사 0.
+    폴더 = 라이브러리 출처 등록(/main/drop-add). 낯개 파일 = _참조만_ 채팅 타임라인 +
+    폰 전송(/pc-to-mobile/drop-paths) — 채팅 드롭과 완전히 동일(원본 이동/삭제 시 자동 사라짐)."""
+    import os as _os
     if not paths:
         return {"ok": False, "error": "no_paths"}
-    try:
-        import json as _json
-        import urllib.request as _urlreq
-        port = getattr(app_state, "port", None) or 8000
-        url = f"http://127.0.0.1:{port}/api/main/drop-add"
-        body = _json.dumps({"paths": list(paths)}).encode("utf-8")
-        req = _urlreq.Request(url, data=body,
-                              headers={"Content-Type": "application/json"}, method="POST")
-        with _urlreq.urlopen(req, timeout=120) as resp:
-            return _json.loads(resp.read().decode("utf-8", errors="replace"))
-    except Exception as e:
-        logger.exception("[drop-hub] submit failed")
-        return {"ok": False, "error": str(e)}
+    folders, files = [], []
+    for p in paths:
+        try:
+            if _os.path.isdir(str(p)):
+                folders.append(p)
+            else:
+                files.append(p)
+        except Exception:
+            files.append(p)
+    parts = []
+    if folders:
+        try:
+            import json as _json
+            import urllib.request as _urlreq
+            port = getattr(app_state, "port", None) or 8000
+            url = f"http://127.0.0.1:{port}/api/main/drop-add"
+            body = _json.dumps({"paths": list(folders)}).encode("utf-8")
+            req = _urlreq.Request(url, data=body,
+                                  headers={"Content-Type": "application/json"}, method="POST")
+            with _urlreq.urlopen(req, timeout=120) as resp:
+                r = _json.loads(resp.read().decode("utf-8", errors="replace"))
+            if r.get("message"):
+                parts.append(r["message"])
+        except Exception:
+            logger.exception("[drop-hub] folder submit failed")
+            parts.append("폴더 추가 실패")
+    chat_files = 0
+    if files:
+        rf = _submit_paths_to_backend(files)   # 채팅 참조(local_path) + 폰 전송, 복사 0
+        if rf and rf.get("success"):
+            chat_files = len(files)
+            parts.append(f"채팅에 파일 {len(files)}개")
+        else:
+            parts.append("파일 전송 실패")
+    return {"ok": True, "chat_files": chat_files,
+            "message": " · ".join(parts) or "추가할 항목이 없어요"}
 
 
 def _bind_hub_drop_handler(window) -> None:
@@ -1182,26 +1208,24 @@ def _bind_hub_drop_handler(window) -> None:
                 if not paths:
                     logger.warning("[drop-hub] no pywebviewFullPath in drop")
                     return
-                # 현재 뷰 확인 — 채팅이면 _폰으로 전송_(공유 팝업 없이), 그 외엔 라이브러리 추가.
-                view = ""
+                # 🔴 2026-06-05 (사용자 결정): 드롭 구역 분리 폐기 — 뷰 무관 _통일_ 처리.
+                #   낱개 파일 = 채팅(참조 + 폰 전송) → 끝나면 채팅 메뉴로 전환.
+                #   폴더 = 내 박스 출처 등록. (_submit_paths_to_hub 가 분기)
+                res = _submit_paths_to_hub(paths)
+                logger.info("[drop-hub] %d path(s) %s", len(paths), res)
                 try:
-                    view = window.evaluate_js("window.__cbxHubView || ''") or ""
-                except Exception:
-                    pass
-                if view == "chat":
-                    res = _submit_paths_to_backend(paths)   # /pc-to-mobile/drop-paths → 폰 채팅
-                    logger.info("[drop-hub] %d path(s) → CHAT(폰) %s", len(paths), res)
-                else:
-                    res = _submit_paths_to_hub(paths)        # /main/drop-add → 라이브러리
-                    logger.info("[drop-hub] %d path(s) → LIBRARY %s", len(paths), res)
-                    try:
+                    msg = (res or {}).get("message") or ""
+                    if msg:
+                        import json as _json
+                        window.evaluate_js("window.cbxToast && window.cbxToast(" + _json.dumps(msg) + ")")
+                    # 🔴 파일이 채팅에 들어갔으면 → _채팅_ 으로 전환 (cbxArrivalFlush 는 '최근'으로
+                    #   가버리므로 호출하지 않음 — 이게 '최근으로 튀던' 원인). 폴더만이면 라이브러리 갱신.
+                    if (res or {}).get("chat_files"):
+                        window.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
+                    else:
                         window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
-                        msg = (res or {}).get("message") or ""
-                        if msg:
-                            import json as _json
-                            window.evaluate_js("window.cbxToast && window.cbxToast(" + _json.dumps(msg) + ")")
-                    except Exception:
-                        logger.debug("[drop-hub] refresh js failed", exc_info=True)
+                except Exception:
+                    logger.debug("[drop-hub] refresh js failed", exc_info=True)
             except Exception:
                 logger.exception("[drop-hub] handler failed")
 
@@ -2290,25 +2314,19 @@ def _ensure_tray_view_visible(window):
 
 
 def _toggle_tray_view_window():
-    """트레이 좌클릭 default action — tray-view 윈도우 토글.
+    """트레이 좌클릭 default action — _허브 창_ show/restore.
 
-    아직 생성 안 됐으면 생성. 이미 있으면 show + restore (pywebview 의 hidden 상태
-    조회 API 가 없어서 일단 매번 show).
-    Phase 6-D9-k (2026-05-25): 화면 밖 이동 버그 안전망 — show 전에 가시 영역 검증.
+    2026-06-05: 별도 트레이뷰 미니 창 폐기(사용자 결정 A). 캐치박스의 유일한 창 = 허브(/main).
+    트레이 좌클릭/"캐치박스 열기" = 그 창을 앞으로 가져오기만.
     """
-    global _tray_view_window
-    if _tray_view_window is None:
-        _create_tray_view_window()
+    win = app_state.webview_window
+    if win is None:
         return
     try:
-        _ensure_tray_view_visible(_tray_view_window)
-        _tray_view_window.show()
-        _tray_view_window.restore()
+        win.show()
+        win.restore()
     except Exception:
-        # 윈도우 destroy 됐을 수 있음 → 재생성
-        logger.debug("[tray-view] show failed, recreating window")
-        _tray_view_window = None
-        _create_tray_view_window()
+        logger.debug("[tray] hub window show failed", exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -2945,12 +2963,13 @@ def start():
         app_state.start_hidden = True
         logger.info(f"[share-arg] 초기 공유 요청 path={_share_path!r} (start_hidden=True)")
 
-    # Phase 5-R10 (2026-05-23): 우클릭 메뉴 command 갱신 (pythonw 적용 + 신구 버전 차이 흡수)
+    # 2026-06-05 (사용자 결정 A): 탐색기 우클릭 "캐치박스로 공유"(Phase 5) 폐기.
+    #   설치하지 않고, 이전에 등록됐던 레지스트리 메뉴는 _제거_ (출시 우선 — 우클릭 기능 삭제).
     try:
         from backend import shell_integration as _shell
-        _shell.ensure_installed_on_first_run()
+        _shell.uninstall_shell_menu()
     except Exception as _e:
-        logger.warning(f"[shell] integration ensure failed (non-fatal): {_e}")
+        logger.debug(f"[shell] uninstall skipped (non-fatal): {_e}")
 
     # Parse --safe-mode flag
     if "--safe-mode" in sys.argv:
@@ -3304,9 +3323,7 @@ def start():
     init_thread = threading.Thread(target=_background_init, name="BackgroundInit", daemon=True)
     init_thread.start()
 
-    # Phase 5 (2026-05-23): 공유 모달 watcher — pending_share_path / IPC queue 폴링
-    _share_watcher_thread = threading.Thread(target=_share_popup_watcher, name="SharePopupWatcher", daemon=True)
-    _share_watcher_thread.start()
+    # 2026-06-05: 탐색기 우클릭 공유(Phase 5) 폐기 → 공유 모달 watcher 스레드 시작 제거.
 
     # v3.2: 디바운싱 타이머 — 0.5초 내 연속 이벤트 묶어서 1회 저장
     _geom_timer: threading.Timer | None = None
