@@ -2343,23 +2343,9 @@
           return;
         }
 
-        // Phase 6-D9-h (2026-05-25): Ctrl+V 동작을 _드래그앤드롭과 통일_.
-        //   사용자 결정: "외부공유 ON = 액션시트 (폰/공유 선택), OFF = 바로 폰 보내기".
-        //   드래그앤드롭과 같은 분기 함수 통과 → UX 혼동 0.
-        let externalOn = false;
-        try {
-          const sr = await fetch('/api/system/external-share/status', { cache: 'no-store' });
-          const sj = await sr.json();
-          externalOn = !!(sj && sj.ok && sj.enabled);
-        } catch (_) {}
-
-        if (externalOn && typeof window._cbxOpenActionSheet === 'function') {
-          // 외부공유 ON → 액션시트 (드래그앤드롭과 동일 분기)
-          window._cbxOpenActionSheet(paths);
-          return;
-        }
-
-        // 외부공유 OFF (또는 액션시트 함수 없음) → 바로 폰 보내기
+        // 🔴 2026-06-05: 붙여넣기 = 드래그와 _완전히 동일_ — 항상 채팅(폰 전송).
+        //   옛 '외부공유 ON → 액션시트' 분기 폐기 (액션시트 자체 제거됨 — 남아있으면 붙여넣기가
+        //   먹통/오작동하던 원인). 드롭 통일 모델과 일치.
         const r2 = await fetch('/api/pc-to-mobile/drop-paths', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},

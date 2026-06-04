@@ -518,19 +518,25 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 }
 .iv-copy-btn:hover { border-color: var(--rail-active-text); }
 
-/* 창 전체 드롭 오버레이 */
+/* 창 전체 드롭 오버레이 — 🔴 2026-06-05: 점선 박스/문구 폐기 → 클로드 데스크탑 식
+   _네온 글로우 테두리_ 만 (창 가장자리 발광). 내용은 그대로 보이고 테두리만 빛남. */
 #cbx-drop-overlay {
   position: fixed; inset: 0; z-index: 3000; display: none;
-  align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.55); pointer-events: none;
+  background: transparent; pointer-events: none;
+  /* 캐치박스 시그니처 그라데이션 테두리 (폰 연결 QR 과 동일: 스카이→시안→그린) */
+  border: 3px solid transparent;
+  border-image: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%) 1;
+  /* 안쪽 가장자리 네온 발광 (시안) */
+  box-shadow: inset 0 0 24px 3px rgba(34,211,238,0.50), inset 0 0 60px 10px rgba(34,197,94,0.18);
+  animation: cbx-drop-pulse 1.4s ease-in-out infinite;
 }
-/* 드래그 중엔 오버레이가 _전체를 덮어_ 드롭을 최상위 문서가 받게 함.
-   → 채팅 iframe 이 드롭을 가로채던 문제 해결 (hub Python 핸들러가 잡고 뷰별 분기). */
-#cbx-drop-overlay.active { display: flex; pointer-events: auto; }
-.cbx-drop-inner {
-  border: 3px dashed rgba(255,255,255,0.75); border-radius: 20px;
-  padding: 44px 64px; color: #fff; font-size: 20px; font-weight: 800;
+@keyframes cbx-drop-pulse {
+  0%, 100% { box-shadow: inset 0 0 18px 2px rgba(34,211,238,0.40), inset 0 0 50px 8px rgba(34,197,94,0.14); }
+  50%      { box-shadow: inset 0 0 32px 6px rgba(34,211,238,0.70), inset 0 0 80px 14px rgba(34,197,94,0.26); }
 }
+/* 드래그 중엔 오버레이가 _전체를 덮어_(투명) 드롭을 최상위 문서가 받게 함 + 테두리 발광. */
+#cbx-drop-overlay.active { display: block; pointer-events: auto; }
+.cbx-drop-inner { display: none; }   /* 점선 박스/문구 제거 */
 
 /* 하단 한 줄: [설정][삭제함] 나란히 (마이박스식) */
 .cbx-bottom-row { display: flex; gap: 4px; }
