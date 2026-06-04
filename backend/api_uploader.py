@@ -141,7 +141,10 @@ def _resolve_target_mobile_chat(
         )
         return None
     from backend.mobile_transfer import get_transfer_base
-    root = get_transfer_base()
+    # 🔴 2026-06-05 경로 일치 fix: 모바일 _채팅_(from_send=False) = 등록된 _채팅 폴더_ 에 직접 저장
+    #   → hub 인덱스(채팅 출처)에 잡혀 최근/사진에 뜸. 보내기 메뉴(from_send=True) = 기본(받은파일함).
+    #   옛날엔 둘 다 default+'chat' 하위폴더라 채팅 출처(…\채팅)와 경로 불일치 → 최근에 안 뜨던 버그.
+    root = get_transfer_base("default") if from_send else get_transfer_base("chat")
     root.mkdir(parents=True, exist_ok=True)
     return UploadTarget(
         root=root,
@@ -292,10 +295,8 @@ async def upload_start(req: StartRequest, request: Request):
 
     # target 결정 (Phase 6-C8: request 전달 — kind 별 보안 검증 수행)
     if req.kind == "mobile_chat":
-        # Phase 6-D2 (2026-05-24): chat 기본 폴더 = "chat" (사용자 결정).
-        #   from_send=True (보내기 메뉴) 는 사용자 선택 폴더 (또는 root) 그대로 유지.
-        if not req.from_send and not req.subfolder:
-            req.subfolder = "chat"
+        # 🔴 2026-06-05: 채팅 파일은 _채팅 폴더(root) 자체_ 에 저장 (하위 'chat' 폴더 폐기 —
+        #   root 가 이미 …\채팅). 옛 'chat' 하위폴더 default 제거 → 채팅 출처와 경로 일치.
         target = _resolve_target_mobile_chat(
             state,
             request=request,
@@ -577,6 +578,22 @@ async def _post_finish_mobile_chat(state, target, finish_result):
         })
     except Exception:
         logger.exception("[upload/finish] _save_transfer_session failed")
+
+    # 2.5) 🔴 hub 인덱스 반영 (2026-06-05) — 도착한 파일을 _즉시_ 인덱싱 → 최근/사진에 바로 뜸.
+    #   옛날엔 mobile_chat finish 가 인덱스 스캔을 안 해서 포커스 재스캔 전까진 안 보였음.
+    #   채팅(채팅 폴더)·보내기(받은파일함) 둘 다 target.root 출처를 스캔.
+    try:
+        idx = getattr(state, "_hub_index", None)
+        if idx is not None:
+            import asyncio as _aio
+            from backend.hub_scan import scan_source
+            root_str = str(target.root)
+            src = next((x for x in idx.get_sources() if x["path"] == root_str), None)
+            sid = src["id"] if src else idx.add_source(
+                root_str, "채팅" if not from_send else "받은파일함")
+            await _aio.to_thread(scan_source, idx, sid, root_str)
+    except Exception:
+        logger.exception("[upload/finish] hub index scan failed (mobile_chat)")
 
     # 3) 채팅 timeline append — from_send=True (보내기 메뉴) 는 skip
     if from_send:
