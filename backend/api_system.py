@@ -1472,6 +1472,23 @@ class _SavePathResetReq(BaseModel):
     kind: str  # "default" | "chat"
 
 
+def _reregister_after_path_change(state) -> None:
+    """칸5-S-3: 저장경로 변경 후 새 실효 경로를 소스로 (재)등록 + 스캔 → 허브 즉시 반영."""
+    try:
+        idx = getattr(state, "_hub_index", None)
+        if idx is None:
+            return
+        from backend.hub_sources import register_default_sources
+        from backend.hub_scan import scan_source
+        for s in register_default_sources(idx):
+            try:
+                scan_source(idx, s["id"], s["path"])
+            except Exception:
+                pass
+    except Exception:
+        logger.debug("[save-path] reregister failed", exc_info=True)
+
+
 def _save_path_effective(state, kind: str) -> str:
     """get_transfer_base 와 동일 로직으로 _실효_ 경로 계산 (UI 표시용)."""
     from backend.mobile_transfer import get_transfer_base
@@ -1596,6 +1613,7 @@ async def system_save_paths_pick(req: _SavePathPickReq, request: Request):
         )
         return {"ok": False, "error": f"디스크 저장 실패 — config 파일 권한을 확인하세요 ({state.config._file})"}
     logger.info(f"[save-path] {cfg_key} = {target_value!r} 저장 OK")
+    _reregister_after_path_change(state)   # 새 경로를 소스로 등록 + 스캔
     return {
         "ok": True,
         "kind": req.kind,
@@ -1616,6 +1634,7 @@ async def system_save_paths_reset(req: _SavePathResetReq, request: Request):
     # Phase 6-U27 (2026-05-26): default reset 시 album 도 함께 리셋
     if req.kind == "default":
         state.config.set("save_path_default_album", "")
+    _reregister_after_path_change(state)   # 기본 경로를 소스로 등록 + 스캔
     return {
         "ok": True,
         "kind": req.kind,

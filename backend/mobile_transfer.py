@@ -121,12 +121,14 @@ def _default_base() -> Path:
 
 # Phase 6-U28 (2026-05-26): 첫 실행 시 자동 생성되는 _기본 하위 폴더_ 이름.
 #   사용자 명시 — 채팅 = "나와의 채팅" (옛 "chat"), 받기 = "받은파일함" (옛 "모바일 수신함").
-DEFAULT_CHAT_FOLDER_NAME    = "나와의 채팅"
+# 칸5-S-1 (2026-06-04): 채팅 기본 폴더 = "채팅" (옛 "나와의 채팅" — 인스턴트 메시지 초점, 단순).
+#   사용자 0명이라 마이그레이션 불필요 — 디폴트만 변경.
+DEFAULT_CHAT_FOLDER_NAME    = "채팅"
 DEFAULT_INBOX_FOLDER_NAME   = "받은파일함"
 
 
 def _default_chat_base() -> Path:
-    """채팅 기본 저장 경로: ~/Downloads/CatchBox/나와의 채팅 (자동 mkdir)."""
+    """채팅 기본 저장 경로: ~/Downloads/CatchBox/채팅 (자동 mkdir)."""
     p = _default_base() / DEFAULT_CHAT_FOLDER_NAME
     p.mkdir(parents=True, exist_ok=True)
     return p
@@ -174,44 +176,24 @@ def get_transfer_base(kind: str = "default") -> Path:
                     logger.warning(f"[mobile_transfer] save_path_chat={base_str!r} 경로 무효 → fallback")
                 return _default_chat_base()
             else:
-                # Phase 6-U27 (2026-05-26): default = base + album 조합.
-                #   PC 가 base 변경 (save_path_default), 모바일이 album 변경
-                #   (save_path_default_album, base 직접 자식만 허용).
-                # Phase 6-U29 (2026-05-26): base 빈값 시 _default_base() 를 _가상 base_ 로 사용.
-                #   이전: base=None → album 검증 skip 버그 (사용자 보고: 모바일 변경 저장 안 됨).
-                base_str  = (_CONFIG.get("save_path_default", "") or "").strip()
-                album_str = (_CONFIG.get("save_path_default_album", "") or "").strip()
-                base = None
+                # 칸5-S-3 (2026-06-04): default = save_path_default 를 _직접_ 받은파일함으로.
+                #   사용자가 설정에서 고른 폴더 = 받은파일함 그 자체 (nesting/album 폐기 → 직관).
+                #   외장하드 분리 등 무효 시 임시 fallback → 재연결 시 config 그대로라 자동 복귀.
+                base_str = (_CONFIG.get("save_path_default", "") or "").strip()
                 if base_str:
                     p = Path(base_str)
                     try:
                         if p.exists() and p.is_dir():
-                            base = p
+                            return p
                     except OSError:
                         pass
-                    if base is None:
-                        logger.warning(f"[mobile_transfer] save_path_default={base_str!r} 무효 → fallback")
-                if base is None:
-                    # 사용자가 PC 트레이뷰에서 base 변경 안 한 케이스 → hardcoded default 를 base 로
-                    base = _default_base()
-                # album 검증: 절대경로 + base 의 _직접 자식_ + 존재
-                if album_str:
-                    try:
-                        album = Path(album_str)
-                        if album.exists() and album.is_dir() and album.parent == base:
-                            return album
-                    except OSError:
-                        pass
-                    logger.warning(f"[mobile_transfer] album={album_str!r} base 자식 아님/무효 → 받은파일함")
-                # 2026-05-31: album 미설정/무효 → 보내기 기본 = <base>/받은파일함.
-                #   이전: base 루트 직접 → 채팅(나와의 채팅)·loose 파일 섞여 지저분.
-                #   받은파일함 고정 → 보내기/채팅 물리 분리 (통합 페이지가 타입별로 합쳐 보여줌).
-                inbox = base / DEFAULT_INBOX_FOLDER_NAME
+                    logger.warning(f"[mobile_transfer] save_path_default={base_str!r} 경로 무효 → fallback")
+                inbox = _default_base() / DEFAULT_INBOX_FOLDER_NAME
                 try:
                     inbox.mkdir(parents=True, exist_ok=True)
                     return inbox
                 except OSError:
-                    return base
+                    return _default_base()
         except Exception:
             logger.debug("[mobile_transfer] config read failed", exc_info=True)
     return _default_base()

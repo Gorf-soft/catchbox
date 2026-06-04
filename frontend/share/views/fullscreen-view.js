@@ -31,6 +31,7 @@ let _state = null;
 // 사진 표시 상태
 let _photos = [];
 let _idx = 0;
+let _returnView = "grid";   // 칸5-S-5: 닫기 복귀 뷰 (탐색기에서 열면 "box")
 
 // 풀스크린 이어-로딩 — 격자 lazy-load(50장) 한계 돌파 (2026-06-02 버그수정)
 const _FS_PAGE_SIZE = 50;
@@ -858,7 +859,9 @@ async function _onAction(act) {
 
   if (act === "close") {
     const { viewRouter } = await import("../core/view-router.js");
-    viewRouter.switch("grid");
+    const back = _returnView || "grid";
+    // 내 박스로 돌아갈 땐 보던 폴더 위치 유지(restore). 사이드바로 새로 들어가면 루트.
+    viewRouter.switch(back, back === "box" ? { restore: true } : {});
     return;
   }
   if (act === "prev") { _goPrev(); return; }
@@ -1118,6 +1121,7 @@ export const fullscreenView = {
       ? window._gridState
       : (state.get("photos") || []);
     _idx = Math.max(0, Math.min(_photos.length - 1, params.startIdx || 0));
+    _returnView = params.returnView || "grid";   // 칸5-S-5: 탐색기 복귀 지원
 
     // 이어-로딩 상태 초기화 — 격자가 hasMore 면 풀스크린이 이어서 받음.
     //   (guest 가 전체목록 한번에 넘기면 hasMore!==true → 추가 로딩 안 함.)

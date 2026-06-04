@@ -212,6 +212,19 @@ export function installLocalAdapter() {
     const r = await fetch("/api/main/sources", { cache: "no-store" });
     return r.json();
   };
+  // 🔗 출처(폴더) 통째 공유 — 그 폴더의 모든 비숨김 item id. (2026-06-05)
+  apiClient.getSourceItemIds = async (sourceId) => {
+    const r = await fetch(`/api/main/source-items?source=${encodeURIComponent(Number(sourceId))}`, { cache: "no-store" });
+    return r.json();
+  };
+  // 📦 내 박스 탐색기 — 소스의 폴더(dir) 직속 하위폴더+파일. (2026-06-05 칸5-S-5)
+  apiClient.browse = async (sourceId, dir = "") => {
+    const u = new URL("/api/main/browse", location.origin);
+    u.searchParams.set("source", String(sourceId));
+    if (dir) u.searchParams.set("dir", dir);
+    const r = await fetch(u.toString(), { cache: "no-store" });
+    return r.json();
+  };
   // 출처 제거 — 인덱스만 삭제(원본 불변). idLike = source id.
   apiClient.removeSource = async (idLike) => {
     const r = await fetch("/api/main/remove-source", {
@@ -260,6 +273,37 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // ⚙ 허브 설정 (2026-06-04 칸5-S-2)
+  apiClient.getSavePaths = async () => {
+    const r = await fetch("/api/system/save-paths", { cache: "no-store" }); return r.json();
+  };
+  apiClient.pickSavePath = async (kind) => {
+    const r = await fetch("/api/system/save-paths/pick", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }) }); return r.json();
+  };
+  apiClient.resetSavePath = async (kind) => {
+    const r = await fetch("/api/system/save-paths/reset", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }) }); return r.json();
+  };
+  apiClient.getAppConfig = async () => {
+    const r = await fetch("/api/config", { cache: "no-store" }); return r.json();
+  };
+  apiClient.setAppConfig = async (data) => {
+    const r = await fetch("/api/config", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data }) }); return r.json();
+  };
+  apiClient.setAutostart = async (enabled) => {
+    const r = await fetch("/api/set-autostart", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !!enabled }) }); return r.json();
+  };
+  apiClient.exportLogs = async () => {
+    const r = await fetch("/api/export-logs", { method: "POST" }); return r.json();
+  };
+
   // ⚙ 공유박스 보안옵션 — 비번(4~8 영숫자, ""=제거) + 올리기. (2026-06-04 칸5-D)
   //   opts: { password?: string, allow_upload?: boolean } — 준 칸만 변경.
   apiClient.setShareOptions = async (idLike, opts = {}) => {

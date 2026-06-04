@@ -358,6 +358,16 @@ export const docListView = {
     _items = []; _page = 1; _hasMore = true; _loading = false; _chip = "all";
     _render();                 // 빈 상태 즉시
     await _loadMore();
+    // 🔴 칸5-S-4: 전역 0개면 히어로(온보딩)로 — 음악/문서도 dead-end 방지. 분류만 비면 기존 메시지.
+    if ((_items || []).length === 0) {
+      let total = 0;
+      try { const m = await apiClient.getMeta(); total = m.total || 0; } catch (_) {}
+      if (total === 0) {
+        const { viewRouter } = await import("../core/view-router.js");
+        await viewRouter.switch("import", { empty: true });
+        return;
+      }
+    }
     _render();
   },
   unmount() {

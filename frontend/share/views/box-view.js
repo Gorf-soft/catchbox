@@ -1,137 +1,292 @@
 /**
- * views/box-view.js — 📦 내 박스 (출처 폴더 목록). 2026-06-02.
+ * views/box-view.js — 📦 내 박스 = 탐색기 드릴다운 (네이버 마이박스 "내 파일" 식). 칸5-S-5 (2026-06-05).
  *
- * 한 칸씩(사용자 결정): _평면 출처 목록 먼저_. 갈래A(하위 폴더트리 드릴다운)는 다음 칸.
- *   등록된 출처(받은파일함/나와의채팅/추가폴더) + 박스별 장수 + 연결 여부.
- *   열기 → setLocalFilter({source:id}) + grid / 제거 → removeSource(인덱스만, 원본 불변) /
- *   ＋폴더 추가 → pick_folder + addSource.
- *   기본 소스(받은파일함/나와의채팅)는 제거 버튼 숨김(부팅 시 재등록되므로).
- *
- * 백엔드 신규 0에 가까움 — get_sources/count_items/remove_source/add_source 기존 재사용.
+ * 루트 = 등록된 출처(받은파일함/채팅/연결 폴더) 폴더 목록 + ＋폴더 추가.
+ * 폴더 클릭 → 그 안의 하위폴더 + 파일 (rel 기반 드릴다운, breadcrumb 으로 상위 이동).
+ * 파일 = 체크박스 선택(전체/개별) → 하단 바(공유박스 만들기·즐겨찾기·다운로드·삭제) = shareCart 재사용.
+ *   파일 클릭(체크 아님): 사진·영상 = 앱 내 풀스크린 / 문서·음악·기타 = 윈도우 기본앱.
+ * 정렬 = 폴더 먼저 + 최신순(mtime). 리스트 보기 한 가지. (PC 환경 — 탐색기 기능은 윈도우가 담당)
  */
 
 import { apiClient } from "../core/api-client.js";
 import { viewRouter } from "../core/view-router.js";
-import { setLocalFilter } from "../core/local-adapter.js";
+import { shareCart } from "../core/share-cart.js";
+import { stateStore } from "../core/state-store.js";
 
 let _container = null;
+let _src = null;     // 현재 소스 {id,label,path} (null=루트). 모듈 보존 → 풀스크린 복귀 시 위치 유지.
+let _dir = "";       // 현재 상대 폴더
+let _unsub = null;
+let _folders = [];   // 현재 폴더 목록 (ids 포함 — 폴더 선택용)
+let _files = [];     // 현재 파일 목록
+
+function _folderSelected(f) {
+  return (f.ids || []).length > 0 && f.ids.every(id => shareCart.has(String(id)));
+}
+function _allSelected() {
+  const n = _files.length + _folders.length;
+  if (n === 0) return false;
+  return _files.every(it => shareCart.has(String(it.id))) && _folders.every(_folderSelected);
+}
+
+function _extChip(filename) {
+  const m = /\.([^.\\/]+)$/.exec(filename || "");
+  const ext = (m ? m[1] : "FILE").toUpperCase().slice(0, 4);
+  return `<span class="bx-ext">${_esc(ext)}</span>`;
+}
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[c]));
 }
-function _fmtCount(n) { return (n || 0).toLocaleString("ko-KR") + "장"; }
-
-// 폴더 추가 실패 사유 → 안내 메시지 (중첩 출처 거부 포함).
-function _addErrMsg(r) {
-  const e = r && r.error;
-  if (e === "inside_existing")   return `‘${r.label}’ 박스에 이미 포함된 폴더예요`;
-  if (e === "contains_existing") return `이미 추가된 ‘${r.label}’ 를 포함하는 폴더예요`;
-  if (e === "not_a_dir")         return "폴더가 아니에요";
-  return "폴더 추가 실패";
+function _toast(m) { try { window.cbxToast && window.cbxToast(m); } catch (_) {} }
+function _navActive() {
+  document.querySelectorAll(".cbx-nav-item").forEach(b =>
+    b.classList.toggle("is-active", b.dataset.id === "box"));
+}
+function _fmtSize(n) {
+  n = n || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " MB";
+  return (n / 1024 / 1024 / 1024).toFixed(2) + " GB";
+}
+function _fmtDate(sec) {
+  if (!sec) return "";
+  try {
+    const d = new Date(sec * 1000);
+    const p = (x) => String(x).padStart(2, "0");
+    return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
+  } catch (_) { return ""; }
 }
 
-// #cbx-toast 재사용 (local-shell.css 정의, 로컬 모드에만 로드됨).
-function _toast(msg) {
-  let t = document.getElementById("cbx-toast");
-  if (!t) { t = document.createElement("div"); t.id = "cbx-toast"; document.body.appendChild(t); }
-  t.textContent = msg;
-  t.classList.add("show");
-  clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.remove("show"), 1600);
-}
-
-function _ico(s) {
-  if (!s.exists) return "⚠️";
-  if (s.isDefault) return (s.label && s.label.indexOf("채팅") >= 0) ? "💬" : "📥";
-  return "📁";
-}
-
-async function _render() {
-  if (!_container) return;
+// ── 루트: 출처 폴더 목록 ──────────────────────────────────────
+async function _renderRoot() {
   let data = { sources: [] };
-  try { data = await apiClient.getSources(); }
-  catch (e) { console.warn("[box] load failed", e); }
-  const sources = (data && data.sources) || [];
-
-  const rows = sources.map((s) => {
-    const warn = s.exists ? "" : `<span class="cbx-box-warn">연결 안 됨</span>`;
-    const removeBtn = s.isDefault
-      ? ""
-      : `<button class="cbx-box-btn cbx-box-remove" data-id="${s.id}" type="button">제거</button>`;
-    return `
-      <div class="cbx-box-row${s.exists ? "" : " is-missing"}">
-        <div class="cbx-box-ico">${_ico(s)}</div>
-        <div class="cbx-box-main">
-          <div class="cbx-box-label">${_esc(s.label)}${warn}</div>
-          <div class="cbx-box-path">${_esc(s.path)}</div>
-        </div>
-        <div class="cbx-box-count">${s.exists ? _fmtCount(s.count) : "—"}</div>
-        <div class="cbx-box-acts">
-          <button class="cbx-box-btn cbx-box-open" data-id="${s.id}" type="button">열기</button>
-          ${removeBtn}
-        </div>
-      </div>`;
-  }).join("");
-
-  _container.innerHTML = `
-    <div class="cbx-box-view">
-      <div class="cbx-box-head">
-        <h2 class="cbx-box-title">📦 내 박스</h2>
-        <button class="cbx-box-add" id="cbx-box-add" type="button">＋ 폴더 추가</button>
+  try { data = await apiClient.getSources(); } catch (e) {}
+  const srcs = (data && data.sources) || [];
+  const rows = srcs.map(s => `
+    <div class="bx-row bx-folder" data-src="${s.id}" data-label="${_esc(s.label)}" data-path="${_esc(s.path)}">
+      <span class="bx-ico">📁</span>
+      <div class="bx-main">
+        <div class="bx-name">${_esc(s.label)}${s.exists ? "" : ` <span class="bx-warn">연결 안 됨</span>`}</div>
+        <div class="bx-sub">${_esc(s.path)}</div>
       </div>
-      <div class="cbx-box-list">${rows || `<div class="cbx-box-empty">등록된 출처가 없어요.<br>＋ 폴더 추가로 시작해 보세요.</div>`}</div>
-      <div class="cbx-box-foot">제거해도 원본 파일은 그대로예요 — 목록(인덱스)에서만 빠집니다.</div>
+      <div class="bx-meta">${s.count || 0}개</div>
+      <div class="bx-acts">
+        <button class="bx-share" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더를 공유박스로 만들기">🔗 공유박스 만들기</button>
+        ${s.isDefault ? "" : `<button class="bx-rm" data-id="${s.id}" type="button" title="연결 해제">🗑️</button>`}
+      </div>
+    </div>`).join("");
+  _container.innerHTML = `
+    <div class="bx-view">
+      <div class="bx-head">
+        <h2 class="bx-title">📦 내 박스</h2>
+        <button class="bx-add" id="bx-add" type="button">＋ 폴더 추가</button>
+      </div>
+      <div class="bx-list">${rows || `<div class="bx-empty">등록된 폴더가 없어요.<br>＋ 폴더 추가로 시작해 보세요.</div>`}</div>
+      <div class="bx-foot">폴더는 경로만 연결돼요 (복사 0, 원본 그대로). 연결 해제해도 원본 파일은 안 지워져요.</div>
     </div>`;
-
-  _bind();
+  _bindRoot();
 }
 
-function _bind() {
-  if (!_container) return;
-
-  _container.querySelectorAll(".cbx-box-open").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const id = Number(b.dataset.id);
-      setLocalFilter({ source: id, type: null });   // 해당 박스 전체 타입
-      document.body.dataset.hubView = "";
-      await viewRouter.switch("grid");
-      window.scrollTo({ top: 0 });
-    });
-  });
-
-  _container.querySelectorAll(".cbx-box-remove").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const id = Number(b.dataset.id);
-      if (!confirm("이 출처를 목록에서 제거할까요?\n원본 파일은 그대로예요 (목록에서만 빠집니다).")) return;
-      try {
-        const r = await apiClient.removeSource(id);
-        _toast(r && r.ok ? "출처를 제거했어요 (원본 그대로)" : "제거 실패");
-      } catch (e) { console.warn("[box] remove failed", e); _toast("제거 실패"); }
+function _bindRoot() {
+  _container.querySelector("#bx-add")?.addEventListener("click", _pickFolder);
+  _container.querySelectorAll(".bx-folder").forEach(row => {
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".bx-rm") || e.target.closest(".bx-share")) return;
+      _src = { id: Number(row.dataset.src), label: row.dataset.label, path: row.dataset.path };
+      _dir = "";
       _render();
     });
   });
+  // 🔗 폴더 통째 공유박스 만들기 (기본폴더 포함) — 즐겨찾기 없이 폴더를 바로 공유. (2026-06-05)
+  _container.querySelectorAll(".bx-share").forEach(b => b.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const sid = b.dataset.id, label = b.dataset.label;
+    b.disabled = true;
+    let ids = [];
+    try { const r = await apiClient.getSourceItemIds(sid); ids = (r && r.ids) || []; }
+    catch (_) {}
+    b.disabled = false;
+    if (!ids.length) { _toast("빈 폴더예요 — 공유할 파일이 없어요"); return; }
+    if (window.cbxOpenShareCreate) window.cbxOpenShareCreate(ids, label);
+    else _toast("공유박스 만들기를 열 수 없어요");
+  }));
+  _container.querySelectorAll(".bx-rm").forEach(b => b.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (!confirm("이 폴더 연결을 해제할까요?\n원본 파일은 그대로예요 (목록에서만 빠집니다).")) return;
+    try { await apiClient.removeSource(b.dataset.id); _toast("연결을 해제했어요"); }
+    catch (e) { _toast("해제 실패"); }
+    _renderRoot();
+  }));
+}
 
-  const addBtn = _container.querySelector("#cbx-box-add");
-  if (addBtn) addBtn.addEventListener("click", async () => {
-    if (!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder)) {
-      _toast("폴더 선택은 앱에서만 돼요"); return;
-    }
-    let path = null;
-    try { path = await window.pywebview.api.pick_folder("출처 폴더 선택"); }
-    catch (e) { console.warn("[box] pick_folder failed", e); }
-    if (!path) return;   // 취소
-    _toast("폴더 추가 중…");
-    try {
-      const r = await apiClient.addSource(path);
-      _toast(r && r.ok ? `‘${r.label}’ 추가됨 (${r.scanned}장)` : _addErrMsg(r));
-    } catch (e) { console.warn("[box] addSource failed", e); _toast("폴더 추가 실패"); }
-    _render();   // 목록 갱신 (새 박스 등장)
+async function _pickFolder() {
+  if (!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder)) {
+    _toast("폴더 선택은 앱에서만 돼요"); return;
+  }
+  let path = null;
+  try { path = await window.pywebview.api.pick_folder("폴더 선택"); } catch (e) {}
+  if (!path) return;
+  _toast("폴더 추가 중…");
+  try {
+    const r = await apiClient.addSource(path);
+    if (r && r.ok) { _toast(`‘${r.label}’ 추가됨 (${r.scanned}개)`); _renderRoot(); }
+    else if (r && r.error === "inside_existing") _toast("이미 포함된 폴더예요");
+    else if (r && r.error === "contains_existing") _toast("이미 추가된 폴더를 포함해요");
+    else _toast(r && r.error === "not_a_dir" ? "폴더가 아니에요" : "폴더 추가 실패");
+  } catch (e) { _toast("폴더 추가 실패"); }
+}
+
+// ── 폴더 안: 하위폴더 + 파일 ──────────────────────────────────
+async function _renderFolder() {
+  let d = {};
+  try { d = await apiClient.browse(_src.id, _dir); } catch (e) {}
+  if (!d || !d.ok) { _src = null; _dir = ""; _renderRoot(); return; }
+  const folders = d.folders || [];
+  const files = d.files || [];
+  _folders = folders; _files = files;
+
+  let crumb = `<button class="bx-crumb" data-crumb="__root">📦 내 박스</button>`
+    + ` › <button class="bx-crumb" data-crumb="">${_esc(_src.label)}</button>`;
+  (d.breadcrumb || []).forEach(c => {
+    crumb += ` › <button class="bx-crumb" data-crumb="${_esc(c.dir)}">${_esc(c.name)}</button>`;
+  });
+
+  const folderRows = folders.map((f, i) => `
+    <div class="bx-row bx-folder" data-dir="${_esc((_dir ? _dir + "/" : "") + f.name)}">
+      <label class="bx-check"><input type="checkbox" class="bx-cb-folder" data-idx="${i}" ${_folderSelected(f) ? "checked" : ""}></label>
+      <span class="bx-ico">📁</span>
+      <div class="bx-main"><div class="bx-name">${_esc(f.name)}</div></div>
+      <div class="bx-meta">${f.count}개</div>
+      <div class="bx-meta bx-date">${_fmtDate(f.mtime)}</div>
+    </div>`).join("");
+
+  const fileRows = files.map(it => {
+    const id = String(it.id);
+    const media = (it.type === "photo" || it.type === "video");
+    const ico = media
+      ? `<img class="bx-thumb" src="${_esc(it.thumbUrl)}" alt="" loading="lazy">`
+      : (it.type === "audio"
+          ? `<span class="bx-ico">🎵</span>`
+          : _extChip(it.filename));   // 문서·기타 = 확장자 칩 (📎 폐기)
+    return `
+    <div class="bx-row bx-file" data-id="${id}" data-type="${it.type}">
+      <label class="bx-check"><input type="checkbox" class="bx-cb" data-id="${id}" ${shareCart.has(id) ? "checked" : ""}></label>
+      ${ico}
+      <div class="bx-main"><div class="bx-name">${_esc(it.filename)}</div></div>
+      <div class="bx-meta">${_fmtSize(it.size)}</div>
+      <div class="bx-meta bx-date">${_fmtDate(it.mtime)}</div>
+    </div>`;
+  }).join("");
+
+  const hasItems = (folders.length + files.length) > 0;
+  _container.innerHTML = `
+    <div class="bx-view">
+      <div class="bx-crumbs">${crumb}</div>
+      ${hasItems ? `<label class="bx-selall"><input type="checkbox" id="bx-selall" ${_allSelected() ? "checked" : ""}> 전체 선택</label>` : ""}
+      <div class="bx-list">
+        ${folderRows}${fileRows}
+        ${(folders.length + files.length) === 0 ? `<div class="bx-empty">빈 폴더예요.</div>` : ""}
+      </div>
+    </div>`;
+  _bindFolder(files);
+}
+
+function _bindFolder(files) {
+  _container.querySelectorAll(".bx-crumb").forEach(b => b.addEventListener("click", () => {
+    const c = b.dataset.crumb;
+    if (c === "__root") { _src = null; _dir = ""; _render(); return; }
+    _dir = c; _render();
+  }));
+  // 폴더: 이름/행 클릭=드릴다운 (체크박스는 제외)
+  _container.querySelectorAll(".bx-folder[data-dir]").forEach(row =>
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".bx-check")) return;
+      _dir = row.dataset.dir; _render();
+    }));
+  // 파일: 이름/행 클릭=열기 (체크박스 제외)
+  _container.querySelectorAll(".bx-file").forEach(row => {
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".bx-check")) return;
+      _openFile(row.dataset.id, row.dataset.type, files);
+    });
+  });
+  // 개별 파일 선택
+  _container.querySelectorAll(".bx-cb").forEach(cb => cb.addEventListener("change", () => {
+    const id = cb.dataset.id;
+    if (cb.checked) { shareCart.setMode(true); shareCart.add(id); }
+    else shareCart.remove(id);
+    _syncSelAll();
+  }));
+  // 폴더 선택 = 하위 전체 item id 토글
+  _container.querySelectorAll(".bx-cb-folder").forEach(cb => cb.addEventListener("change", () => {
+    const f = _folders[Number(cb.dataset.idx)];
+    if (!f) return;
+    if (cb.checked) { shareCart.setMode(true); (f.ids || []).forEach(id => shareCart.add(String(id))); }
+    else (f.ids || []).forEach(id => shareCart.remove(String(id)));
+    _syncSelAll();
+  }));
+  // 전체 선택 = 파일 + 폴더(하위 전체)
+  const selAll = _container.querySelector("#bx-selall");
+  if (selAll) selAll.addEventListener("change", () => {
+    const on = selAll.checked;
+    if (on) shareCart.setMode(true);
+    files.forEach(it => on ? shareCart.add(String(it.id)) : shareCart.remove(String(it.id)));
+    _folders.forEach(f => (f.ids || []).forEach(id => on ? shareCart.add(String(id)) : shareCart.remove(String(id))));
   });
 }
 
+function _syncSelAll() {
+  const selAll = _container && _container.querySelector("#bx-selall");
+  if (selAll) selAll.checked = _allSelected();
+}
+
+// 파일 열기: 미디어=앱 내 풀스크린 / 그 외=윈도우 기본앱
+async function _openFile(id, type, files) {
+  if (type === "photo" || type === "video") {
+    const media = (files || []).filter(it => it.type === "photo" || it.type === "video");
+    const list = media.map(it => ({
+      id: String(it.id), path: String(it.id), type: it.type,
+      filename: it.filename, size: it.size, isFavorite: !!it.isFavorite,
+    }));
+    const idx = Math.max(0, list.findIndex(p => p.id === String(id)));
+    window._gridState = list;
+    stateStore.set({ photos: list, hasMore: false });
+    await viewRouter.switch("fullscreen", { startIdx: idx, returnView: "box" });
+  } else {
+    try { const r = await apiClient.openFile(id); if (!(r && r.ok)) _toast("열 수 없어요"); }
+    catch (e) { _toast("열 수 없어요"); }
+  }
+}
+
+function _render() {
+  if (!_container) return;
+  _navActive();
+  if (_src) _renderFolder(); else _renderRoot();
+}
+
 export const boxView = {
-  mount(container) { _container = container; _render(); },
-  unmount() { if (_container) { _container.innerHTML = ""; _container = null; } },
+  mount(container, state, params = {}) {
+    _container = container;
+    // 🔴 항상 첫 페이지(루트)에서 시작 — 단, 사진 보고 풀스크린에서 돌아온 경우(restore)만 위치 유지. (2026-06-05)
+    if (!params || !params.restore) { _src = null; _dir = ""; }
+    _unsub = shareCart.subscribe(() => {
+      if (!_container || !_src) return;
+      const ids = shareCart.ids();
+      _container.querySelectorAll(".bx-cb").forEach(cb => { cb.checked = ids.includes(cb.dataset.id); });
+      _container.querySelectorAll(".bx-cb-folder").forEach(cb => {
+        const f = _folders[Number(cb.dataset.idx)];
+        cb.checked = !!(f && _folderSelected(f));
+      });
+      _syncSelAll();
+    });
+    _render();
+  },
+  unmount() {
+    if (_unsub) { try { _unsub(); } catch (_) {} _unsub = null; }
+    if (_container) { _container.innerHTML = ""; _container = null; }
+  },
 };

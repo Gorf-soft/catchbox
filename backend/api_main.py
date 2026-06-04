@@ -123,8 +123,8 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
     🔴 파일만(폴더는 '폴더 선택'=경로참조). 동명 ' (n)'. 저장 후 프론트가 rescan. (2026-06-03)"""
     import shutil
     try:
-        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
-        inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+        from backend.mobile_transfer import get_transfer_base   # 칸5-S-3: 설정 경로 반영
+        inbox = Path(get_transfer_base("default"))
     except Exception:
         inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
     try:
@@ -168,8 +168,8 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
     import shutil
     from backend.hub_scan import add_and_scan
     try:
-        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
-        inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+        from backend.mobile_transfer import get_transfer_base   # 칸5-S-3: 설정 경로 반영
+        inbox = Path(get_transfer_base("default"))
     except Exception:
         inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
     try:
@@ -639,18 +639,39 @@ async def main_bulk_favorite(
     ids: list = Body(...),
     value: bool = Body(True),
 ):
-    """⭐ 여러 항목 _일괄_ 즐겨찾기 추가/해제. 선택(다중) → 즐겨찾기 액션. (2026-06-03)"""
+    """⭐ 여러 항목 _일괄_ 즐겨찾기 추가/해제. 선택(다중) → 즐겨찾기 액션. (2026-06-03)
+    🔴 2026-06-05: 즐겨찾기 = 사진·영상 앨범 전용. _추가(value=True)_ 시 미디어만 별표,
+       문서·음악·기타는 건너뜀(skipped). 해제(value=False)는 종류 무관(정리용)."""
     idx = _get_index(request)
     n = 0
+    skipped = 0
     for raw in (ids or []):
         try:
             iid = int(raw)
         except (TypeError, ValueError):
             continue
-        if idx.get_item(iid):
-            idx.set_favorite(iid, value)
-            n += 1
-    return {"ok": True, "count": n, "isFavorite": bool(value)}
+        it = idx.get_item(iid)
+        if not it:
+            continue
+        if value and it.get("type") not in ("photo", "video"):
+            skipped += 1
+            continue
+        idx.set_favorite(iid, value)
+        n += 1
+    return {"ok": True, "count": n, "skipped": skipped, "isFavorite": bool(value)}
+
+
+@router.get("/main/source-items")
+async def main_source_items(request: Request, source: int = Query(...)):
+    """출처(폴더) 통째 공유 — 그 폴더의 _모든_ 비숨김 item id. 내 박스 '공유박스 만들기'용.
+    (사용자 흐름: 공유할 폴더 등록 → 그 폴더를 공유박스로. 즐겨찾기 불필요.) 2026-06-05"""
+    idx = _get_index(request)
+    s = idx.get_source(source)
+    if not s:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    items = idx.list_items_for_source(source)   # 비숨김만
+    ids = [it["id"] for it in items]
+    return {"ok": True, "ids": ids, "count": len(ids), "label": s.get("label")}
 
 
 @router.get("/main/durations")
@@ -877,7 +898,7 @@ async def main_sources(request: Request):
         )
         default_labels = {DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME}
     except Exception:
-        default_labels = {"받은파일함", "나와의 채팅"}
+        default_labels = {"받은파일함", "채팅"}
 
     out = []
     for s in idx.get_sources():
@@ -897,6 +918,61 @@ async def main_sources(request: Request):
             "lastScanned": s.get("last_scanned_at"),
         })
     return {"ok": True, "sources": out}
+
+
+@router.get("/main/browse")
+async def main_browse(request: Request, source: int = Query(...), dir: str = Query("")):
+    """📦 내 박스 탐색기 드릴다운 — 소스의 특정 폴더(dir) _직속_ 하위폴더 + 파일. (칸5-S-5)
+    rel(상대경로) 기반 레벨 계산. 폴더 먼저 + 최신순(mtime desc)."""
+    idx = _get_index(request)
+    s = idx.get_source(source)
+    if not s:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    cur = (dir or "").replace("\\", "/").strip("/")
+    prefix = (cur + "/") if cur else ""
+    items = idx.list_items_for_source(source)
+    folders = {}   # name -> {count, mtime}
+    files = []
+    for it in items:
+        rel = (it.get("rel") or "").replace("\\", "/").strip("/")
+        if cur:
+            if not (rel == cur or rel.startswith(prefix)):
+                continue
+            sub = rel[len(prefix):] if rel.startswith(prefix) else ""
+        else:
+            sub = rel
+        if "/" in sub:
+            top = sub.split("/", 1)[0]
+            f = folders.setdefault(top, {"count": 0, "mtime": 0, "ids": []})
+            f["count"] += 1
+            f["mtime"] = max(f["mtime"], int(it.get("mtime") or 0))
+            f["ids"].append(it["id"])   # 폴더 선택용 — 하위 전체 item id (재귀)
+        elif sub:
+            files.append(it)
+    folder_list = sorted(
+        [{"name": n, "count": v["count"], "mtime": v["mtime"], "ids": v["ids"]}
+         for n, v in folders.items()],
+        key=lambda x: x["mtime"], reverse=True)
+    files.sort(key=lambda it: int(it.get("mtime") or 0), reverse=True)
+    file_list = [{
+        "id": it["id"], "filename": it.get("filename"), "type": it.get("type"),
+        "size": it.get("size") or 0, "mtime": it.get("mtime") or 0,
+        "isFavorite": bool(it.get("is_favorite")),
+        "thumbUrl": f"/api/main/thumb?id={it['id']}",
+    } for it in files]
+    parts = cur.split("/") if cur else []
+    crumbs, acc = [], []
+    for p in parts:
+        acc.append(p)
+        crumbs.append({"name": p, "dir": "/".join(acc)})
+    return {
+        "ok": True,
+        "source": {"id": s["id"], "label": s.get("label"), "path": s.get("path")},
+        "dir": cur,
+        "breadcrumb": crumbs,
+        "folders": folder_list,
+        "files": file_list,
+    }
 
 
 @router.post("/main/remove-source")
@@ -1047,8 +1123,10 @@ async def main_share_options(request: Request, id: int = Body(...),
 
 
 @router.post("/main/share/remove")
-async def main_share_remove(request: Request, id: int = Body(...)):
-    """공유박스 삭제 — 가상 묶음만 제거. 🔴 원본 파일·인덱스 0 영향."""
+async def main_share_remove(request: Request, id: int = Body(..., embed=True)):
+    """공유박스 삭제 — 가상 묶음만 제거. 🔴 원본 파일·인덱스 0 영향.
+    ⚠️ embed=True 필수 — body 파라미터가 id 하나뿐이라, 없으면 FastAPI 가 본문을
+       {"id":N} 가 아니라 벌거벗은 N 으로 기대 → 422 (삭제 실패 버그, 2026-06-05 fix)."""
     idx = _get_index(request)
     s = idx.get_share(id)
     if not s:
@@ -1245,10 +1323,11 @@ def safe_box_folder(name: str) -> str:
 
 def box_upload_dirs(s: dict):
     """게스트 업로드 저장 경로 = (받은파일함 root, 받은파일함/{박스이름}/).
-    🔴 박스별 분리: 친구·가족·지인 업로드가 섞이지 않게 + 폴더째 정리 용이. (칸5-D-3)"""
+    🔴 박스별 분리: 친구·가족·지인 업로드가 섞이지 않게 + 폴더째 정리 용이. (칸5-D-3)
+    🔴 칸5-S-3: 설정의 받은파일함 경로(get_transfer_base)를 따름 (외장하드 등 반영)."""
     try:
-        from backend.mobile_transfer import _default_base, DEFAULT_INBOX_FOLDER_NAME
-        root_inbox = Path(_default_base()) / DEFAULT_INBOX_FOLDER_NAME
+        from backend.mobile_transfer import get_transfer_base
+        root_inbox = Path(get_transfer_base("default"))
     except Exception:
         root_inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
     return root_inbox, root_inbox / safe_box_folder(s.get("name"))

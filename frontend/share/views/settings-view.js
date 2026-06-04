@@ -1,0 +1,197 @@
+/**
+ * views/settings-view.js — ⚙ 허브 설정 (칸5-S-2, 2026-06-04).
+ *
+ * tray-view 설정 중 _필요한 것만_ 새 허브에 맞춰 이식:
+ *   📁 저장 경로 (받은파일함 / 채팅 · 변경·기본값)
+ *   ⚙ 시스템 (Windows 자동 실행 / 🔔 알림)
+ *   🎨 화면 (다크/라이트 — 팝오버에서 이관)
+ *   🛠 지원 (로그 내보내기 / 공식 카페)
+ *   ℹ️ 정보 (앱 버전 — 인스톨러 후 정비, 지금은 자리만)
+ */
+
+import { apiClient } from "../core/api-client.js";
+
+let _c = null;
+
+function _esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+function _toast(m) { try { window.cbxToast && window.cbxToast(m); } catch (_) {} }
+
+const CAFE_URL = "https://cafe.naver.com/catchbox";
+
+async function _render() {
+  if (!_c) return;
+  // 데이터 로드 (저장경로 + config)
+  let paths = {}, cfg = {};
+  try { paths = await apiClient.getSavePaths(); } catch (e) {}
+  try { const r = await apiClient.getAppConfig(); cfg = (r && r.config) || {}; } catch (e) {}
+
+  const inboxPath = (paths.default && paths.default.effective) || "—";
+  const chatPath = (paths.chat && paths.chat.effective) || "—";
+  const inboxDefault = !!(paths.default && paths.default.is_default);
+  const chatDefault = !!(paths.chat && paths.chat.is_default);
+  const autostart = !!cfg.autostart_enabled;
+  const notify = cfg.chat_notify_enabled !== false;   // 기본 ON
+  const theme = (document.body.dataset.hubTheme === "light") ? "light" : "dark";
+
+  _c.innerHTML = `
+    <div class="cbx-set-view">
+      <div class="cbx-set-head"><h2 class="cbx-set-title">⚙ 설정</h2></div>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">📁 저장 경로</h3>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">받은파일함</div>
+            <div class="cbx-set-desc">폰 ‘보내기’ · 게스트 올리기 파일이 저장돼요.</div>
+            <div class="cbx-set-path" id="set-path-default">${_esc(inboxPath)}</div>
+          </div>
+          <div class="cbx-set-acts">
+            <button class="cbx-set-btn" data-pick="default" type="button">변경</button>
+            <button class="cbx-set-btn ghost" data-reset="default" type="button" ${inboxDefault ? "style='display:none'" : ""}>기본값</button>
+          </div>
+        </div>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">채팅</div>
+            <div class="cbx-set-desc">채팅으로 주고받은 파일이 저장돼요.</div>
+            <div class="cbx-set-path" id="set-path-chat">${_esc(chatPath)}</div>
+          </div>
+          <div class="cbx-set-acts">
+            <button class="cbx-set-btn" data-pick="chat" type="button">변경</button>
+            <button class="cbx-set-btn ghost" data-reset="chat" type="button" ${chatDefault ? "style='display:none'" : ""}>기본값</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">⚙ 시스템</h3>
+        <label class="cbx-set-row cbx-set-toggle-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">Windows 시작 시 자동 실행</div>
+            <div class="cbx-set-desc">PC 켤 때 캐치박스가 자동으로 트레이에 상주해요.</div>
+          </div>
+          <span class="cbx-switch"><input type="checkbox" id="set-autostart" ${autostart ? "checked" : ""}><span class="cbx-switch-sl"></span></span>
+        </label>
+        <label class="cbx-set-row cbx-set-toggle-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">🔔 채팅 도착 알림</div>
+            <div class="cbx-set-desc">채팅·파일이 도착하면 작업표시줄이 깜빡여요. (창을 가로채지 않아요)</div>
+          </div>
+          <span class="cbx-switch"><input type="checkbox" id="set-notify" ${notify ? "checked" : ""}><span class="cbx-switch-sl"></span></span>
+        </label>
+      </section>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">🎨 화면</h3>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">테마</div>
+            <div class="cbx-set-desc">다크 / 라이트 모드</div>
+          </div>
+          <div class="cbx-set-acts">
+            <button class="cbx-set-seg ${theme === "dark" ? "is-on" : ""}" data-theme="dark" type="button">🌙 다크</button>
+            <button class="cbx-set-seg ${theme === "light" ? "is-on" : ""}" data-theme="light" type="button">☀️ 라이트</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">🛠 지원</h3>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">로그 내보내기</div>
+            <div class="cbx-set-desc">문제가 생겼을 때 로그를 묶어 내보내요. 개발자에게 전달해 주세요.</div>
+          </div>
+          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" id="set-export-logs" type="button">📦 내보내기</button></div>
+        </div>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">📢 공식 카페</div>
+            <div class="cbx-set-desc">사용법·문의·업데이트 소식</div>
+          </div>
+          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" id="set-cafe" type="button">🚀 방문</button></div>
+        </div>
+      </section>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">ℹ️ 정보</h3>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">앱 버전</div>
+            <div class="cbx-set-desc">자동 업데이트는 정식 설치본 출시 후 제공돼요.</div>
+          </div>
+          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" type="button" disabled>준비 중</button></div>
+        </div>
+      </section>
+    </div>`;
+  _bind();
+}
+
+function _bind() {
+  // 저장경로 변경(폴더 선택 대화상자)
+  _c.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", async () => {
+    const kind = b.dataset.pick;
+    b.disabled = true;
+    try {
+      const r = await apiClient.pickSavePath(kind);
+      if (r && r.ok) { _toast("저장 경로를 바꿨어요"); _render(); return; }
+      if (r && r.cancelled) { b.disabled = false; return; }
+      _toast((r && r.error) || "변경 실패"); b.disabled = false;
+    } catch (e) { _toast("변경 실패"); b.disabled = false; }
+  }));
+  // 저장경로 기본값
+  _c.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", async () => {
+    try { const r = await apiClient.resetSavePath(b.dataset.reset);
+      _toast(r && r.ok ? "기본값으로 되돌렸어요" : "실패"); _render();
+    } catch (e) { _toast("실패"); }
+  }));
+  // 자동 실행
+  const auto = _c.querySelector("#set-autostart");
+  if (auto) auto.addEventListener("change", async () => {
+    try { const r = await apiClient.setAutostart(auto.checked);
+      _toast((r && r.success) ? (auto.checked ? "자동 실행 켜짐" : "자동 실행 꺼짐") : "실패");
+    } catch (e) { _toast("실패"); auto.checked = !auto.checked; }
+  });
+  // 알림
+  const notify = _c.querySelector("#set-notify");
+  if (notify) notify.addEventListener("change", async () => {
+    try { await apiClient.setAppConfig({ chat_notify_enabled: notify.checked });
+      _toast(notify.checked ? "알림 켜짐" : "알림 꺼짐");
+    } catch (e) { _toast("실패"); notify.checked = !notify.checked; }
+  });
+  // 테마
+  _c.querySelectorAll("[data-theme]").forEach(b => b.addEventListener("click", () => {
+    const t = b.dataset.theme;
+    try { window.cbxApplyTheme && window.cbxApplyTheme(t); } catch (e) {}
+    _c.querySelectorAll("[data-theme]").forEach(o => o.classList.toggle("is-on", o.dataset.theme === t));
+  }));
+  // 로그 내보내기
+  const elog = _c.querySelector("#set-export-logs");
+  if (elog) elog.addEventListener("click", async () => {
+    elog.disabled = true; elog.textContent = "내보내는 중…";
+    try {
+      const r = await apiClient.exportLogs();
+      if (r && (r.ok || r.success) && r.path) {
+        // 내보낸 파일 위치를 탐색기로 열어줌 (사용자가 바로 찾도록).
+        const folder = String(r.path).replace(/[\\/][^\\/]*$/, "");
+        try { apiClient.openFolder && await apiClient.openFolder(folder); } catch (_) {}
+        _toast("로그를 내보냈어요 — 폴더를 열었어요");
+      } else {
+        _toast("내보내기 실패");
+      }
+    } catch (e) { _toast("내보내기 실패"); }
+    elog.disabled = false; elog.textContent = "📦 내보내기";
+  });
+  // 공식 카페
+  const cafe = _c.querySelector("#set-cafe");
+  if (cafe) cafe.addEventListener("click", () => { try { window.open(CAFE_URL, "_blank"); } catch (e) {} });
+}
+
+export const settingsView = {
+  mount(container) { _c = container; _render(); },
+  unmount() { if (_c) { _c.innerHTML = ""; _c = null; } },
+};

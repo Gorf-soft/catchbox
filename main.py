@@ -2424,36 +2424,35 @@ def _tray_show_window():
 
 
 def _summon_hub_for_chat():
-    """채팅 도착(폰→PC) 시 hub 소환 (2026-06-01).
-    ① 채팅 뷰로 전환(받으면 채팅 보이게) ② 숨김/최소화면 pywebview show()+restore 로
-       _제대로_ 띄움(raw Win32 ShowWindow 의 흰화면 회피) + 전면화, 가려짐이면 작업표시줄 깜빡.
-       이미 앞이면 뷰 전환만."""
+    """채팅 도착(폰→PC, 게스트 박스 업로드) 시 알림 (칸5-S-2 개편).
+    🔴 창을 띄우거나 포커스를 뺏지 _않음_ — 작업표시줄 깜빡(messenger式)만. 사용자가
+       누르면 그때 오고, 포커스 복귀 시 hub 가 자동 rescan → 새 내용 표시.
+    설정 `chat_notify_enabled`(기본 ON)=OFF 면 아무것도 안 함."""
+    # 알림 설정 게이트 (기본 ON)
+    try:
+        if not bool(app_state.config.get("chat_notify_enabled", True)):
+            return
+    except Exception:
+        pass
     win = app_state.webview_window
     if not win:
         return
-    # ① 채팅 뷰 전환 (DOM 은 숨김 상태에도 살아있어 evaluate_js 동작)
+    # 채팅 뷰 전환 (숨김 상태 DOM 도 살아있음 → 다음에 열 때 채팅 보임). 창은 안 띄움.
     try:
         win.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
     except Exception:
         pass
-    # ② 창 상태별 소환
+    # 작업표시줄 깜빡만 (창이 앞이 아니면). show()/restore()/bring_to_front 안 함 = 방해 0.
     try:
         import ctypes
-        from backend.native_notify import _find_catchbox_hwnd, flash_taskbar, bring_to_front
+        from backend.native_notify import _find_catchbox_hwnd, flash_taskbar
         u = ctypes.windll.user32
         hwnd = _find_catchbox_hwnd()
         if not hwnd:
             return
         if int(u.GetForegroundWindow() or 0) == int(hwnd):
-            return  # 이미 앞 — 뷰 전환만으로 충분
-        if (not u.IsWindowVisible(hwnd)) or u.IsIconic(hwnd):
-            try: win.show()       # ★ pywebview show = WebView2 제대로 깨움 (흰화면 방지)
-            except Exception: pass
-            try: win.restore()
-            except Exception: pass
-            bring_to_front("chat")   # 전면화 (raw 는 이미 show 된 뒤라 흰화면 X)
-        else:
-            flash_taskbar()          # 가려짐 → 깜빡 (포커스 안 뺏음)
+            return  # 이미 앞 — 조용히
+        flash_taskbar()
     except Exception as e:
         logger.debug(f"_summon_hub_for_chat failed: {e}")
 

@@ -38,7 +38,7 @@ const NAV_GALLERY = [
   { id: "doc",   ico: "📄", label: "문서", type: "doc",   list: true },
 ];
 const NAV_COLLECT = [
-  { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true } },
+  { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true, type: "media" } },
   { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
   { id: "box",      ico: "📦", label: "내 박스",   view: "box" },
 ];
@@ -83,7 +83,7 @@ function _installShareCartBar() {
       `</div>`;
     document.body.appendChild(bar);
     bar.querySelector(".cbx-cart-clear").addEventListener("click", () => shareCart.clear());
-    bar.querySelector(".cbx-cart-make").addEventListener("click", _openShareCreate);
+    bar.querySelector(".cbx-cart-make").addEventListener("click", () => _openShareCreate());
     bar.querySelector(".cbx-cart-fav").addEventListener("click", _bulkFavorite);
     bar.querySelector(".cbx-cart-download").addEventListener("click", _openDownloadDialog);
     bar.querySelector(".cbx-cart-trash").addEventListener("click", _bulkTrash);
@@ -264,15 +264,20 @@ function _downloadDoneDialog(r) {
   });
 }
 
-// 선택분 일괄 즐겨찾기 추가 — 흰 별 즉시 표시(리로드 없이, 선택은 유지).
+// 선택분 일괄 즐겨찾기 추가 — 🔴 즐겨찾기 = 사진·영상 앨범 전용 (2026-06-05).
+//   미디어만 별표, 파일(문서·음악·기타)은 건너뜀. 미디어가 하나도 없으면 안내만(버튼은 살아있되 헛돌지 않음).
 async function _bulkFavorite() {
   const ids = shareCart.ids();
   if (!ids.length) { _toast("먼저 선택하세요"); return; }
   try {
     const r = await apiClient.bulkSetFavorite(ids, true);
     const n = (r && r.count) || 0;
+    const skipped = (r && r.skipped) || 0;
+    if (n === 0) { _toast("사진·영상만 즐겨찾기할 수 있어요"); return; }
     const idset = new Set(ids.map(String));
-    (window._gridState || []).forEach(p => { if (idset.has(String(p.id))) p.isFavorite = true; });
+    (window._gridState || []).forEach(p => {
+      if (idset.has(String(p.id)) && (p.type === "photo" || p.type === "video")) p.isFavorite = true;
+    });
     document.querySelectorAll(".gv-cell").forEach(el => {
       if (idset.has(String(el.dataset.photoId)) && !el.querySelector(".gv-fav-star")) {
         const star = document.createElement("div");
@@ -280,7 +285,7 @@ async function _bulkFavorite() {
         el.appendChild(star);
       }
     });
-    _toast(`⭐ 즐겨찾기에 추가 · ${n}개`);
+    _toast(skipped ? `⭐ 사진·영상 ${n}개 즐겨찾기 (파일 ${skipped}개 제외)` : `⭐ 즐겨찾기에 추가 · ${n}개`);
   } catch (e) { console.warn("[bulk-fav]", e); _toast("즐겨찾기 실패"); }
 }
 
@@ -330,10 +335,13 @@ function _confirmDialog({ title, body, okLabel = "확인", danger = false, onOk 
   document.addEventListener("keydown", onKey, true);
 }
 
-// 공유박스 만들기 모달 (담은 묶음 → 이름 → /main/share/create)
-function _openShareCreate() {
-  const ids = shareCart.ids();
-  if (!ids.length) { _toast("먼저 담아주세요"); return; }
+// 공유박스 만들기 모달 (묶음 → 이름 → /main/share/create)
+//   idsArg 없으면 = 선택(shareCart) 기반(하단 바). idsArg 주면 = 그 묶음 그대로(내 박스 폴더 통째 공유).
+//   defaultName = 이름 입력 기본값(폴더명 등).
+function _openShareCreate(idsArg, defaultName) {
+  const fromCart = !idsArg;
+  const ids = idsArg && idsArg.length ? idsArg.map(String) : shareCart.ids();
+  if (!ids.length) { _toast(fromCart ? "먼저 담아주세요" : "빈 폴더예요"); return; }
   document.getElementById("cbx-share-modal")?.remove();
   const m = document.createElement("div");
   m.id = "cbx-share-modal";
@@ -349,7 +357,8 @@ function _openShareCreate() {
     `</div>`;
   document.body.appendChild(m);
   const input = m.querySelector(".cbx-sm-input");
-  setTimeout(() => { try { input.focus(); } catch (_) {} }, 30);
+  if (defaultName) input.value = String(defaultName).slice(0, 60);
+  setTimeout(() => { try { input.focus(); input.select(); } catch (_) {} }, 30);
   const close = () => m.remove();
   m.addEventListener("click", (e) => { if (e.target === m) close(); });
   m.querySelector(".cbx-sm-cancel").addEventListener("click", close);
@@ -360,7 +369,7 @@ function _openShareCreate() {
     try {
       const r = await apiClient.createShare(name, ids);
       if (r && r.ok) {
-        shareCart.clear();
+        if (fromCart) shareCart.clear();
         close();
         _toast(`‘${name}’ 공유박스 생성됨 (${r.count}개)`);
         // 만든 박스 바로 보이게 공유박스 메뉴로 이동 (nav 클릭 = _setActive+switch).
@@ -378,6 +387,8 @@ function _openShareCreate() {
     else if (e.key === "Escape") close();
   });
 }
+// 내 박스(폴더 통째 공유)에서 호출 — 폴더의 item id 묶음 + 폴더명.
+try { window.cbxOpenShareCreate = (ids, name) => _openShareCreate(ids, name); } catch (_) {}
 
 // OS 타이틀바 다크/라이트 동기화 (Win32 DWM — Python 브릿지).
 //   pywebview 창에서만 작동, 브라우저(?local=1)는 무시. api 준비 전이면 ready 대기.
@@ -401,6 +412,8 @@ function _applyTheme(theme) {            // 'dark' | 'light'
   // 채팅 iframe(tray-view) 도 같은 테마로 동기화 (마운트 중일 때만 효과). (2026-06-02)
   try { if (window.cbxSyncChatTheme) window.cbxSyncChatTheme(theme); } catch (e) {}
 }
+// 칸5-S-2: 설정 뷰가 테마 변경 시 호출.
+try { window.cbxApplyTheme = _applyTheme; } catch (e) {}
 
 // ＋가져오기 → 폰에서 (QR 모달). 같은 Wi-Fi 폰 카메라로 스캔 → /mobile 진입. (Phase D-2d-2)
 // 창 전체 드롭 오버레이 — 시각만(실제 OS 경로 추출/추가는 pywebview Python _bind_hub_drop_handler).
@@ -533,43 +546,10 @@ export function installLocalShell() {
     setTimeout(() => window.dispatchEvent(new Event("resize")), 220);
   });
 
-  // 설정 팝오버 (테마 선택). 사이드바 overflow:hidden 회피 위해 body 에 부착.
-  const pop = document.createElement("div");
-  pop.className = "cbx-settings-pop";
-  pop.hidden = true;
-  pop.innerHTML =
-    `<div class="cbx-pop-title">화면 테마</div>` +
-    `<button class="cbx-pop-opt" type="button" data-theme="dark"><span class="cbx-nav-ico">🌙</span>다크 모드</button>` +
-    `<button class="cbx-pop-opt" type="button" data-theme="light"><span class="cbx-nav-ico">☀️</span>라이트 모드</button>`;
-  document.body.appendChild(pop);
-
-  const _syncPopActive = () => {
-    const cur = document.body.dataset.hubTheme === "light" ? "light" : "dark";
-    pop.querySelectorAll(".cbx-pop-opt").forEach(o =>
-      o.classList.toggle("is-active", o.dataset.theme === cur));
-  };
-  const _onOutside = (e) => {
-    if (!pop.contains(e.target) && !settingsBtn.contains(e.target)) _closePop();
-  };
-  function _closePop() {
-    pop.hidden = true;
-    document.removeEventListener("mousedown", _onOutside, true);
-  }
-  settingsBtn.addEventListener("click", () => {
-    if (pop.hidden) {
-      _syncPopActive();
-      pop.hidden = false;
-      setTimeout(() => document.addEventListener("mousedown", _onOutside, true), 0);
-    } else {
-      _closePop();
-    }
-  });
-  pop.querySelectorAll(".cbx-pop-opt").forEach(opt => {
-    opt.addEventListener("click", () => {
-      _applyTheme(opt.dataset.theme === "light" ? "light" : "dark");
-      _syncPopActive();
-      _closePop();
-    });
+  // ⚙ 설정 = 전용 뷰 (칸5-S-2: 옛 테마 팝오버 폐기 → 설정 뷰에 테마·저장경로·자동실행·알림 등).
+  settingsBtn.addEventListener("click", async () => {
+    _setActive("settings");
+    await viewRouter.switch("settings");
   });
 
   const _setActive = (id) => {

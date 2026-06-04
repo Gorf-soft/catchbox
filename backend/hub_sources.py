@@ -29,27 +29,41 @@ def register_default_sources(index) -> list[dict]:
         등록된 source 정보 리스트: [{id, label, path}, ...]
         (멱등이라 이미 있으면 기존 id 그대로 반환)
     """
-    # 경로는 _default_base() 로 부모만 얻어 폴더명을 직접 조립한다.
-    #   이유: get_transfer_base() 는 _CONFIG 주입 여부에 따라 동작이 갈림
-    #     (config 없으면 chat 도 base 루트를 반환 → "나와의 채팅" 못 찾음, 2026-06-01 확인).
-    #   기본 2폴더는 항상 ~/Downloads/CatchBox 아래 고정 폴더명이므로 직접 조립이
-    #   config 유무와 무관하게 _항상 정확_. (사용자 지정 경로는 다음 칸에서 별도 처리.)
+    # 칸5-S-3 (2026-06-04): _실효 경로_(get_transfer_base = 설정 반영) 를 소스로 등록.
+    #   설정에서 받은파일함/채팅 경로를 바꾸면 그 경로가 소스가 됨 (config 주입은 부팅 시 완료).
+    #   멱등(add_source INSERT OR IGNORE) → 경로 변경 시 재호출하면 새 경로 소스 추가.
     from backend.mobile_transfer import (
-        _default_base,
+        get_transfer_base,
         DEFAULT_INBOX_FOLDER_NAME,   # "받은파일함"
-        DEFAULT_CHAT_FOLDER_NAME,    # "나와의 채팅"
+        DEFAULT_CHAT_FOLDER_NAME,    # "채팅"
     )
 
-    base = Path(_default_base())
-    registered = []
+    pairs = [
+        (str(get_transfer_base("default")), DEFAULT_INBOX_FOLDER_NAME),
+        (str(get_transfer_base("chat")),    DEFAULT_CHAT_FOLDER_NAME),
+    ]
+    valid_paths = {p for p, _ in pairs}
+    default_labels = {DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME}
 
-    for folder_name in (DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME):
+    # 🔴 칸5-S-3 (싱글톤 이동, 사용자 결정): 받은파일함/채팅 = _하나의 역할_.
+    #   경로를 바꾸면 옛 경로의 기본 소스를 _제거_(이동) → 항상 현재 저장경로 하나씩.
+    #   🔴 원본 파일은 디스크에 그대로 (인덱스에서만 내림 — 갤러리에서 빠짐).
+    try:
+        for s in index.get_sources():
+            if s.get("label") in default_labels and s.get("path") not in valid_paths:
+                index.remove_source(s["id"])
+                logger.info("[hub] 기본 소스 이동 — 옛 경로 인덱스 제거: %s (%s)",
+                            s.get("path"), s.get("label"))
+    except Exception as e:
+        logger.warning("[hub] 기본 소스 싱글톤 정리 실패: %s", e)
+
+    registered = []
+    for folder, label in pairs:
         try:
-            folder = base / folder_name
-            sid = index.add_source(str(folder), folder_name)
-            registered.append({"id": sid, "label": folder_name, "path": str(folder)})
-            logger.info("[hub] default source #%s %s: %s", sid, folder_name, folder)
+            sid = index.add_source(folder, label)
+            registered.append({"id": sid, "label": label, "path": folder})
+            logger.info("[hub] default source #%s %s: %s", sid, label, folder)
         except Exception as e:
-            logger.warning("[hub] %s source 등록 실패: %s", folder_name, e)
+            logger.warning("[hub] %s source 등록 실패: %s", label, e)
 
     return registered

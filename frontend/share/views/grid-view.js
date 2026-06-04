@@ -11,11 +11,11 @@
  */
 
 import { apiClient }       from "../core/api-client.js";
+import { getLocalFilter }  from "../core/local-adapter.js";
 import { floatingMenu }    from "../core/floating-menu.js";
 import { thumbGridCell }   from "../components/thumb-grid-cell.js";
 import { justifiedLayout } from "../core/justified-layout.js";
 import { shareCart }       from "../core/share-cart.js";
-import { getLocalFilter }  from "../core/local-adapter.js";
 
 // 로컬 hub 에서만 ＋담기 노출 (게스트 격자엔 없음)
 const _isLocalHub = () => document.body.classList.contains("cbx-local");
@@ -457,6 +457,20 @@ export const gridView = {
     }
     window._gridState = initial;
     _appendCells(container, state.get("token"), state.get("key"), initial, state);
+
+    // 🔴 칸5-S-4: 빈 화면 규칙 — 로컬 허브가 _전역 0개_ 면 히어로(온보딩)로,
+    //   콘텐츠는 있는데 _이 분류만_ 0개면 간단 안내. (빈 검은 화면 dead-end 제거.)
+    if (!restoring && initial.length === 0 && _isLocalHub()) {
+      let total = 0;
+      try { const m = await apiClient.getMeta(); total = m.total || 0; } catch (_) {}
+      if (total === 0) {
+        const { viewRouter } = await import("../core/view-router.js");
+        await viewRouter.switch("import", { empty: true });
+        return;
+      }
+      const gridEl = container.querySelector(".gv-grid");
+      if (gridEl) gridEl.innerHTML = `<div class="gv-empty-msg">이 분류엔 아직 항목이 없어요.</div>`;
+    }
 
     if (!_hasMore) {
       const endEl = container.querySelector("#gv-end");

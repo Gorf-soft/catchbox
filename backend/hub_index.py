@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -196,6 +196,17 @@ class HubIndex:
                 except Exception as e:
                     # 이미 컬럼 존재(부분 마이그레이션 재실행 등) = 무해.
                     logger.debug("hub_index migrate v2 skip: %s (%s)", ddl, e)
+        if from_version < 3:
+            # 칸5-S-7 (2026-06-05 사용자 결정): 즐겨찾기 = _사진·영상 앨범_ 전용으로 회귀.
+            #   파일·폴더 즐겨찾기 폐지. 옛 '폴더 통째 즐겨찾기'로 빌드/dist 폴더가 통째
+            #   별표돼 쏟아진 사고 정리 → _비미디어_ 즐겨찾기만 해제 (사진·영상 별표는 보존).
+            #   ⚠️ is_favorite 플래그만 0 — 파일·원본·인덱스 불변. 언제든 다시 별표 가능.
+            try:
+                n = c.execute("UPDATE items SET is_favorite=0 "
+                              "WHERE is_favorite=1 AND type NOT IN ('photo','video')").rowcount
+                logger.info("hub_index v3: cleared %s non-media favorites (album-only model)", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v3 skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -221,6 +232,15 @@ class HubIndex:
         with self._conn() as c:
             row = c.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
             return dict(row) if row else None
+
+    def list_items_for_source(self, source_id: int) -> list[dict]:
+        """소스의 _모든_ 비숨김 item (rel 기반 탐색기 트리 구성용). 칸5-S-5."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, rel, filename, type, size, mtime, taken_at, is_favorite "
+                "FROM items WHERE source_id=? AND is_hidden=0",
+                (source_id,)).fetchall()
+            return [dict(r) for r in rows]
 
     def remove_source(self, source_id: int) -> int:
         """폴더 등록 해제. items 는 FK CASCADE 로 함께 제거 (인덱스만 — 원본 파일 불변)."""

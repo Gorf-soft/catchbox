@@ -39,6 +39,7 @@
   color: var(--cb-sub);
   margin-bottom: 12px;
 }
+.gv-empty-msg { text-align: center; color: var(--cb-sub); font-size: 14px; padding: 64px 20px; }
 .gv-badge {
   display: inline-block;
   padding: 4px 12px;

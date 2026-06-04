@@ -58,12 +58,30 @@ async function _pickFolder() {
 
 export const importView = {
   async mount(container, state, params = {}) {
-    const empty = !!params.empty;
+    let empty = !!params.empty;
+    // 칸5-S-4: 가져오기 메뉴로 들어와도 허브가 전역 0개면 히어로 노출 (첫인상 일관).
+    if (!empty) {
+      try { const m = await apiClient.getMeta(); if ((m.total || 0) === 0) empty = true; }
+      catch (_) {}
+    }
     _navActive("import");
+    // 🔴 칸5-S-4 (2026-06-04): 첫 인상 = 히어로/튜토리얼 (보여줄 사진 0개일 때).
+    const heroHtml = empty ? `
+        <div class="ivh-hero">
+          <div class="ivh-badge">CatchBox</div>
+          <h1 class="ivh-headline">내 PC가,<br>우리 가족의 클라우드</h1>
+          <p class="ivh-tagline">사진·영상·파일을 폰과 PC 사이로 1초 만에.<br>무제한 · 무압축 · 무광고 — 내 컴퓨터가 곧 서버.</p>
+          <div class="ivh-features">
+            <div class="ivh-feat"><span class="ivh-feat-ico">📱</span><div class="ivh-feat-t">폰↔PC 1초 전송</div><div class="ivh-feat-d">10코어 가속, 원본 그대로</div></div>
+            <div class="ivh-feat"><span class="ivh-feat-ico">🔗</span><div class="ivh-feat-t">공유박스</div><div class="ivh-feat-d">링크로 가족·친구와 · 비번·올리기</div></div>
+            <div class="ivh-feat"><span class="ivh-feat-ico">💬</span><div class="ivh-feat-t">채팅</div><div class="ivh-feat-d">나에게 보내기처럼 빠른 메모·파일</div></div>
+          </div>
+        </div>` : "";
     container.innerHTML = `
-      <div class="iv-root">
+      <div class="iv-root${empty ? " iv-onboarding" : ""}">
+        ${heroHtml}
         <div class="iv-head">
-          <div class="iv-title">${empty ? "아직 사진이 없어요" : "캐치박스에 추가하기"}</div>
+          <div class="iv-title">${empty ? "지금 시작하기" : "캐치박스에 추가하기"}</div>
           <div class="iv-sub">폰에서 보내거나 · 끌어다 놓거나 · 폴더를 연결하세요</div>
         </div>
         <div class="iv-cards">
