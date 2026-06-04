@@ -307,22 +307,9 @@ async def pc_to_mobile_drop_paths(request: Request):
     session_id = _dt.now().strftime("%Y%m%d_%H%M%S")
     logger.info(f"PC→Mobile (drop): {len(file_details)} file(s), {total_size} bytes")
 
-    # 🔴 중복 재전송 — 같은 파일이면 DB 새 줄 안 쌓고 기존 메시지를 맨 아래로 올려 재게시.
-    #   (채팅 특성: 폰에서 계속 확인하므로 다시 띄워줘야 함. 2026-06-03 사용자.)
-    try:
-        from backend.api_catchlink import redrop_existing_by_paths, broadcast_new as _bcast
-        resolved = set(d.get("local_path") for d in file_details if d.get("local_path"))
-        dup_msg = await redrop_existing_by_paths(resolved)
-        if dup_msg is not None:
-            await _bcast(dup_msg)
-            logger.info("[drop] dedup → re-broadcast existing msg %s", dup_msg.get("id"))
-            return {
-                "success": True, "dedup": True,
-                "count": len(file_details), "total_size": total_size,
-                "msg_id": dup_msg.get("id"),
-            }
-    except Exception:
-        logger.exception("[drop] dedup check failed (continue normal append)")
+    # 🔴 2026-06-05: 중복 재전송 dedup(기존 메시지 끌어내리기) _폐기_.
+    #   옛 로직은 복사/DB 모델 때 같은 파일 중복 저장을 막으려던 것. 이제 PC 채팅은 _참조(인스턴트)_
+    #   라 같은 파일을 또 넣어도 _매번 새 항목_ 으로 추가하는 게 맞음(모바일 재전송과 동일). 사용자 결정.
 
     # catchlink 등록 + broadcast (inject_file_urls 가 url/thumb_url 동적 주입)
     try:
