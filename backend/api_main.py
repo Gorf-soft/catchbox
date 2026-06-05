@@ -567,14 +567,16 @@ def _next_tc_seq() -> int:
         return _HUB_TC_SEQ["n"]
 
 
-def _hub_video_cache_path(cache_dir: Path, src: Path) -> Path:
-    """변환 캐시 경로 — src 경로+mtime 해시. 원본 바뀌면(같은 경로 새 파일) 키도 바뀜."""
+def _hub_video_cache_path(cache_dir: Path, src: Path, clip_sec: int = 0) -> Path:
+    """변환 캐시 경로 — src 경로+mtime 해시. 원본 바뀌면(같은 경로 새 파일) 키도 바뀜.
+    clip_sec>0 = hover 미리보기용 _앞 N초 클립_ 캐시(p<N>_), 0 = 전체 변환 캐시(v_). 분리."""
     try:
         sig = f"{src}|{src.stat().st_mtime_ns}"
     except Exception:
         sig = str(src)
     h = hashlib.sha1(sig.encode("utf-8", "ignore")).hexdigest()[:16]
-    return cache_dir / f"v_{h}.mp4"
+    prefix = f"p{int(clip_sec)}_" if clip_sec and clip_sec > 0 else "v_"
+    return cache_dir / f"{prefix}{h}.mp4"
 
 
 def _kill_hub_transcode() -> None:
@@ -597,8 +599,9 @@ def _hub_creation_flags() -> int:
         return 0
 
 
-def _start_hub_transcode(ffmpeg: str, src: Path):
-    """이전 변환 kill 후, src → H.264 fragmented mp4 를 stdout 으로 내는 ffmpeg 시작."""
+def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0):
+    """이전 변환 kill 후, src → H.264 fragmented mp4 를 stdout 으로 내는 ffmpeg 시작.
+    clip_sec>0 = 앞 N초만 인코딩(hover 미리보기 클립) → 빠르고 캐시 작음."""
     _kill_hub_transcode()  # ① 동시 1개만
     cmd = [
         ffmpeg, "-hide_banner", "-loglevel", "error",
@@ -607,6 +610,10 @@ def _start_hub_transcode(ffmpeg: str, src: Path):
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1", "-tag:v", "avc1",
         "-c:a", "aac", "-b:a", "128k", "-sn", "-dn",
+    ]
+    if clip_sec and clip_sec > 0:
+        cmd += ["-t", str(int(clip_sec))]   # 앞 N초만 (긴 영상 hover 미리보기)
+    cmd += [
         # fragmented mp4 = 끝(moov) 없이도 _처음부터_ 스트림 재생 가능 (faststart 는 seek 필요해 불가)
         "-movflags", "frag_keyframe+empty_moov+default_base_moof",
         "-f", "mp4", "pipe:1",
@@ -622,12 +629,13 @@ def _start_hub_transcode(ffmpeg: str, src: Path):
 
 async def _progressive_video_stream(ffmpeg: str, src: Path,
                                     cache_tmp: Optional[Path] = None,
-                                    cache_final: Optional[Path] = None):
+                                    cache_final: Optional[Path] = None,
+                                    clip_sec: int = 0):
     """ffmpeg stdout 을 청크로 흘려보냄 + 동시에 cache_tmp 에 받아씀(tee).
-    🔴 캐시 = 본 만큼만 받다가, ffmpeg 가 _끝까지 완주_(rc==0, 전체 변환됨)했을 때만
-    cache_final 로 확정. 5초만 보고 끊기면 부분파일 폐기 → 전체변환 CPU 낭비 0.
+    🔴 캐시 = 본 만큼만 받다가, ffmpeg 가 _끝까지 완주_(rc==0)했을 때만 cache_final 로 확정.
+    전체 변환은 5초만 보고 끊기면 부분폐기(CPU 0). clip_sec>0(미리보기 클립)은 짧아 거의 항상 완주→캐시.
     클라 끊기면 finally 에서 kill (② 쌓임 방지)."""
-    proc = await asyncio.to_thread(_start_hub_transcode, ffmpeg, src)
+    proc = await asyncio.to_thread(_start_hub_transcode, ffmpeg, src, clip_sec)
     completed = False
     fh = None
     if cache_tmp is not None:
@@ -683,9 +691,10 @@ async def _progressive_video_stream(ffmpeg: str, src: Path,
 
 
 @router.get("/main/transcode")
-async def main_transcode(request: Request, id: int = Query(...)):
-    """progressive 변환 폴백 — 프론트가 'soundonly(프레임 0)' 실측한 영상만 호출.
-    raw 우선 규칙: 이 라우트는 _직접 src 로 쓰지 말 것_. fullscreen 감지 로직만 호출."""
+async def main_transcode(request: Request, id: int = Query(...), clip: int = Query(0, ge=0, le=30)):
+    """progressive H.264 변환. fullscreen(비호환 코덱) + 격자 hover 미리보기가 호출.
+    clip>0 = 앞 N초만(긴 영상 hover 미리보기 클립, 별도 캐시). clip=0 = 전체.
+    raw 우선 규칙: h264 는 이 라우트 거치지 말 것(프론트가 stream 으로 직결)."""
     # ③ 전송 중엔 변환 0 (허브 작업 규칙)
     try:
         from backend.api_mobile_chat import arrival_in_progress
@@ -704,20 +713,20 @@ async def main_transcode(request: Request, id: int = Query(...)):
     if not src.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
 
-    # 🔴 캐시 우선 — 이미 전체 변환된 영상이면 즉시 서빙(seek 가능, FileResponse+Range).
+    # 🔴 캐시 우선 — 이미 변환된(전체 또는 미리보기 클립) 파일이면 즉시 서빙(seek 가능, Range).
     cache_dir = _hub_cache_dir(request) / "videos"
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
     except Exception:
         pass
-    cache_final = _hub_video_cache_path(cache_dir, src)
+    cache_final = _hub_video_cache_path(cache_dir, src, clip)
     if cache_final.is_file() and cache_final.stat().st_size > 0:
         return FileResponse(
             str(cache_final),
             media_type="video/mp4",
             headers={"Accept-Ranges": "bytes",
                      "Cache-Control": "private, max-age=86400",
-                     "X-CatchBox-Transcode": "cache"},
+                     "X-CatchBox-Transcode": "clip" if clip else "cache"},
         )
 
     from backend.api_share_video import _ffmpeg_paths
@@ -728,7 +737,7 @@ async def main_transcode(request: Request, id: int = Query(...)):
     # 캐시 없음 → progressive 스트림(즉시 재생) + 본 만큼 cache_tmp 에 tee.
     cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
     return StreamingResponse(
-        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final),
+        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final, clip),
         media_type="video/mp4",
         headers={"Cache-Control": "no-store", "X-CatchBox-Transcode": "progressive"},
     )

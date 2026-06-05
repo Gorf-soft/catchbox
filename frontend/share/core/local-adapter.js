@@ -148,6 +148,9 @@ export function installLocalAdapter() {
   //   raw 우선 — fullscreen 이 '소리만/프레임 0' 실측했을 때만 이 src 로 전환. 기본 src 아님.
   apiClient.getVideoTranscodeUrl = (t, k, path) =>
     `/api/main/transcode?id=${ID(path)}`;
+  // 긴 영상 hover 미리보기 = 앞 5초만 변환한 _클립_ (작아서 금방 + 통째로 캐시).
+  apiClient.getVideoPreviewClipUrl = (t, k, path, sec = 5) =>
+    `/api/main/transcode?id=${ID(path)}&clip=${sec}`;
   // 영상 포스터 = /api/main/thumb (라우트가 video 면 ffmpeg 첫프레임 추출 → webp 캐시).
   apiClient.getVideoSpriteUrl = (t, k, path) => `/api/main/thumb?id=${ID(path)}`;
 

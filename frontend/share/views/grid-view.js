@@ -317,10 +317,129 @@ async function _fillDurations(container) {
   });
 }
 
+// ── 격자 hover 미리보기 (구글포토식, 2026-06-06) — 코덱 기준 + 캐시 다리 ──
+//   h264/미상 = raw 5초 / HEVC = 변환 스트림(짧은 클립은 끝까지 완주해 캐시 채움 → 클릭 즉시).
+//   single-slot: /api/main/transcode 가 이전 변환 kill. 디바운스로 격자 위 마우스 통과는 무시.
+let _hoverVid = null;
+let _hoverTimer = null;
+let _hoverCellId = null;
+let _hoverSpin = null;         // 변환 생성 중 스피너 (셀 위)
+let _hoverSpinRaf = 0;         // 스피너 회전 rAF 핸들
+let _hoverSpinAngle = 0;
+const _HOVER_DELAY = 400;      // 의도적 hover 만 (휙 지나가기 무시)
+const _HOVER_PREVIEW_SEC = 5;  // 모든 영상 미리보기 길이 (통일)
+
+// 🔴 스피너 회전 = JS rAF (CSS 애니메이션은 Windows '애니메이션 끄기'면 OS가 막아 안 돎).
+function _spinTick() {
+  if (!_hoverSpin) { _hoverSpinRaf = 0; return; }
+  _hoverSpinAngle = (_hoverSpinAngle + 10) % 360;
+  _hoverSpin.style.transform = `translate(-50%, -50%) rotate(${_hoverSpinAngle}deg)`;
+  _hoverSpinRaf = requestAnimationFrame(_spinTick);
+}
+function _showHoverSpin(cell) {
+  _clearHoverSpin();
+  const s = document.createElement("div");
+  s.className = "gv-hover-spin";
+  cell.appendChild(s);
+  _hoverSpin = s;
+  _hoverSpinAngle = 0;
+  _hoverSpinRaf = requestAnimationFrame(_spinTick);
+}
+
+function _ensureHoverVid() {
+  if (_hoverVid) return _hoverVid;
+  const v = document.createElement("video");
+  v.className = "gv-hover-vid";
+  v.muted = true;
+  v.playsInline = true;
+  v.setAttribute("playsinline", "");
+  v.preload = "none";
+  v.loop = true;
+  // 5초 캡 루프 통일 — raw(h264) 긴 영상도 앞 5초만 반복 (변환 클립은 이미 5초라 캡 0).
+  v.addEventListener("timeupdate", () => {
+    if (v._capSec && v.currentTime > v._capSec) { try { v.currentTime = 0; } catch {} }
+  });
+  _hoverVid = v;
+  return v;
+}
+
+function _clearHoverSpin() {
+  if (_hoverSpinRaf) { cancelAnimationFrame(_hoverSpinRaf); _hoverSpinRaf = 0; }
+  if (_hoverSpin) {
+    try { _hoverSpin.remove(); } catch {}
+    _hoverSpin = null;
+  }
+}
+
+function _stopHoverPreview() {
+  if (_hoverTimer) { clearTimeout(_hoverTimer); _hoverTimer = null; }
+  _hoverCellId = null;
+  _clearHoverSpin();
+  if (_hoverVid) {
+    try { _hoverVid.pause(); } catch {}
+    _hoverVid.removeAttribute("src");
+    try { _hoverVid.load(); } catch {}   // 진행 중 변환 스트림 끊김 → 백엔드 ffmpeg kill
+    if (_hoverVid.parentElement) {
+      try { _hoverVid.parentElement.removeChild(_hoverVid); } catch {}
+    }
+  }
+}
+
+function _startHoverPreview(cell, state) {
+  const pid = cell.dataset.photoId;
+  const p = (window._gridState || []).find(x => String(x.id) === String(pid));
+  if (!p || p.type !== "video") return;
+  const token = state.get("token"), key = state.get("key");
+  const needsTc = p.needsTranscode;
+  // 🔴 모든 HEVC = 5초 클립으로 통일 (짧은 영상 전체변환 폐기 — 풀듀레이션 hover 강요 + 캐시 불안정).
+  //   풀스크린은 클릭 시 본 변환(사용자 합의: 미리 봤으니 잠깐 대기 OK).
+  let src = "";
+  if (needsTc === true && typeof apiClient.getVideoPreviewClipUrl === "function") {
+    src = apiClient.getVideoPreviewClipUrl(token, key, p.path, _HOVER_PREVIEW_SEC);
+  } else {
+    src = apiClient.getVideoUrl(token, key, p.path);            // h264/미상 → raw (5초 캡)
+  }
+  if (!src) return;
+
+  const v = _ensureHoverVid();
+  _hoverCellId = pid;
+  try { v.poster = apiClient.getVideoSpriteUrl(token, key, p.path, 0); } catch {}
+  // 🔴 HEVC 라이브 변환 스트림은 loop 금지 — loop 시 비-seekable 스트림을 _재요청_ → ffmpeg 무한 반복.
+  //   HEVC = 5초 클립 한 번 재생(끝나면 마지막 프레임 정지) → 그 사이 캐시 확정 → 재hover 캐시 히트.
+  //   h264 raw 는 seekable 이라 5초 캡 loop OK.
+  v.loop = (needsTc !== true);
+  v._capSec = (needsTc === true) ? 0 : _HOVER_PREVIEW_SEC;
+  v.src = src;
+  cell.appendChild(v);
+  const pp = v.play();
+  if (pp && typeof pp.catch === "function") pp.catch(() => {});
+
+  // 변환 생성 중 스피너 — 캐시 히트(즉시)면 안 뜨게 150ms 지연 후, 첫 프레임에 제거.
+  _clearHoverSpin();
+  const spinTimer = setTimeout(() => {
+    if (_hoverCellId !== pid) return;                     // 이미 떠남 → 안 띄움
+    if (!_hoverVid || _hoverVid.readyState >= 3) return;  // 이미 재생 가능 → 불필요
+    _showHoverSpin(cell);
+  }, 150);
+  const onPlaying = () => { clearTimeout(spinTimer); _clearHoverSpin(); };
+  v.addEventListener("playing", onPlaying, { once: true });
+  v.addEventListener("error", onPlaying, { once: true });
+}
+
 // 셀 클릭 바인딩 (미바인딩만) — _appendCells / prependItems 공용.
 function _bindCells(gridEl, state) {
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
+    // 영상 셀 = hover 미리보기 (로컬 hub 전용, 디바운스). 선택/담기 모드 땐 안 함.
+    if (_isLocalHub() && el.classList.contains("is-video")) {
+      el.addEventListener("mouseenter", () => {
+        if (state.get("selectMode")) return;
+        if (shareCart.mode && shareCart.mode()) return;
+        if (_hoverTimer) clearTimeout(_hoverTimer);
+        _hoverTimer = setTimeout(() => _startHoverPreview(el, state), _HOVER_DELAY);
+      });
+      el.addEventListener("mouseleave", () => { _stopHoverPreview(); });
+    }
     // 로컬: ⭐즐겨찾기 = _테두리 색만_ (버튼 X, 토글은 풀스크린) + 전달(담기) 버튼.
     if (_isLocalHub()) {
       const pid = el.dataset.photoId;
@@ -346,6 +465,7 @@ function _bindCells(gridEl, state) {
     }
     el.addEventListener("click", async (e) => {
       const photoId = e.currentTarget.dataset.photoId;
+      _stopHoverPreview();   // 풀스크린 진입 등 = hover 미리보기 정리 (변환 스트림은 풀스크린이 캐시로 이어받음)
       // 담기 모드: 썸네일 아무 곳이나 클릭 = 담기 토글 (작은 버튼 조준 불필요).
       if (_isLocalHub() && shareCart.mode()) {
         const now = shareCart.toggle(photoId);
@@ -693,6 +813,7 @@ export const gridView = {
   },
 
   unmount() {
+    _stopHoverPreview();   // hover 미리보기 영상/변환 정리
     if (_mounted && _scrollHandler) {
       _mounted.removeEventListener("scroll", _scrollHandler);
     }
