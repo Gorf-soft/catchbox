@@ -610,26 +610,43 @@ async def mobile_chat_precheck(request: Request, body: PrecheckRequest):
 _arrival_timer = None
 
 
-def arrival_in_progress() -> bool:
-    """전송(도착 배치) 진행 중? — _schedule_arrival_flush 가 예약한 디바운스 타이머가 살아있으면 True.
+def arrival_in_progress(app_state=None) -> bool:
+    """전송 진행 중? — 🔴 정확한 신호 = _활성 업로드 세션_ 이 있거나 완료 settle 디바운스 대기 중.
+    (시간 추측 아님 — 영상처럼 파일 간격이 길어도 세션이 살아있으면 진행 중.)
     main_rescan 이 _전송 중_ 무거운 scan/EXIF 를 보류하는 가드 (디스크 경합 방지, Phase D-final)."""
+    try:
+        if app_state is not None:
+            from backend.uploader import get_session_manager
+            if get_session_manager(app_state).active_count("mobile_chat") > 0:
+                return True
+    except Exception:
+        pass
     return _arrival_timer is not None
 
 
 def _do_arrival_flush(app_state):
     """전송 완료 → 창 소환(숨김/최소화 복원 + 전면화) + 사진 그리드 렌더."""
     global _arrival_timer
-    _arrival_timer = None   # 🔴 전송 완료 표시 → 이후 main_rescan 이 정상 동작(scan+EXIF 수행)
+    # 🔴 settle(1.5초) 대기 중 _새 전송_ 이 시작됐으면(세션>0) 아직 진행 중 → 다시 미룸.
+    #   (영상 업로드 등으로 세션이 다시 떠 있는 경우 조기 갱신 방지.)
+    try:
+        from backend.uploader import get_session_manager
+        if get_session_manager(app_state).active_count("mobile_chat") > 0:
+            _schedule_arrival_flush(app_state)
+            return
+    except Exception:
+        pass
+    _arrival_timer = None   # 🔴 전송 완료 확정 → 이후 main_rescan 이 정상 동작(scan+EXIF 수행)
     win = getattr(app_state, "webview_window", None)
     if not win:
         return
     try: win.show()        # pywebview 정식 un-hide (WebView2 제대로 깨움)
     except Exception: pass
-    try: win.restore()     # 최소화 복원
-    except Exception: pass
+    # 🔴 2026-06-05: win.restore() 제거 — 최대화(전체화면) 상태를 기본크기로 되돌리는 버그.
+    #   복원/전면화는 bring_to_front 가 담당: _최소화면만_ SW_RESTORE, 그 외는 SW_SHOW(최대화 유지).
     try:
         from backend.native_notify import bring_to_front
-        bring_to_front("grid")   # 전면화 (AttachThreadInput 트릭)
+        bring_to_front("grid")   # 최소화 복원 + 전면화 (최대화는 그대로 유지)
     except Exception:
         pass
     try:

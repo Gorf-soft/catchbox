@@ -167,8 +167,12 @@ def scan_source(index, source_id: int, root, *,
             except Exception:
                 pass
 
-    # 삭제 감지: 인덱스에 있었지만 이번 스캔에서 못 본 경로
-    gone = [p for p in existing.keys() if p not in seen]
+    # 삭제 감지: 인덱스에 있었지만 이번 스캔에서 못 본 경로.
+    #   🔴 안전 제거 (2026-06-05): walk 가 못 본 파일이라도 _실제로 디스크에 있으면 안 지움_.
+    #   이유: _iter_files 가 일시적 접근불가/경합(전송 중 디스크 I/O)으로 디렉토리를 조용히 skip 하면
+    #   seen 이 불완전 → 멀쩡한 파일을 대량 삭제 = "몇 개 지웠는데 전체 먹통 / 보이다 안 보이다" 버그.
+    #   os.path.exists 로 후보를 _직접_ 재확인 → 진짜 사라진 것만 제거 (root 통째 접근불가여도 안전).
+    gone = [p for p in existing.keys() if p not in seen and not os.path.exists(p)]
     removed = index.remove_items_by_paths(gone) if gone else 0
 
     index.touch_source_scanned(source_id)

@@ -434,6 +434,17 @@ class UploadSessionManager:
     def get(self, session_id: str) -> Optional[UploadSession]:
         return self._sessions.get(session_id)
 
+    def active_count(self, kind: Optional[str] = None) -> int:
+        """활성 세션 수 (kind 필터). 🔴 전송 완료 판정용 정확한 신호 (2026-06-05).
+        시간 디바운스 추측 대신 '세션 0개 = 전송 끝'. 동기·락 불필요(스냅샷 읽기)."""
+        try:
+            sessions = list(self._sessions.values())
+            if kind is None:
+                return len(sessions)
+            return sum(1 for s in sessions if getattr(s.target, "kind", None) == kind)
+        except Exception:
+            return 0
+
     async def cancel(self, session_id: str) -> bool:
         async with self._lock:
             session = self._sessions.pop(session_id, None)

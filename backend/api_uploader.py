@@ -458,6 +458,8 @@ async def upload_finish(req: FinishRequest, request: Request):
             logger.exception("[upload/finish] post-finish box hook failed")
 
     # 모든 파일 완료되면 on_complete 콜백 호출 + 세션 cleanup (선택)
+    session_kind = session.target.kind
+    from_send_done = bool(session.target.meta.get("from_send"))
     if result.get("ok") and len(session.files) == 0:
         try:
             if session.target.on_complete:
@@ -466,6 +468,16 @@ async def upload_finish(req: FinishRequest, request: Request):
             logger.debug(f"[upload/finish] on_complete failed: {e}")
         await mgr.remove(req.session_id)
         logger.info(f"[upload/finish] session done + removed: {req.session_id}")
+        # 🔴 전송 완료 신호 (2026-06-05): 이 세션 제거 _후_ 활성 mobile_chat 세션이 0개면
+        #   = 진짜 전송 끝 → 보내기는 완료 갱신(창소환+rescan+EXIF) 1회 예약. 영상 업로드 등으로
+        #   파일 간격이 길어도 세션이 살아있는 동안엔 0 이 안 돼 _조기 갱신_ 안 함.
+        if session_kind == "mobile_chat" and from_send_done:
+            try:
+                if mgr.active_count("mobile_chat") == 0:
+                    from backend.api_mobile_chat import _schedule_arrival_flush
+                    _schedule_arrival_flush(state)
+            except Exception:
+                logger.debug("[upload/finish] arrival flush schedule failed", exc_info=True)
 
     # Phase 6-U77 (2026-05-26): post_result = {id, files} (또는 None / 구 str id).
     #   frontend `_finishUpload` 가 catchlink_msg_id + files[name+url] 로 자기 row 갱신.
@@ -594,14 +606,9 @@ async def _post_finish_mobile_chat(state, target, finish_result):
         logger.debug("[upload/finish] source ensure skipped", exc_info=True)
 
     # 3) 채팅 timeline append — from_send=True (보내기 메뉴) 는 skip.
-    #   보내기/모바일히어로 = 완료 디바운스 예약 → 1.5초 무도착 시 창 소환 + rescan + EXIF + 사진 렌더.
+    #   완료 갱신(창 소환+rescan+EXIF)은 upload_finish 가 _활성 세션 0_ 일 때만 예약 (정확한 완료 신호).
     #   (채팅은 catchlink broadcast 가 채팅뷰 표시 담당 — grid flush 안 함. 둘 다 _전송 중엔 스캔 0_.)
     if from_send:
-        try:
-            from backend.api_mobile_chat import _schedule_arrival_flush
-            _schedule_arrival_flush(state)
-        except Exception:
-            logger.debug("[upload/finish] arrival flush schedule failed", exc_info=True)
         return None
     try:
         from backend.api_catchlink import append_file_arrival, broadcast_new, _inject_file_urls

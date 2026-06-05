@@ -855,7 +855,7 @@ async def main_rescan(request: Request):
     #   타이머 해제 후 cbxArrivalFlush→rescan 을 부르므로, 그때 정상 스캔+EXIF 수행.
     try:
         from backend.api_mobile_chat import arrival_in_progress
-        if arrival_in_progress():
+        if arrival_in_progress(request.app.state.app_state):
             return {"ok": True, "changed": False, "deferred": "transfer_in_progress"}
     except Exception:
         pass
