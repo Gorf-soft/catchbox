@@ -870,7 +870,8 @@ def _thumb_webp_path(thumb_cache_path: Path) -> Path:
     return thumb_cache_path.with_name(name + ".webp")
 
 
-def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE_THUMB_MAX_W) -> bool:
+def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE_THUMB_MAX_W,
+                          lossless: bool = False) -> bool:
     """Pillow 로 이미지 썸네일 생성 (EXIF 우선 → 풀 디코딩). WebP 출력.
 
     Phase 5.5b (2026-05-22): JPEG → WebP. 외부 AI 합의 사양 (thumbFormat: webp).
@@ -879,6 +880,10 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
     target 파라미터로 최대 가로 px 지정 (기본 400, preview 는 1600).
     WebP 는 JPEG 대비 30~40% 작음:
         DSLR 8MB → 400px WebP q75 ~20KB, → 1600px WebP q80 ~150~250KB.
+
+    lossless=True (Phase 2, 2026-06-05): 스크린샷·그래픽(PNG) = WebP _무손실_ →
+        글자·QR 이 q78 손실에서 뭉개지던 것 해결("쨍한 글씨"). 평면색이라 무손실도 작음.
+        무손실은 EXIF 내장 썸네일(Strategy 1, 손실 jpg) 건너뛰고 풀디코딩만.
     """
     if cache_path.is_file() and cache_path.stat().st_size > 0:
         return True
@@ -898,7 +903,8 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
         qual = 85 if target > 600 else 78
 
         # Strategy 1: EXIF 내장 썸네일 (DSLR 카메라는 거의 항상 포함, 매우 빠름).
-        if target <= 600:
+        #   무손실 요청(PNG 스크린샷)은 내장 썸네일(손실 jpg)을 쓰면 안 됨 → 건너뜀.
+        if target <= 600 and not lossless:
             try:
                 with Image.open(str(abs_path)) as img:
                     exif = img.getexif()
@@ -939,7 +945,11 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                     img = img.filter(ImageFilter.UnsharpMask(radius=0.6, percent=45, threshold=2))
                 except Exception:
                     pass
-            save_kwargs = {"quality": qual, "method": 4}
+            if lossless:
+                # 무손실 WebP — quality=무손실 압축노력(높을수록 작음). 글자/선 100% 보존.
+                save_kwargs = {"lossless": True, "quality": 100, "method": 4}
+            else:
+                save_kwargs = {"quality": qual, "method": 4}
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
             img.save(str(tmp), "WEBP", **save_kwargs)

@@ -610,8 +610,16 @@ async def mobile_chat_precheck(request: Request, body: PrecheckRequest):
 _arrival_timer = None
 
 
+def arrival_in_progress() -> bool:
+    """전송(도착 배치) 진행 중? — _schedule_arrival_flush 가 예약한 디바운스 타이머가 살아있으면 True.
+    main_rescan 이 _전송 중_ 무거운 scan/EXIF 를 보류하는 가드 (디스크 경합 방지, Phase D-final)."""
+    return _arrival_timer is not None
+
+
 def _do_arrival_flush(app_state):
     """전송 완료 → 창 소환(숨김/최소화 복원 + 전면화) + 사진 그리드 렌더."""
+    global _arrival_timer
+    _arrival_timer = None   # 🔴 전송 완료 표시 → 이후 main_rescan 이 정상 동작(scan+EXIF 수행)
     win = getattr(app_state, "webview_window", None)
     if not win:
         return

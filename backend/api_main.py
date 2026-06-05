@@ -419,19 +419,26 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     )
     base = cache_dir / f"{iid}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
     is_preview = (size == "preview")
+    # 🔴 Phase 2 (2026-06-05): PNG(스크린샷·그래픽) = WebP _무손실_ (쨍한 글씨/QR), 사진 = 손실.
+    #   무손실은 별도 캐시명(.ll)으로 옛 손실 캐시와 분리 → 즉시 재생성.
+    ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
+    lossless = (ext == "png")
+    ll = ".ll" if lossless else ""
     if is_preview:
         # 🔴 Phase 1-B (2026-06-05): 로컬/모바일 프리뷰 해상도 분리.
         #   로컬(PC 허브·디스크직결·대역폭0) = 큰 프리뷰(선명, 풀스크린서 원본 swap 의 placeholder).
         #   모바일/게스트(네트워크·데이터) = 작은 프리뷰(빠름·데이터 절약).
         #   캐시 파일명에 크기를 박아 둘이 _같은 파일 재사용_ 충돌 안 나게.
         target = 2048 if local else 1280
-        cache_path = cache_dir / f"{iid}.pv{target}.webp"
+        cache_path = cache_dir / f"{iid}.pv{target}{ll}.webp"
     else:
         target = _IMAGE_THUMB_MAX_W
         cache_path = _thumb_webp_path(base)
+        if lossless:
+            cache_path = cache_path.with_name(cache_path.stem + ".ll" + cache_path.suffix)
 
     # 🔴 to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프 막으면 전부 멈춤.
-    ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target)
+    ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target, lossless)
     if not ok or not cache_path.is_file():
         return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
     return _serve_thumb_file(cache_path)
@@ -843,6 +850,15 @@ async def main_rescan(request: Request):
        (리소스 트라우마 = 상시 감시 프로세스. 행동-트리거 1회 스캔은 정상.)
     경로 없는 소스(외장하드 분리 등)는 조용히 skip — DB 행 보존(재연결 시 복귀).
     changed=True 면 프론트가 격자 새로고침. (Phase D-2c-pre, 4.8 결함#1 해소)"""
+    # 🔴 전송 중엔 보류 (2026-06-05) — 디스크 읽기/쓰기 경합 방지 (Phase D-final 규칙).
+    #   포커스 복귀 등으로 전송 _도중_ 불려도 스캔 안 함. 완료 디바운스(_do_arrival_flush)가
+    #   타이머 해제 후 cbxArrivalFlush→rescan 을 부르므로, 그때 정상 스캔+EXIF 수행.
+    try:
+        from backend.api_mobile_chat import arrival_in_progress
+        if arrival_in_progress():
+            return {"ok": True, "changed": False, "deferred": "transfer_in_progress"}
+    except Exception:
+        pass
     idx = _get_index(request)
     from backend.hub_scan import scan_source, app_base_skip_for
     before = idx.count_items(include_hidden=True)
@@ -860,6 +876,14 @@ async def main_rescan(request: Request):
         except Exception as e:
             logger.debug("rescan source %s failed: %s", s.get("id"), e)
     after = idx.count_items(include_hidden=True)
+    # 🔴 Bug2 (2026-06-05): 새로 인덱싱된 사진의 EXIF(촬영일·해상도·GPS·장비) 추출.
+    #   촬영일 타임라인 정렬 + 가로/세로 비율(바둑판 방지). 전송 _완료 후_ 라 디스크 경합 없음.
+    #   exif_scanned=0 인 것만 처리(이미 한 건 skip) → 보통 새 도착분만, 두 번째 호출은 즉시 끝.
+    try:
+        from backend.exif_backfill import run_exif_backfill
+        await asyncio.to_thread(run_exif_backfill, idx)
+    except Exception:
+        logger.debug("[rescan] exif backfill skipped", exc_info=True)
     return {
         "ok": True,
         "changed": (after != before),

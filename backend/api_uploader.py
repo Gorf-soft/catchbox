@@ -579,24 +579,29 @@ async def _post_finish_mobile_chat(state, target, finish_result):
     except Exception:
         logger.exception("[upload/finish] _save_transfer_session failed")
 
-    # 2.5) 🔴 hub 인덱스 반영 (2026-06-05) — 도착한 파일을 _즉시_ 인덱싱 → 최근/사진에 바로 뜸.
-    #   옛날엔 mobile_chat finish 가 인덱스 스캔을 안 해서 포커스 재스캔 전까진 안 보였음.
-    #   채팅(채팅 폴더)·보내기(받은파일함) 둘 다 target.root 출처를 스캔.
+    # 2.5) 🔴 전송 중 hub 작업 0 — Phase D-final 규칙 복원 (2026-06-05 버그픽스).
+    #   옛 per-finish scan_source(폴더 전체 walk)는 _전송과 동시에_ 돌아 디스크 읽기/쓰기 경합
+    #   → 전송 속도 저하 + 50MB+ 청크 병합 실패(영상 깨짐) 위험. 제거.
+    #   인덱싱·EXIF·렌더는 _전송 완료_(1.5초 무도착 디바운스) 시 _do_arrival_flush → main_rescan 이 한 번에.
+    #   (출처 등록만은 가볍게 보장 — 완료 시 rescan 이 이 출처를 훑도록.)
     try:
         idx = getattr(state, "_hub_index", None)
         if idx is not None:
-            import asyncio as _aio
-            from backend.hub_scan import scan_source
             root_str = str(target.root)
-            src = next((x for x in idx.get_sources() if x["path"] == root_str), None)
-            sid = src["id"] if src else idx.add_source(
-                root_str, "채팅" if not from_send else "받은파일함")
-            await _aio.to_thread(scan_source, idx, sid, root_str)
+            if not any(x["path"] == root_str for x in idx.get_sources()):
+                idx.add_source(root_str, "채팅" if not from_send else "받은파일함")
     except Exception:
-        logger.exception("[upload/finish] hub index scan failed (mobile_chat)")
+        logger.debug("[upload/finish] source ensure skipped", exc_info=True)
 
-    # 3) 채팅 timeline append — from_send=True (보내기 메뉴) 는 skip
+    # 3) 채팅 timeline append — from_send=True (보내기 메뉴) 는 skip.
+    #   보내기/모바일히어로 = 완료 디바운스 예약 → 1.5초 무도착 시 창 소환 + rescan + EXIF + 사진 렌더.
+    #   (채팅은 catchlink broadcast 가 채팅뷰 표시 담당 — grid flush 안 함. 둘 다 _전송 중엔 스캔 0_.)
     if from_send:
+        try:
+            from backend.api_mobile_chat import _schedule_arrival_flush
+            _schedule_arrival_flush(state)
+        except Exception:
+            logger.debug("[upload/finish] arrival flush schedule failed", exc_info=True)
         return None
     try:
         from backend.api_catchlink import append_file_arrival, broadcast_new, _inject_file_urls
