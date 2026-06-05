@@ -40,6 +40,9 @@ export function justifiedLayout(items, options = {}) {
   //   aspect ratio >= wideRatioThreshold 면 _단독 row_.
   //   세로 사진 (aspect < 1) 은 그대로 묶음 — 자연 패턴 유지.
   const wideRatioThreshold = options.wideRatioThreshold || 0;  // 0 = 비활성
+  // 2026-06-06: 마지막(불완전) row 를 _자연 폭·좌측 정렬_ (구글포토식). 허브 전용.
+  //   false(공유앨범) = 옛 동작: 마지막 셀을 containerWidth 까지 늘려 꽉 채움.
+  const naturalLastRow = options.naturalLastRow || false;
 
   const boxes = [];
   let row = [];
@@ -71,18 +74,21 @@ export function justifiedLayout(items, options = {}) {
       if (rowHeight < minRowHeight) rowHeight = minRowHeight;
     }
 
-    // 2026-05-30 (3 AI 만장일치): 마지막 cell 폭 clamp.
+    // 2026-05-30 (3 AI 만장일치): 마지막 cell 폭 clamp (justified row 한정).
     //   각 cell Math.round 가 누적되어 row 가 containerWidth 1~3px 초과 →
-    //   가로 스크롤바 출몰 → layout 떨림 무한 루프.
-    //   마지막 cell 만 containerWidth - x 로 강제 → 절대 초과 X.
+    //   가로 스크롤바 출몰 → layout 떨림 무한 루프. 마지막 cell 만 containerWidth - x 로 강제.
+    //   🔴 2026-06-06: _불완전(마지막) row_ 엔 clamp 안 함 — 구글포토식으로 자연 폭·좌측 정렬
+    //   (영상 1~2개인 날이 화면 가득 늘어나던 문제). 끝맺고 다음줄, 빈 공간은 그대로 둠.
     let x = 0;
     for (let idx = 0; idx < row.length; idx++) {
       const entry = row[idx];
       const isLastInRow = idx === row.length - 1;
       const boxX = Math.round(x);
-      const w = isLastInRow
-        ? Math.max(1, containerWidth - boxX)
-        : Math.round(rowHeight * ratioOf(entry.item));
+      // 허브(naturalLastRow) 의 마지막 row 만 자연 폭, 그 외엔 마지막 셀로 폭 정확히 채움.
+      const clampThisCell = isLastInRow && !(isLast && naturalLastRow);
+      const w = clampThisCell
+        ? Math.max(1, containerWidth - boxX)               // 폭 정확히 채움 (justified)
+        : Math.round(rowHeight * ratioOf(entry.item));      // 자연 폭 (안 늘림)
       boxes.push({
         x: boxX,
         y: Math.round(y),

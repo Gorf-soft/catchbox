@@ -326,7 +326,7 @@ let _hoverCellId = null;
 let _hoverSpin = null;         // 변환 생성 중 스피너 (셀 위)
 let _hoverSpinRaf = 0;         // 스피너 회전 rAF 핸들
 let _hoverSpinAngle = 0;
-const _HOVER_DELAY = 400;      // 의도적 hover 만 (휙 지나가기 무시)
+const _HOVER_DELAY = 150;      // 즉각 반응 (휙 지나가기만 거르는 최소 디바운스). 사전생성 후 더 낮춰도 됨.
 const _HOVER_PREVIEW_SEC = 5;  // 모든 영상 미리보기 길이 (통일)
 
 // 🔴 스피너 회전 = JS rAF (CSS 애니메이션은 Windows '애니메이션 끄기'면 OS가 막아 안 돎).
@@ -558,6 +558,8 @@ function _applyJustifiedLayout(gridEl) {
       ? Math.round(containerWidth * 0.72)
       : 360,
     minRowHeight: Math.round(targetRowHeight * 0.68),
+    // 🔴 허브 = 구글포토식(마지막 줄 안 늘림). 공유앨범 = 꽉 채우기 유지.
+    naturalLastRow: _isLocalHub(),
   });
 
   for (let i = 0; i < cells.length; i++) {

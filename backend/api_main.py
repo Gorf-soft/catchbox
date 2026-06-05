@@ -569,13 +569,14 @@ def _next_tc_seq() -> int:
 
 def _hub_video_cache_path(cache_dir: Path, src: Path, clip_sec: int = 0) -> Path:
     """변환 캐시 경로 — src 경로+mtime 해시. 원본 바뀌면(같은 경로 새 파일) 키도 바뀜.
-    clip_sec>0 = hover 미리보기용 _앞 N초 클립_ 캐시(p<N>_), 0 = 전체 변환 캐시(v_). 분리."""
+    clip_sec>0 = hover 미리보기 클립(720p, p720c<N>_), 0 = 풀스크린 전체(1080p, v1080_). 분리.
+    🔴 프리픽스에 해상도 포함 → 화질 정책 바꾸면 옛 캐시 자동 무효화."""
     try:
         sig = f"{src}|{src.stat().st_mtime_ns}"
     except Exception:
         sig = str(src)
     h = hashlib.sha1(sig.encode("utf-8", "ignore")).hexdigest()[:16]
-    prefix = f"p{int(clip_sec)}_" if clip_sec and clip_sec > 0 else "v_"
+    prefix = f"p480c{int(clip_sec)}_" if clip_sec and clip_sec > 0 else "v1080_"
     return cache_dir / f"{prefix}{h}.mp4"
 
 
@@ -603,16 +604,23 @@ def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0):
     """이전 변환 kill 후, src → H.264 fragmented mp4 를 stdout 으로 내는 ffmpeg 시작.
     clip_sec>0 = 앞 N초만 인코딩(hover 미리보기 클립) → 빠르고 캐시 작음."""
     _kill_hub_transcode()  # ① 동시 1개만
+    # 🔴 미리보기 클립 = 480p + ultrafast (속도 최우선, 작은 격자라 화질 무관) / 풀스크린 = 1080p + veryfast.
+    #   QSV·VP9 실측 결과 libx264 가 가장 빠름. 4K 원본 화질은 "원본화질" 버튼(외부 플레이어)로.
+    is_clip = bool(clip_sec and clip_sec > 0)
+    preset = "ultrafast" if is_clip else "veryfast"
+    max_w, max_h = (854, 480) if is_clip else (1920, 1080)   # 미리보기=480p(360p는 노이즈+속도차 미미)
     cmd = [
         ffmpeg, "-hide_banner", "-loglevel", "error",
         "-i", str(src),
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:v", "libx264", "-preset", preset, "-crf", "23",
         "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1", "-tag:v", "avc1",
         "-c:a", "aac", "-b:a", "128k", "-sn", "-dn",
+        "-vf", (f"scale='min(iw,{max_w})':'min(ih,{max_h})':"
+                f"force_original_aspect_ratio=decrease:force_divisible_by=2"),
     ]
-    if clip_sec and clip_sec > 0:
-        cmd += ["-t", str(int(clip_sec))]   # 앞 N초만 (긴 영상 hover 미리보기)
+    if is_clip:
+        cmd += ["-t", str(int(clip_sec))]   # 앞 N초만 (hover 미리보기)
     cmd += [
         # fragmented mp4 = 끝(moov) 없이도 _처음부터_ 스트림 재생 가능 (faststart 는 seek 필요해 불가)
         "-movflags", "frag_keyframe+empty_moov+default_base_moof",
