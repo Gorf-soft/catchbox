@@ -381,9 +381,10 @@ async def main_photos(
     }
 
 
-async def _serve_thumb(request: Request, it: dict, size: str):
+async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True):
     """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
-    원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터."""
+    원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터.
+    local=True(/main, PC 허브 디스크직결) → 큰 프리뷰 / False(/box 게스트·모바일) → 작은 프리뷰."""
     iid = it["id"]
     abs_path = Path(it["path"])
     if not abs_path.is_file():
@@ -413,13 +414,21 @@ async def _serve_thumb(request: Request, it: dict, size: str):
         return JSONResponse({"ok": False, "error": "no_thumb_for_type"}, status_code=404)
 
     from backend.api_share import (
-        _generate_image_thumb, _thumb_webp_path, _preview_cache_path,
+        _generate_image_thumb, _thumb_webp_path,
         _serve_thumb_file, _IMAGE_THUMB_MAX_W,
     )
     base = cache_dir / f"{iid}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
     is_preview = (size == "preview")
-    target = 1600 if is_preview else _IMAGE_THUMB_MAX_W
-    cache_path = _preview_cache_path(base) if is_preview else _thumb_webp_path(base)
+    if is_preview:
+        # 🔴 Phase 1-B (2026-06-05): 로컬/모바일 프리뷰 해상도 분리.
+        #   로컬(PC 허브·디스크직결·대역폭0) = 큰 프리뷰(선명, 풀스크린서 원본 swap 의 placeholder).
+        #   모바일/게스트(네트워크·데이터) = 작은 프리뷰(빠름·데이터 절약).
+        #   캐시 파일명에 크기를 박아 둘이 _같은 파일 재사용_ 충돌 안 나게.
+        target = 2048 if local else 1280
+        cache_path = cache_dir / f"{iid}.pv{target}.webp"
+    else:
+        target = _IMAGE_THUMB_MAX_W
+        cache_path = _thumb_webp_path(base)
 
     # 🔴 to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프 막으면 전부 멈춤.
     ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target)
@@ -1569,7 +1578,7 @@ async def box_thumb(request: Request, key: str, id: int = Query(...), size: str 
     it = idx.get_item(id)
     if not it:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
-    return await _serve_thumb(request, it, size)
+    return await _serve_thumb(request, it, size, local=False)   # 게스트·모바일 = 작은 프리뷰
 
 
 @router.post("/box/{key}/upload")
