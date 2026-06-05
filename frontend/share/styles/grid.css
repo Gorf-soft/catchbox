@@ -93,6 +93,26 @@
   width: 100%;
 }
 
+/* ── 날짜 그룹 섹션 (구글 포토식 타임라인, 2026-06-05) ──
+ *   .gv-grid = 섹션들의 세로 흐름. 각 .gv-sec = 헤더 + 자체 justified 격자.
+ *   .gv-sec-grid 가 position:relative → JS 가 그 안 .gv-cell 을 absolute 배치. */
+.gv-sec { width: 100%; }
+.gv-sec-head {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--cb-ink);
+  padding: 18px 2px 8px;
+}
+.gv-sec:first-child .gv-sec-head { padding-top: 6px; }
+.gv-sec-grid {
+  position: relative;
+  width: 100%;
+}
+@media (min-width: 768px) {
+  .gv-sec-head { font-size: 15px; padding: 22px 2px 10px; }
+}
+
 .gv-cell {
   position: absolute;
   overflow: hidden;

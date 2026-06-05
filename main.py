@@ -1534,6 +1534,13 @@ def create_app():
                             logger.info(f"[hub] boot scan #{s['id']} {s.get('label')}: {r}")
                         except Exception as e:
                             logger.warning(f"[hub] boot scan #{s['id']} failed: {e}")
+                    # 스캔 끝 → EXIF 촬영일/GPS 백필 (사진 타임라인 정렬 enabler, DB 1회 캐시).
+                    #   파일당 1회만 읽고 저장 → 다음 실행부턴 재작업 0. 새 파일만 추가 처리.
+                    try:
+                        from backend.exif_backfill import run_exif_backfill
+                        run_exif_backfill(hi)
+                    except Exception:
+                        logger.debug("[exif] backfill error", exc_info=True)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th

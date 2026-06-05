@@ -19,7 +19,7 @@ import { apiClient } from "./api-client.js";
 let _installed = false;
 
 // 현재 사이드바 필터 (Phase D 셸이 setLocalFilter 로 갱신; 지금은 기본 photo).
-let _filter = { type: "media" };   // 📷사진 = 사진+영상 (2026-06-03)
+let _filter = { type: "media", view: "taken" };   // 📷사진 = 사진+영상, 촬영일 타임라인 (2026-06-05)
 export function setLocalFilter(f) {
   _filter = Object.assign({ type: null, view: null, favorite: false, source: null }, f || {});
 }

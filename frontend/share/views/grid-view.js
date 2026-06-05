@@ -78,6 +78,52 @@ function _esc(s) {
   }[c]));
 }
 
+// ── 날짜 그룹 (구글 포토식 타임라인) ──────────────────────────────
+//   사진(홈)=촬영일(taken) / 최근=추가일(added). _같은 격자_, 정렬키+레이블만 다름.
+//   백엔드 order 도 view=="taken" → 촬영순 / 그 외 → 추가순 (api_main.main_photos) 와 정합.
+const _DOW = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
+function _groupMode() {
+  try { return (getLocalFilter() || {}).view === "taken" ? "taken" : "added"; }
+  catch (_) { return "added"; }
+}
+function _tsOf(p, mode) {
+  const primary  = mode === "taken" ? p.takenAt : p.addedAt;
+  const fallback = mode === "taken" ? p.addedAt : p.takenAt;
+  return Number(primary || fallback || 0);
+}
+function _dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+function _dateLabel(tsSec, mode) {
+  if (!tsSec) return "날짜 미상";
+  const d = new Date(tsSec * 1000);
+  if (isNaN(d.getTime())) return "날짜 미상";
+  const now = new Date();
+  const diffDays = Math.round((_dayStart(now) - _dayStart(d)) / 86400000);
+  const sfx = mode === "added" ? " 추가됨" : "";
+  if (diffDays <= 0) return "오늘" + sfx;
+  if (diffDays === 1) return "어제" + sfx;
+  if (diffDays >= 2 && diffDays <= 6) return _DOW[d.getDay()] + sfx;
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const M = d.getMonth() + 1;
+  if (mode === "added") {
+    // 최근추가: 오래된 건 개별 날짜로
+    return (sameYear ? `${M}월 ${d.getDate()}일` : `${d.getFullYear()}년 ${M}월 ${d.getDate()}일`) + " 추가됨";
+  }
+  // 사진 타임라인: 월 단위 (구글 메인)
+  return sameYear ? `${M}월` : `${d.getFullYear()}년 ${M}월`;
+}
+// 한 셀 HTML — _appendCells / prependItems 공용.
+function _cellHtml(p, token, key, selected, selectMode) {
+  const thumbUrl = p.type === "video"
+    ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
+    : apiClient.getThumbUrl(token, key, p.path, 800);
+  return thumbGridCell.render({ photo: p, thumbUrl, selected, selectMode });
+}
+// 컨테이너(.gv-grid) 안의 모든 날짜 섹션 격자 재배치 (리사이즈/복원).
+function _relayoutAll(gridEl) {
+  if (!gridEl) return;
+  gridEl.querySelectorAll(".gv-sec-grid").forEach(g => _applyJustifiedLayout(g));
+}
+
 // ── 칸4-C: 공유박스 혼합 앨범 — 사진 격자 아래 '파일' 리스트 섹션 (게스트 cbx-box) ──
 function _fmtSize(n) {
   n = Number(n) || 0;
@@ -168,40 +214,40 @@ async function _loadMore(state) {
   }
 }
 
+// 날짜 그룹 섹션 단위로 셀 추가 (구글 포토식 타임라인). photos = _이어붙일_ 항목(정렬됨).
+//   각 날짜 그룹 = <div.gv-sec><div.gv-sec-head>레이블</div><div.gv-sec-grid>셀…</div></div>.
+//   justified-layout 은 _섹션별_ 로 돌림 → 날짜 경계가 줄을 끊음 (구글과 동일).
+//   2026-05-30 영상 sprite/800px WebP 정책은 _cellHtml 로 이동, 동일 유지.
 function _appendCells(container, token, key, photos, state) {
   const gridEl = container.querySelector(".gv-grid");
   if (!gridEl) return;
   const selectMode = !!state.get("selectMode");
   const selected = state.get("selected") || new Set();
+  const mode = _groupMode();
 
-  // 2026-05-30 (사용자 보고 fix): _라이트 + 빠릿_ 회복 + 영상 썸네일 표시.
-  //   PC + 모바일 모두 800px WebP 통일 (retina 충분, 50장 ~2MB).
-  //   영상 cell: sprite URL 복원 — backend `/video-sprite?idx=0` 호출.
-  //     share create 시점 OG sprite 만들 때 영상 첫 프레임 _이미 캐시_ 됨
-  //     (api_share_v5.py _build_og_sprite 의 video fallback 부산물).
-  //     → 대부분 즉시 hit, miss 만 on-demand ffmpeg (큐/상시 worker X).
-  //     "자동 prewarm 큐" 와 "on-demand 캐시" 의 차이 — 후자는 라이트.
-  const thumbSize = 800;
-  const html = photos.map(p => {
-    const thumbUrl = p.type === "video"
-      ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
-      : apiClient.getThumbUrl(token, key, p.path, thumbSize);
-    return thumbGridCell.render({
-      photo: p,
-      thumbUrl,
-      selected: selected.has(p.id),
-      selectMode,
-    });
-  }).join("");
-  gridEl.insertAdjacentHTML("beforeend", html);
+  const touched = new Set();
+  let lastSec = (gridEl.lastElementChild && gridEl.lastElementChild.classList.contains("gv-sec"))
+    ? gridEl.lastElementChild : null;
 
-  // justified-layout 으로 row 단위 위치/크기 계산 (Flickr / 구글 포토식)
-  _applyJustifiedLayout(gridEl);
+  for (const p of photos) {
+    const label = _dateLabel(_tsOf(p, mode), mode);
+    if (!lastSec || lastSec.dataset.label !== label) {
+      lastSec = document.createElement("div");
+      lastSec.className = "gv-sec";
+      lastSec.dataset.label = label;
+      lastSec.innerHTML = `<div class="gv-sec-head">${_esc(label)}</div><div class="gv-sec-grid"></div>`;
+      gridEl.appendChild(lastSec);
+    }
+    const secGrid = lastSec.querySelector(".gv-sec-grid");
+    secGrid.insertAdjacentHTML("beforeend", _cellHtml(p, token, key, selected.has(p.id), selectMode));
+    touched.add(secGrid);
+  }
+
+  // 이번에 바뀐 섹션만 justified 재배치 (수천 장에서 O(n²) 방지)
+  touched.forEach(g => _applyJustifiedLayout(g));
 
   _bindCells(gridEl, state);
   _fillDurations(container);   // 영상 시간 배지 채우기 (보이는 영상만, fire-and-forget)
-  // Fix 2026-05-29: 영상 hover 순환 폐기 (사용자 명시 "1장 스틸만").
-  //   sprite idx=0 한 장만 표시 — getVideoSpriteUrl(...,0) 가 이미 cell src.
 }
 
 // 영상 길이 배지 채우기 — duration 없는 영상 셀만 배치 조회 후 우상단 배지 갱신.
@@ -373,7 +419,7 @@ let _resizeRafId = null;
 function _scheduleRelayout(gridEl) {
   if (_resizeRafId) cancelAnimationFrame(_resizeRafId);
   _resizeRafId = requestAnimationFrame(() => {
-    _applyJustifiedLayout(gridEl);
+    _relayoutAll(gridEl);
     _resizeRafId = null;
   });
 }
@@ -563,19 +609,45 @@ export const gridView = {
     const existing = new Set((window._gridState || []).map(p => String(p.id)));
     const fresh = (items || []).filter(p => p && !existing.has(String(p.id)));
     if (!fresh.length) return;
-    // 최신이 위 (added-order) → _gridState 앞에 추가
+    // 최신이 위 → _gridState 앞에 추가
     window._gridState = [...fresh, ...(window._gridState || [])];
     _state.set({ photos: window._gridState });
     const token = _state.get("token"), key = _state.get("key");
     const selectMode = !!_state.get("selectMode");
-    const html = fresh.map(p => {
-      const thumbUrl = p.type === "video"
-        ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
-        : apiClient.getThumbUrl(token, key, p.path, 800);
-      return thumbGridCell.render({ photo: p, thumbUrl, selected: false, selectMode });
-    }).join("");
-    gridEl.insertAdjacentHTML("afterbegin", html);
-    _applyJustifiedLayout(gridEl);
+    const mode = _groupMode();
+
+    // fresh 를 날짜 라벨 런으로 묶기 (순서 유지) → 섹션 경계 맞춰 _맨 앞_ 에 삽입.
+    const runs = [];
+    for (const p of fresh) {
+      const label = _dateLabel(_tsOf(p, mode), mode);
+      if (!runs.length || runs[runs.length - 1].label !== label) runs.push({ label, photos: [p] });
+      else runs[runs.length - 1].photos.push(p);
+    }
+    const firstSec = (gridEl.firstElementChild && gridEl.firstElementChild.classList
+                      && gridEl.firstElementChild.classList.contains("gv-sec"))
+                     ? gridEl.firstElementChild : null;
+    // 마지막 run 이 기존 첫 섹션과 같은 라벨이면 그 섹션 앞쪽에 합침 (날짜 경계 유지).
+    const mergeSec = (firstSec && runs.length && firstSec.dataset.label === runs[runs.length - 1].label)
+                     ? firstSec : null;
+    const touched = new Set();
+    runs.forEach((run, ri) => {
+      const cells = run.photos.map(p => _cellHtml(p, token, key, false, selectMode)).join("");
+      if (ri === runs.length - 1 && mergeSec) {
+        const g = mergeSec.querySelector(".gv-sec-grid");
+        g.insertAdjacentHTML("afterbegin", cells);
+        touched.add(g);
+      } else {
+        const sec = document.createElement("div");
+        sec.className = "gv-sec";
+        sec.dataset.label = run.label;
+        sec.innerHTML = `<div class="gv-sec-head">${_esc(run.label)}</div><div class="gv-sec-grid"></div>`;
+        gridEl.insertBefore(sec, firstSec);   // firstSec null 이면 append
+        const g = sec.querySelector(".gv-sec-grid");
+        g.insertAdjacentHTML("beforeend", cells);
+        touched.add(g);
+      }
+    });
+    touched.forEach(g => _applyJustifiedLayout(g));
     _bindCells(gridEl, _state);
     const endEl = _mounted.querySelector("#gv-end");
     if (endEl) endEl.hidden = true;

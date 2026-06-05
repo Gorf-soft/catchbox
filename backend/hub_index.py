@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 3
+    SCHEMA_VERSION = 5
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -129,7 +129,12 @@ class HubIndex:
                     added_at    INTEGER,                 -- 캐치박스에 들어온 시각 → 🆕 판정
                     is_favorite INTEGER NOT NULL DEFAULT 0,   -- ⭐
                     is_hidden   INTEGER NOT NULL DEFAULT 0,    -- 🗑 삭제함 (숨김, 파일 불변)
-                    hidden_at   INTEGER                   -- 숨긴 시각 → 30일 뒤 인덱스에서만 제거
+                    hidden_at   INTEGER,                  -- 숨긴 시각 → 30일 뒤 인덱스에서만 제거
+                    exif_scanned INTEGER NOT NULL DEFAULT 0,  -- EXIF 1회 처리 마커 (재읽기 방지, DB 캐시)
+                    gps_lat     REAL,                     -- EXIF GPS 위도 (장소 기능 Phase2 용 미리 확보)
+                    gps_lon     REAL,                     -- EXIF GPS 경도
+                    cam_make    TEXT,                     -- 촬영장비 제조사 (예: Apple/samsung)
+                    cam_model   TEXT                      -- 촬영장비 모델 (예: iPhone 15 Pro)
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -207,6 +212,38 @@ class HubIndex:
                 logger.info("hub_index v3: cleared %s non-media favorites (album-only model)", n)
             except Exception as e:
                 logger.debug("hub_index migrate v3 skip: %s", e)
+        if from_version < 4:
+            # 2026-06-05: 사진(홈) = EXIF 촬영일 타임라인 enabler.
+            #   taken_at 을 EXIF DateTimeOriginal 로 _후작업 백필_ (exif_backfill.py).
+            #   exif_scanned=1 마커로 파일당 1회만 읽고 DB 캐시 → 매 실행 재작업 0.
+            #   gps_lat/lon = 같은 패스에서 미리 확보 (장소 묶음 Phase2 시 재스캔 0).
+            for ddl in (
+                "ALTER TABLE items ADD COLUMN exif_scanned INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE items ADD COLUMN gps_lat REAL",
+                "ALTER TABLE items ADD COLUMN gps_lon REAL",
+            ):
+                try:
+                    c.execute(ddl)
+                except Exception as e:
+                    logger.debug("hub_index migrate v4 skip: %s (%s)", ddl, e)
+        if from_version < 5:
+            # 2026-06-05: EXIF 패스 확장 — 실제 해상도(width/height, 방향보정) + 촬영장비.
+            #   해상도 = justified 그리드 가로/세로 구분(구글포토식)의 _근거 데이터_.
+            #   기존 사진은 exif_scanned=1(촬영일만) 이라, 재처리하도록 0 으로 리셋 → 백필이
+            #   width/height/cam 까지 다시 채움 (1회). cam_make/model 컬럼 추가.
+            for ddl in (
+                "ALTER TABLE items ADD COLUMN cam_make TEXT",
+                "ALTER TABLE items ADD COLUMN cam_model TEXT",
+            ):
+                try:
+                    c.execute(ddl)
+                except Exception as e:
+                    logger.debug("hub_index migrate v5 skip: %s (%s)", ddl, e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='photo'").rowcount
+                logger.info("hub_index v5: reset %s photos for enriched EXIF re-scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v5 reset skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -436,6 +473,45 @@ class HubIndex:
                     duration = COALESCE(?, duration)
                 WHERE id=?
             """, (taken_at, width, height, duration, item_id))
+
+    # ── EXIF 후작업 백필 (촬영일 타임라인 + GPS, DB 캐시) ─────────
+    def items_pending_exif(self, limit: int = 150) -> list[dict]:
+        """EXIF 아직 안 읽은 사진 (exif_scanned=0). 최근 추가순 = 사용자가 볼 가능성 높은 것부터."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, path FROM items "
+                "WHERE type='photo' AND COALESCE(exif_scanned, 0) = 0 "
+                "ORDER BY added_at DESC, id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def count_pending_exif(self) -> int:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT COUNT(*) AS n FROM items "
+                "WHERE type='photo' AND COALESCE(exif_scanned, 0) = 0"
+            ).fetchone()
+            return int(row["n"]) if row else 0
+
+    def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
+                 width=None, height=None, cam_make=None, cam_model=None) -> None:
+        """EXIF 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비). _값 있을 때만_ 갱신,
+        exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
+        width/height = justified 그리드 가로/세로 구분 근거."""
+        with self._conn() as c:
+            c.execute("""
+                UPDATE items SET
+                    taken_at = COALESCE(?, taken_at),
+                    gps_lat  = COALESCE(?, gps_lat),
+                    gps_lon  = COALESCE(?, gps_lon),
+                    width    = COALESCE(?, width),
+                    height   = COALESCE(?, height),
+                    cam_make = COALESCE(?, cam_make),
+                    cam_model = COALESCE(?, cam_model),
+                    exif_scanned = 1
+                WHERE id=?
+            """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model, item_id))
 
     # ── 아이템 조회 ──────────────────────────────────────────
     def get_item(self, item_id: int) -> Optional[dict]:
