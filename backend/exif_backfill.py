@@ -16,12 +16,17 @@ path-only 원칙 유지: 원본 파일 _읽기만_, 절대 수정/이동 안 함
 """
 
 import logging
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Tuple
 
 logger = logging.getLogger("catchbox.exif")
+
+# 🔴 pregen 단일 실행 보장 — main_rescan 이 포커스/새로고침마다 호출돼도 _하나만_ 돌게.
+#   (없으면 rescan 마다 새 스레드 → ffmpeg 수십개 동시 실행 → CPU 병목. 2026-06-06 버그.)
+_PREGEN_RUN_LOCK = threading.Lock()
 
 # EXIF 촬영일/GPS 가 들어있을 수 있는 확장자 (HEIC = pillow-heif 등록 시 지원).
 _EXIF_EXTS = {".jpg", ".jpeg", ".heic", ".heif", ".tif", ".tiff"}
@@ -349,4 +354,86 @@ def run_video_pretranscode(hub_index, *, stop_check=None, arrival_check=None) ->
         time.sleep(0.5)   # CPU 숨 돌리기
     if done:
         logger.info("[video] pretranscode done: %d", done)
+    return done
+
+
+def run_preview_pregen(hub_index, data_dir, *, arrival_check=None) -> int:
+    """🔴 HEVC 영상의 480p 5초 _미리보기 클립_ 을 백그라운드 순차 사전생성 (2026-06-06).
+    → 격자 hover 시 0초 캐시 히트(변환 대기 없음). h264 는 raw 라 불필요(생성 안 함).
+    경량(480p ultrafast ~1MB) + 낮은 우선순위 + 사용자 hover 변환 양보 + 전송 중 대기 +
+    종료 시 즉시 중단. 이미 캐시된 건 skip → 보통 새 영상만 처리(증분).
+    🔴 단일 실행 보장(_PREGEN_RUN_LOCK) — 동시 호출되면 _하나만_ 돌고 나머지는 즉시 skip."""
+    if not _PREGEN_RUN_LOCK.acquire(blocking=False):
+        logger.debug("[preview] pregen already running — skip")
+        return 0
+    try:
+        return _run_preview_pregen_inner(hub_index, data_dir, arrival_check=arrival_check)
+    finally:
+        _PREGEN_RUN_LOCK.release()
+
+
+def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None) -> int:
+    try:
+        from backend.api_main import (
+            pregen_preview_clip, _hub_video_cache_path, pregen_stopped, _HUB_TC,
+        )
+        from backend.api_share_video import _ffmpeg_paths, _is_h264_compatible
+    except Exception:
+        return 0
+    if pregen_stopped():
+        return 0
+    ffmpeg, _ = _ffmpeg_paths()
+    if not ffmpeg:
+        return 0
+    cache_dir = Path(data_dir) / "hub_cache" / "videos"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        return 0
+    try:
+        rows = hub_index.videos_for_transcode()
+    except Exception:
+        logger.debug("[preview] pregen query failed", exc_info=True)
+        return 0
+    todo = []
+    for r in rows:
+        vcodec = (r.get("vcodec") or "").lower()
+        if not vcodec or _is_h264_compatible(vcodec):
+            continue   # h264 등 = raw 재생, 클립 불필요
+        p = Path(r["path"])
+        if not p.is_file():
+            continue
+        dst = _hub_video_cache_path(cache_dir, p, 5)
+        if dst.is_file() and dst.stat().st_size > 0:
+            continue   # 이미 캐시됨
+        todo.append((p, r.get("duration")))
+    if not todo:
+        return 0
+    logger.info("[preview] pregen start (%d HEVC 클립)", len(todo))
+    done = 0
+    for p, dur in todo:
+        if pregen_stopped():
+            break
+        # 전송 중이면 대기 (디스크/CPU 경합 방지)
+        waited = 0.0
+        while arrival_check and arrival_check() and waited < 600:
+            if pregen_stopped():
+                return done
+            time.sleep(2.0); waited += 2
+        # 사용자 hover 변환 진행 중이면 양보 (인터랙션 우선, 최대 ~15s)
+        waited = 0.0
+        while _HUB_TC.get("proc") is not None and waited < 15:
+            if pregen_stopped():
+                return done
+            time.sleep(0.5); waited += 0.5
+        try:
+            if pregen_preview_clip(cache_dir, ffmpeg, p, 5, duration=dur):
+                done += 1
+                if done % 5 == 0 or done == len(todo):
+                    logger.info("[preview] pregen %d/%d", done, len(todo))
+        except Exception:
+            logger.debug("[preview] pregen skip %s", p.name, exc_info=True)
+        time.sleep(0.3)   # CPU 숨
+    if done:
+        logger.info("[preview] pregen done: %d clips", done)
     return done

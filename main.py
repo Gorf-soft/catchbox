@@ -1541,9 +1541,19 @@ def create_app():
                         run_exif_backfill(hi)
                     except Exception:
                         logger.debug("[exif] backfill error", exc_info=True)
-                    # 🔴 부팅 HEVC 사전 변환은 _비활성_ (2026-06-05): 부팅 CPU 폭증 + on-demand 재생과
-                    #   경쟁 + 종료 지연 유발. HEVC 는 _재생할 때_ on-demand 변환(프론트 자동 재시도)으로 충분.
-                    #   (run_video_pretranscode 함수는 보존 — 추후 idle 스케줄+종료처리 갖춰 재도입 가능.)
+                    # 🔴 미리보기 클립 _사전 생성_ (2026-06-06): HEVC 480p 5초 클립을 백그라운드
+                    #   순차 생성 → 격자 hover 0초 캐시 히트. 경량(ultrafast ~1MB) + 낮은 우선순위 +
+                    #   hover 변환 양보 + 전송 중 대기 + 종료 시 kill(_kill_pregen). 이미 있으면 skip.
+                    #   (옛 전체변환 run_video_pretranscode 와 다름 — 그건 비활성 유지.)
+                    try:
+                        from backend.exif_backfill import run_preview_pregen
+                        from backend.api_mobile_chat import arrival_in_progress
+                        run_preview_pregen(
+                            hi, app_state.data_dir,
+                            arrival_check=lambda: arrival_in_progress(app_state),
+                        )
+                    except Exception:
+                        logger.debug("[preview] pregen error", exc_info=True)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th
@@ -2570,6 +2580,11 @@ def _shutdown_all():
         _kill_hub_transcode()  # 허브 progressive 변환(있으면) 즉시 종료
     except Exception:
         logger.debug("kill_hub_transcode skipped", exc_info=True)
+    try:
+        from backend.api_main import _kill_pregen
+        _kill_pregen()  # 미리보기 사전생성 ffmpeg(있으면) 즉시 종료
+    except Exception:
+        logger.debug("kill_pregen skipped", exc_info=True)
 
     # Phase 6-U39 (2026-05-26): U36 의 _종료 시 enabled=False 저장_ 패턴 롤백.
     #   부작용: 외부 게스트가 _다음 부팅 5초 buffer_ 동안 share_expired 페이지 봄.

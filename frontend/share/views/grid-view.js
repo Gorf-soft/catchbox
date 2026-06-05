@@ -359,6 +359,17 @@ function _ensureHoverVid() {
   v.addEventListener("timeupdate", () => {
     if (v._capSec && v.currentTime > v._capSec) { try { v.currentTime = 0; } catch {} }
   });
+  // HEVC 클립 = 수동 반복 (ended → 처음으로). 🔴 _완전 버퍼된_ 경우만 (캐시 클립).
+  //   라이브 스트림(미캐시, duration 불명)은 반복 안 함 → currentTime=0 재요청·ffmpeg 폭증 방지.
+  v.addEventListener("ended", () => {
+    if (!v._manualLoop || _hoverCellId == null) return;
+    try {
+      const b = v.buffered;
+      const full = isFinite(v.duration) && b.length > 0 &&
+                   b.end(b.length - 1) >= (v.duration - 0.3);
+      if (full) { v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+    } catch {}
+  });
   _hoverVid = v;
   return v;
 }
@@ -404,10 +415,10 @@ function _startHoverPreview(cell, state) {
   const v = _ensureHoverVid();
   _hoverCellId = pid;
   try { v.poster = apiClient.getVideoSpriteUrl(token, key, p.path, 0); } catch {}
-  // 🔴 HEVC 라이브 변환 스트림은 loop 금지 — loop 시 비-seekable 스트림을 _재요청_ → ffmpeg 무한 반복.
-  //   HEVC = 5초 클립 한 번 재생(끝나면 마지막 프레임 정지) → 그 사이 캐시 확정 → 재hover 캐시 히트.
-  //   h264 raw 는 seekable 이라 5초 캡 loop OK.
+  // h264 raw = seekable 5초 캡 loop. HEVC = loop 금지(라이브스트림 재요청 버그) → 대신 _수동 반복_
+  //   (ended → currentTime=0, 완전 버퍼/캐시라 재요청·ffmpeg 없음).
   v.loop = (needsTc !== true);
+  v._manualLoop = (needsTc === true);
   v._capSec = (needsTc === true) ? 0 : _HOVER_PREVIEW_SEC;
   v.src = src;
   cell.appendChild(v);

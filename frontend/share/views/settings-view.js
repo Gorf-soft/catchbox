@@ -19,6 +19,13 @@ function _esc(s) {
   }[c]));
 }
 function _toast(m) { try { window.cbxToast && window.cbxToast(m); } catch (_) {} }
+function _fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
 
 const CAFE_URL = "https://cafe.naver.com/catchbox";
 
@@ -118,6 +125,20 @@ async function _render() {
       </section>
 
       <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">🗂 캐시</h3>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">미리보기·썸네일 캐시</div>
+            <div class="cbx-set-desc">영상 미리보기·썸네일을 저장해 빠르게 보여줘요. 비워도 <b>원본은 안전</b>하고, 볼 때 다시 만들어져요.</div>
+            <div class="cbx-set-path" id="set-cache-size">계산 중…</div>
+          </div>
+          <div class="cbx-set-acts">
+            <button class="cbx-set-btn" id="set-cache-clear" type="button">캐시 비우기</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="cbx-set-sec">
         <h3 class="cbx-set-sec-title">ℹ️ 정보</h3>
         <div class="cbx-set-row">
           <div class="cbx-set-main">
@@ -189,6 +210,25 @@ function _bind() {
   // 공식 카페
   const cafe = _c.querySelector("#set-cafe");
   if (cafe) cafe.addEventListener("click", () => { try { window.open(CAFE_URL, "_blank"); } catch (e) {} });
+
+  // 캐시 용량 조회 + 비우기
+  const sizeEl = _c.querySelector("#set-cache-size");
+  const loadCacheSize = async () => {
+    if (!sizeEl) return;
+    try { const r = await apiClient.getCacheInfo(); sizeEl.textContent = (r && r.ok) ? _fmtBytes(r.bytes) : "—"; }
+    catch (e) { sizeEl.textContent = "—"; }
+  };
+  loadCacheSize();
+  const clr = _c.querySelector("#set-cache-clear");
+  if (clr) clr.addEventListener("click", async () => {
+    clr.disabled = true; clr.textContent = "비우는 중…";
+    try {
+      const r = await apiClient.clearCache();
+      if (r && r.ok) { _toast(`캐시를 비웠어요 — ${_fmtBytes(r.freed)} 확보`); await loadCacheSize(); }
+      else _toast("실패");
+    } catch (e) { _toast("실패"); }
+    clr.disabled = false; clr.textContent = "캐시 비우기";
+  });
 }
 
 export const settingsView = {

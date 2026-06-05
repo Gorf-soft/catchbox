@@ -151,6 +151,15 @@ export function installLocalAdapter() {
   // 긴 영상 hover 미리보기 = 앞 5초만 변환한 _클립_ (작아서 금방 + 통째로 캐시).
   apiClient.getVideoPreviewClipUrl = (t, k, path, sec = 5) =>
     `/api/main/transcode?id=${ID(path)}&clip=${sec}`;
+  // 캐시 용량 조회 / 비우기 (설정)
+  apiClient.getCacheInfo = async () => {
+    const r = await fetch("/api/main/cache-info", { cache: "no-store" });
+    return r.json();
+  };
+  apiClient.clearCache = async () => {
+    const r = await fetch("/api/main/cache-clear", { method: "POST" });
+    return r.json();
+  };
   // 영상 포스터 = /api/main/thumb (라우트가 video 면 ffmpeg 첫프레임 추출 → webp 캐시).
   apiClient.getVideoSpriteUrl = (t, k, path) => `/api/main/thumb?id=${ID(path)}`;
 

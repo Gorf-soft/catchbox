@@ -576,7 +576,7 @@ def _hub_video_cache_path(cache_dir: Path, src: Path, clip_sec: int = 0) -> Path
     except Exception:
         sig = str(src)
     h = hashlib.sha1(sig.encode("utf-8", "ignore")).hexdigest()[:16]
-    prefix = f"p480c{int(clip_sec)}_" if clip_sec and clip_sec > 0 else "v1080_"
+    prefix = f"p360c{int(clip_sec)}_" if clip_sec and clip_sec > 0 else "v1080_"
     return cache_dir / f"{prefix}{h}.mp4"
 
 
@@ -600,7 +600,99 @@ def _hub_creation_flags() -> int:
         return 0
 
 
-def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0):
+# ── 미리보기 클립 _사전 생성_ (백그라운드) — hover 0초 대기용 ───────────────
+#   480p 5초 클립을 미리 만들어 캐시. 옛 전체변환 pretranscode(폐기)와 달리 _경량_ +
+#   낮은 우선순위 + 사용자 hover 변환(_HUB_TC)에 양보 + 종료 시 kill.
+#   → 부팅 CPU 폭증·종료 지연 회피.
+_PREGEN_LOCK = threading.Lock()
+_PREGEN: dict = {"proc": None, "stop": False}
+_BELOW_NORMAL = 0x00004000  # Windows BELOW_NORMAL_PRIORITY_CLASS
+
+
+def _kill_pregen() -> None:
+    """진행 중인 사전생성 ffmpeg 종료 + 정지 플래그 (종료 시 호출)."""
+    with _PREGEN_LOCK:
+        _PREGEN["stop"] = True
+        proc = _PREGEN.get("proc")
+        _PREGEN["proc"] = None
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def pregen_stopped() -> bool:
+    return bool(_PREGEN.get("stop"))
+
+
+def _clip_seek_sec(duration) -> float:
+    """미리보기 클립 시작 지점 — 썸네일(1초)과 맞춤. 단 _짧은 영상은 0_ (1초 seek 시
+    끝을 지나 빈 클립이 되어 '렉 걸린 듯' 깜빡임. 2026-06-06 버그)."""
+    try:
+        d = float(duration) if duration else 0.0
+    except Exception:
+        d = 0.0
+    return 1.0 if d > 3.0 else 0.0
+
+
+def pregen_preview_clip(cache_dir: Path, ffmpeg: str, src: Path, clip_sec: int = 5,
+                        duration=None) -> bool:
+    """src → 480p N초 미리보기 클립을 캐시에 _직접_ 생성 (사전 생성 전용, 스트림 아님).
+    이미 있으면 skip. 단일슬롯(_HUB_TC) 안 건드림 → 사용자 hover 변환과 독립.
+    낮은 우선순위로 실행, 종료 시 _kill_pregen 으로 즉시 중단."""
+    if _PREGEN.get("stop"):
+        return False
+    dst = _hub_video_cache_path(cache_dir, src, clip_sec)
+    if dst.is_file() and dst.stat().st_size > 0:
+        return False
+    tmp = dst.with_name(f"{dst.stem}.pregen{_next_tc_seq()}.part")
+    ss = _clip_seek_sec(duration)
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+    if ss > 0:
+        cmd += ["-ss", str(ss)]          # 썸네일(1초)과 시작 프레임 맞춤 (짧은 영상은 생략)
+    cmd += [
+        "-i", str(src),
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1", "-tag:v", "avc1",
+        "-c:a", "aac", "-b:a", "128k", "-sn", "-dn",
+        "-r", "30",   # 30fps 캡 (속도·용량·CFR 정규화)
+        "-vf", ("scale='min(iw,640)':'min(ih,360)':"
+                "force_original_aspect_ratio=decrease:force_divisible_by=2"),
+        "-t", str(int(clip_sec)),
+        # 🔴 on-demand(hover) 와 _동일_ fragmented 포맷 — 둘 다 같은 캐시라 재생 일관성(끊김 X).
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", str(tmp),
+    ]
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=_hub_creation_flags() | _BELOW_NORMAL,
+        )
+        with _PREGEN_LOCK:
+            if _PREGEN.get("stop"):
+                proc.kill()
+                return False
+            _PREGEN["proc"] = proc
+        rc = proc.wait(timeout=120)
+        if rc == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+            tmp.replace(dst)
+            return True
+    except Exception:
+        logger.debug("[preview] pregen one failed: %s", src.name, exc_info=True)
+    finally:
+        with _PREGEN_LOCK:
+            if _PREGEN.get("proc") is proc:
+                _PREGEN["proc"] = None
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
+    return False
+
+
+def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0, duration=None):
     """이전 변환 kill 후, src → H.264 fragmented mp4 를 stdout 으로 내는 ffmpeg 시작.
     clip_sec>0 = 앞 N초만 인코딩(hover 미리보기 클립) → 빠르고 캐시 작음."""
     _kill_hub_transcode()  # ① 동시 1개만
@@ -608,14 +700,19 @@ def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0):
     #   QSV·VP9 실측 결과 libx264 가 가장 빠름. 4K 원본 화질은 "원본화질" 버튼(외부 플레이어)로.
     is_clip = bool(clip_sec and clip_sec > 0)
     preset = "ultrafast" if is_clip else "veryfast"
-    max_w, max_h = (854, 480) if is_clip else (1920, 1080)   # 미리보기=480p(360p는 노이즈+속도차 미미)
-    cmd = [
-        ffmpeg, "-hide_banner", "-loglevel", "error",
+    max_w, max_h = (640, 360) if is_clip else (1920, 1080)   # 미리보기=360p(격자 작아 충분, 용량·속도↓)
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+    if is_clip:
+        ss = _clip_seek_sec(duration)   # 썸네일(1초)과 맞춤. 짧은 영상은 0 (빈 클립 방지)
+        if ss > 0:
+            cmd += ["-ss", str(ss)]
+    cmd += [
         "-i", str(src),
         "-map", "0:v:0", "-map", "0:a:0?",
         "-c:v", "libx264", "-preset", preset, "-crf", "23",
         "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1", "-tag:v", "avc1",
         "-c:a", "aac", "-b:a", "128k", "-sn", "-dn",
+        "-r", "30",   # 🔴 30fps 캡 — 60fps 소스 절반 인코딩(빠름·작음) + VFR→CFR 정규화
         "-vf", (f"scale='min(iw,{max_w})':'min(ih,{max_h})':"
                 f"force_original_aspect_ratio=decrease:force_divisible_by=2"),
     ]
@@ -638,12 +735,12 @@ def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0):
 async def _progressive_video_stream(ffmpeg: str, src: Path,
                                     cache_tmp: Optional[Path] = None,
                                     cache_final: Optional[Path] = None,
-                                    clip_sec: int = 0):
+                                    clip_sec: int = 0, duration=None):
     """ffmpeg stdout 을 청크로 흘려보냄 + 동시에 cache_tmp 에 받아씀(tee).
     🔴 캐시 = 본 만큼만 받다가, ffmpeg 가 _끝까지 완주_(rc==0)했을 때만 cache_final 로 확정.
     전체 변환은 5초만 보고 끊기면 부분폐기(CPU 0). clip_sec>0(미리보기 클립)은 짧아 거의 항상 완주→캐시.
     클라 끊기면 finally 에서 kill (② 쌓임 방지)."""
-    proc = await asyncio.to_thread(_start_hub_transcode, ffmpeg, src, clip_sec)
+    proc = await asyncio.to_thread(_start_hub_transcode, ffmpeg, src, clip_sec, duration)
     completed = False
     fh = None
     if cache_tmp is not None:
@@ -721,34 +818,97 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
     if not src.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
 
-    # 🔴 캐시 우선 — 이미 변환된(전체 또는 미리보기 클립) 파일이면 즉시 서빙(seek 가능, Range).
-    cache_dir = _hub_cache_dir(request) / "videos"
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
-    cache_final = _hub_video_cache_path(cache_dir, src, clip)
-    if cache_final.is_file() and cache_final.stat().st_size > 0:
-        return FileResponse(
-            str(cache_final),
-            media_type="video/mp4",
-            headers={"Accept-Ranges": "bytes",
-                     "Cache-Control": "private, max-age=86400",
-                     "X-CatchBox-Transcode": "clip" if clip else "cache"},
-        )
-
     from backend.api_share_video import _ffmpeg_paths
     ffmpeg, _ = _ffmpeg_paths()
     if not ffmpeg:
         return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=503)
 
-    # 캐시 없음 → progressive 스트림(즉시 재생) + 본 만큼 cache_tmp 에 tee.
-    cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
+    # 🔴 미리보기 클립(clip>0)만 캐시 — 작고(~1MB) 사전생성·재hover 재사용 가치 큼.
+    #   풀스크린 전체(clip=0, 감상용)는 _캐시 안 함_: ① 끝까지 봐야 저장돼 효용 낮음
+    #   ② tee 디스크쓰기 오버헤드 ③ 용량 폭증. 그냥 progressive 스트림(tee 없음).
+    cache_tmp = cache_final = None
+    if clip > 0:
+        cache_dir = _hub_cache_dir(request) / "videos"
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        cache_final = _hub_video_cache_path(cache_dir, src, clip)
+        if cache_final.is_file() and cache_final.stat().st_size > 0:
+            return FileResponse(
+                str(cache_final),
+                media_type="video/mp4",
+                headers={"Accept-Ranges": "bytes",
+                         "Cache-Control": "private, max-age=86400",
+                         "X-CatchBox-Transcode": "clip"},
+            )
+        cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
+
     return StreamingResponse(
-        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final, clip),
+        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final, clip, it.get("duration")),
         media_type="video/mp4",
         headers={"Cache-Control": "no-store", "X-CatchBox-Transcode": "progressive"},
     )
+
+
+# ── 캐시 용량 조회 / 비우기 (설정) ─────────────────────────────────────────
+#   재생성 가능한 캐시만: 썸네일 + 영상 미리보기클립/변환. 원본·DB·설정은 절대 안 건드림.
+_CACHE_SUBDIRS = ("hub_cache", "share_cache", "catchbox_thumbs", "catchlink_thumbs")
+
+
+def _cache_dir_list(app_state) -> list:
+    base = Path(app_state.data_dir)
+    return [base / d for d in _CACHE_SUBDIRS]
+
+
+def _dir_size_bytes(p: Path) -> int:
+    total = 0
+    if not p.is_dir():
+        return 0
+    for f in p.rglob("*"):
+        try:
+            if f.is_file():
+                total += f.stat().st_size
+        except Exception:
+            pass
+    return total
+
+
+def _clear_dir_files(p: Path) -> int:
+    """디렉토리 내 캐시 파일 삭제 (사용 중=변환 중인 파일은 skip). 확보 byte 반환."""
+    freed = 0
+    if not p.is_dir():
+        return 0
+    for f in p.rglob("*"):
+        try:
+            if f.is_file():
+                sz = f.stat().st_size
+                f.unlink()
+                freed += sz
+        except Exception:
+            pass   # 사용 중 파일 등 → 건너뜀
+    return freed
+
+
+@router.get("/main/cache-info")
+async def main_cache_info(request: Request):
+    """재생성 가능한 캐시(썸네일·영상 미리보기/변환) 총 용량 (byte)."""
+    app_state = request.app.state.app_state
+    total = 0
+    for d in _cache_dir_list(app_state):
+        total += await asyncio.to_thread(_dir_size_bytes, d)
+    return {"ok": True, "bytes": total}
+
+
+@router.post("/main/cache-clear")
+async def main_cache_clear(request: Request):
+    """캐시 비우기 — 썸네일·영상 클립·변환 캐시 삭제. 🔴 원본/DB/설정 불변, 전부 재생성됨."""
+    app_state = request.app.state.app_state
+    freed = 0
+    for d in _cache_dir_list(app_state):
+        freed += await asyncio.to_thread(_clear_dir_files, d)
+    logger.info("[cache] cleared: %.1f MB freed", freed / (1024 * 1024))
+    return {"ok": True, "freed": freed}
 
 
 @router.post("/main/download")
@@ -1121,8 +1281,20 @@ async def main_rescan(request: Request):
     try:
         from backend.exif_backfill import run_exif_backfill
         await asyncio.to_thread(run_exif_backfill, idx)
+        # 🔴 새 영상이 _실제로 추가됐을 때만_ 미리보기 사전생성 (백그라운드). 변화 없으면 skip
+        #   (포커스/새로고침마다 rescan 돼도 스레드 안 만듦). 단일 실행 락이 중복도 차단.
+        if after != before:
+            from backend.exif_backfill import run_preview_pregen
+            from backend.api_mobile_chat import arrival_in_progress
+            _ast = request.app.state.app_state
+            threading.Thread(
+                target=run_preview_pregen,
+                args=(idx, _ast.data_dir),
+                kwargs={"arrival_check": lambda: arrival_in_progress(_ast)},
+                name="preview-pregen-rescan", daemon=True,
+            ).start()
     except Exception:
-        logger.debug("[rescan] exif backfill skipped", exc_info=True)
+        logger.debug("[rescan] exif/pregen skipped", exc_info=True)
     return {
         "ok": True,
         "changed": (after != before),

@@ -522,7 +522,7 @@ class HubIndex:
         비-h264 + 캐시 없는 것만 호출측에서 걸러 변환."""
         with self._conn() as c:
             rows = c.execute(
-                "SELECT id, path, vcodec FROM items "
+                "SELECT id, path, vcodec, duration FROM items "
                 "WHERE type='video' AND vcodec IS NOT NULL AND COALESCE(is_hidden,0)=0 "
                 "ORDER BY added_at DESC, id DESC"
             ).fetchall()
