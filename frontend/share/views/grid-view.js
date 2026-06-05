@@ -92,6 +92,8 @@ function _tsOf(p, mode) {
   return Number(primary || fallback || 0);
 }
 function _dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+// 🔴 2026-06-05: 사진(홈)=_일별_ 그룹(구글포토식, 날짜+위치). 월은 별도 큰 divider 로.
+//   최근(added)=추가일 일별("오늘 추가됨"). _dateLabel = day 섹션 헤더 텍스트.
 function _dateLabel(tsSec, mode) {
   if (!tsSec) return "날짜 미상";
   const d = new Date(tsSec * 1000);
@@ -103,13 +105,20 @@ function _dateLabel(tsSec, mode) {
   if (diffDays === 1) return "어제" + sfx;
   if (diffDays >= 2 && diffDays <= 6) return _DOW[d.getDay()] + sfx;
   const sameYear = d.getFullYear() === now.getFullYear();
-  const M = d.getMonth() + 1;
-  if (mode === "added") {
-    // 최근추가: 오래된 건 개별 날짜로
-    return (sameYear ? `${M}월 ${d.getDate()}일` : `${d.getFullYear()}년 ${M}월 ${d.getDate()}일`) + " 추가됨";
-  }
-  // 사진 타임라인: 월 단위 (구글 메인)
-  return sameYear ? `${M}월` : `${d.getFullYear()}년 ${M}월`;
+  const M = d.getMonth() + 1, D = d.getDate(), dow = _DOW[d.getDay()][0];   // 요일 1글자(화/수…)
+  // 일별 — "9월 30일 (화)" / 작년 이전이면 연도 포함. (월 divider 가 연·월 맥락 제공)
+  const base = sameYear ? `${M}월 ${D}일 (${dow})` : `${d.getFullYear()}. ${M}. ${D} (${dow})`;
+  return base + sfx;
+}
+// 월 divider 키/라벨 — 사진(홈) 타임라인에서 월 경계마다 큰 구분선 (하이라이트 카드·장소묶음 자리).
+function _monthKey(tsSec) {
+  const d = new Date((tsSec || 0) * 1000);
+  return isNaN(d.getTime()) ? "x" : `${d.getFullYear()}-${d.getMonth() + 1}`;
+}
+function _monthLabel(tsSec) {
+  const d = new Date((tsSec || 0) * 1000);
+  if (isNaN(d.getTime())) return "날짜 미상";
+  return `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
 }
 // 한 셀 HTML — _appendCells / prependItems 공용.
 function _cellHtml(p, token, key, selected, selectMode) {
@@ -224,19 +233,44 @@ function _appendCells(container, token, key, photos, state) {
   const selectMode = !!state.get("selectMode");
   const selected = state.get("selected") || new Set();
   const mode = _groupMode();
+  const monthDividers = (mode === "taken");   // 🔴 사진(홈)만 월 구분선 (하이라이트·장소 자리)
 
   const touched = new Set();
+  // 이어붙이기 — 마지막 day 섹션 + 마지막 월 divider 상태 복원 (스크롤 더보기).
   let lastSec = (gridEl.lastElementChild && gridEl.lastElementChild.classList.contains("gv-sec"))
     ? gridEl.lastElementChild : null;
+  let lastLabel = lastSec ? lastSec.dataset.label : null;
+  let lastMonthKey = null;
+  if (monthDividers) {
+    const months = gridEl.querySelectorAll(".gv-month");
+    if (months.length) lastMonthKey = months[months.length - 1].dataset.mk;
+  }
 
   for (const p of photos) {
-    const label = _dateLabel(_tsOf(p, mode), mode);
-    if (!lastSec || lastSec.dataset.label !== label) {
+    const ts = _tsOf(p, mode);
+    // 월 경계 → 큰 divider (사진홈만). 월 바뀌면 day 섹션도 새로 시작.
+    if (monthDividers) {
+      const mk = _monthKey(ts);
+      if (mk !== lastMonthKey) {
+        const md = document.createElement("div");
+        md.className = "gv-month";
+        md.dataset.mk = mk;
+        md.innerHTML = `<span class="gv-month-title">${_esc(_monthLabel(ts))}</span>`;
+        gridEl.appendChild(md);
+        lastMonthKey = mk;
+        lastSec = null; lastLabel = null;
+      }
+    }
+    const label = _dateLabel(ts, mode);
+    if (!lastSec || lastLabel !== label) {
       lastSec = document.createElement("div");
       lastSec.className = "gv-sec";
       lastSec.dataset.label = label;
-      lastSec.innerHTML = `<div class="gv-sec-head">${_esc(label)}</div><div class="gv-sec-grid"></div>`;
+      // .gv-sec-loc = 위치(장소) 자리 — 역지오코딩 도입 시 채움 (지금은 비어 렌더 0).
+      lastSec.innerHTML = `<div class="gv-sec-head"><span class="gv-sec-day">${_esc(label)}</span>` +
+        `<span class="gv-sec-loc"></span></div><div class="gv-sec-grid"></div>`;
       gridEl.appendChild(lastSec);
+      lastLabel = label;
     }
     const secGrid = lastSec.querySelector(".gv-sec-grid");
     secGrid.insertAdjacentHTML("beforeend", _cellHtml(p, token, key, selected.has(p.id), selectMode));

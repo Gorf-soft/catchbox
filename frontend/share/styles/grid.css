@@ -109,8 +109,20 @@
   position: relative;
   width: 100%;
 }
+/* 일별 헤더 옆 위치(장소) — 역지오코딩 도입 시 채움. 비면 점·여백까지 숨김. */
+.gv-sec-loc { color: var(--cb-sub); font-weight: 500; font-size: 0.9em; }
+.gv-sec-loc:empty { display: none; }
+.gv-sec-loc::before { content: "·"; margin: 0 7px; color: var(--cb-sub); }
+
+/* 🔴 월 구분선 (큰 divider) — 사진(홈) 타임라인. 나중에 월별 하이라이트 카드·장소 묶음 자리. */
+.gv-month { width: 100%; padding: 30px 2px 2px; }
+.gv-month:first-child { padding-top: 10px; }
+.gv-month-title { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; color: var(--cb-ink); }
+
 @media (min-width: 768px) {
   .gv-sec-head { font-size: 15px; padding: 22px 2px 10px; }
+  .gv-month { padding: 38px 2px 4px; }
+  .gv-month-title { font-size: 26px; }
 }
 
 .gv-cell {
