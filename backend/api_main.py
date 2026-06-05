@@ -11,12 +11,15 @@ Phase B "photos 칸" (2026-06-01): GET /api/main/photos 만. (meta/thumb/stream/
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import subprocess
+import threading
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Request, Query, Body, UploadFile, File
-from fastapi.responses import JSONResponse, FileResponse, Response
+from fastapi.responses import JSONResponse, FileResponse, Response, StreamingResponse
 
 logger = logging.getLogger("catchbox.api_main")
 
@@ -61,6 +64,24 @@ def _resolve_types(type_param: Optional[str]) -> Optional[list]:
     return [type_param]
 
 
+# 영상 native 재생 가능 코덱 (WebView2/브라우저). api_share_video._is_h264_compatible 과 동일 정의.
+_NATIVE_VIDEO_CODECS = ("h264", "avc1", "vp8", "vp9")
+
+
+def _needs_transcode(it: dict):
+    """🔴 영상이 이 머신(WebView2)에서 변환 필요한지 _미리_ 판단 (vcodec 캐시 기반).
+      True  = 알려진 비호환(hevc/h265 등) → 프론트가 곧바로 progressive 변환
+      False = 알려진 호환(h264 계열)      → raw 네이티브 직결
+      None  = vcodec 미상(아직 EXIF 백필 전) → 프론트가 raw-first 감지 폴백
+    이렇게 미리 갈림길을 정해 '네이티브 돌려보고 안되면 전환'의 지연/검정 플래시를 없앰."""
+    if it.get("type") != "video":
+        return None
+    vc = (it.get("vcodec") or "").lower()
+    if not vc:
+        return None
+    return vc not in _NATIVE_VIDEO_CODECS
+
+
 def _item_to_dict(it: dict) -> dict:
     """DB row → 프론트용 아이템. URL 은 item_id 기반 (path 안 노출).
     ⚠️ id 는 정수 그대로 (프론트 비교 시 타입 통일은 어댑터 책임 — 2026-06-01 버그 교훈).
@@ -80,6 +101,7 @@ def _item_to_dict(it: dict) -> dict:
         "addedAt": it.get("added_at"),
         "isFavorite": bool(it.get("is_favorite", 0)),
         "sourceId": it.get("source_id"),
+        "needsTranscode": _needs_transcode(it),   # True=hevc / False=h264 / None=미상
         "thumbUrl": f"/api/main/thumb?id={iid}",
         "previewUrl": f"/api/main/thumb?id={iid}&size=preview",
         "streamUrl": f"/api/main/stream?id={iid}",
@@ -476,7 +498,8 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
 
 async def _serve_stream(request: Request, it: dict, download: int):
     """item 행 → 원본 스트림 응답. /main 과 /box 게스트가 공유.
-    브라우저가 못 여는 inline 포맷(HEIC 등)은 풀해상도 webp 변환. download=1=raw 원본."""
+    브라우저가 못 여는 inline 포맷(HEIC 등)은 풀해상도 webp 변환. download=1=raw 원본.
+    영상 비호환 코덱(HEVC 등) inline = 프로그레시브 스트리밍 변환(_progressive_video_response)."""
     iid = it["id"]
     abs_path = Path(it["path"])
     if not abs_path.is_file():
@@ -500,6 +523,10 @@ async def _serve_stream(request: Request, it: dict, download: int):
                 return _serve_thumb_file(prev_path)
             return JSONResponse({"ok": False, "error": "convert_failed"}, status_code=404)
 
+    # 🔴 영상 = _기본 raw 직결_ (FileResponse, Range). 이 stream 라우트는 _절대_ 변환 안 함.
+    #   변환이 필요한 경우(이 머신이 HEVC 등 디코드 불가)는 프론트가 '소리만(프레임 0)' 을 실측한
+    #   뒤 _별도_ /main/transcode (progressive) 로 폴백함. 여기선 손대지 말 것 (raw 우선 규칙).
+
     fname = it.get("filename") or abs_path.name
     headers = {}
     if download:
@@ -509,6 +536,201 @@ async def _serve_stream(request: Request, it: dict, download: int):
         str(abs_path),
         headers=headers,
         filename=(fname if download else None),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 🔴 영상 progressive 변환 폴백 (2026-06-05, 사용자 승인)
+#   규칙: 재생은 _기본 raw 직결_. 이 변환은 "이 머신이 그 코덱(HEVC 등)을 디코드 못 하는"
+#   게 프론트에서 실측된(소리만/프레임 0) 영상에만 _마지막 폴백_ 으로 호출됨.
+#   전제: Edge/WebView2 는 MediaFoundation 경로라 OEM HEVC 확장 없으면 HEVC 디코드 불가
+#         (제조사 미라이선스 노트북은 확장 설치도 거부) → 이 부류 머신은 변환이 유일한 길.
+#
+#   progressive = ffmpeg stdout 파이프(fragmented mp4)를 그대로 스트림. 본 부분만 변환:
+#   클라가 천천히 소비하면 OS 파이프 backpressure 로 ffmpeg 도 천천히 인코딩 →
+#   5초만 보고 넘기면 ~5초만 변환됨. 전체 선제 변환 X.
+#
+#   🔴 안전장치(지난 트라우마 원인 = 프로세스 쌓임·종료지연):
+#     ① 동시 1개만 — 새 변환 시작 시 이전 ffmpeg 즉시 kill
+#     ② 클라 연결 끊김(다른 영상/뒤로가기) → 제너레이터 finally 에서 kill
+#     ③ 전송 중(arrival_in_progress)엔 변환 0
+#     ④ 종료 시 _kill_hub_transcode() (main.py _shutdown_all 에서 호출)
+# ---------------------------------------------------------------------------
+_HUB_TC_LOCK = threading.Lock()
+_HUB_TC: dict = {"proc": None}  # 현재 진행 중인 단일 progressive 변환 프로세스
+_HUB_TC_SEQ: dict = {"n": 0}    # .part 파일 충돌 방지용 시퀀스
+
+
+def _next_tc_seq() -> int:
+    with _HUB_TC_LOCK:
+        _HUB_TC_SEQ["n"] += 1
+        return _HUB_TC_SEQ["n"]
+
+
+def _hub_video_cache_path(cache_dir: Path, src: Path) -> Path:
+    """변환 캐시 경로 — src 경로+mtime 해시. 원본 바뀌면(같은 경로 새 파일) 키도 바뀜."""
+    try:
+        sig = f"{src}|{src.stat().st_mtime_ns}"
+    except Exception:
+        sig = str(src)
+    h = hashlib.sha1(sig.encode("utf-8", "ignore")).hexdigest()[:16]
+    return cache_dir / f"v_{h}.mp4"
+
+
+def _kill_hub_transcode() -> None:
+    """진행 중인 허브 변환 ffmpeg 즉시 종료 (있으면)."""
+    with _HUB_TC_LOCK:
+        proc = _HUB_TC.get("proc")
+        _HUB_TC["proc"] = None
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _hub_creation_flags() -> int:
+    try:
+        from backend.api_share_video import _creation_flags
+        return _creation_flags()
+    except Exception:
+        return 0
+
+
+def _start_hub_transcode(ffmpeg: str, src: Path):
+    """이전 변환 kill 후, src → H.264 fragmented mp4 를 stdout 으로 내는 ffmpeg 시작."""
+    _kill_hub_transcode()  # ① 동시 1개만
+    cmd = [
+        ffmpeg, "-hide_banner", "-loglevel", "error",
+        "-i", str(src),
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1", "-tag:v", "avc1",
+        "-c:a", "aac", "-b:a", "128k", "-sn", "-dn",
+        # fragmented mp4 = 끝(moov) 없이도 _처음부터_ 스트림 재생 가능 (faststart 는 seek 필요해 불가)
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-f", "mp4", "pipe:1",
+    ]
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        creationflags=_hub_creation_flags(), bufsize=0,
+    )
+    with _HUB_TC_LOCK:
+        _HUB_TC["proc"] = proc
+    return proc
+
+
+async def _progressive_video_stream(ffmpeg: str, src: Path,
+                                    cache_tmp: Optional[Path] = None,
+                                    cache_final: Optional[Path] = None):
+    """ffmpeg stdout 을 청크로 흘려보냄 + 동시에 cache_tmp 에 받아씀(tee).
+    🔴 캐시 = 본 만큼만 받다가, ffmpeg 가 _끝까지 완주_(rc==0, 전체 변환됨)했을 때만
+    cache_final 로 확정. 5초만 보고 끊기면 부분파일 폐기 → 전체변환 CPU 낭비 0.
+    클라 끊기면 finally 에서 kill (② 쌓임 방지)."""
+    proc = await asyncio.to_thread(_start_hub_transcode, ffmpeg, src)
+    completed = False
+    fh = None
+    if cache_tmp is not None:
+        try:
+            fh = open(cache_tmp, "wb")
+        except Exception:
+            fh = None
+    try:
+        while True:
+            chunk = await asyncio.to_thread(proc.stdout.read, 65536)
+            if not chunk:
+                break
+            if fh is not None:
+                try:
+                    fh.write(chunk)
+                except Exception:
+                    pass
+            yield chunk
+        # stdout EOF — ffmpeg 종료됨. rc==0 이면 전체 변환 완주 = 캐시 확정 대상.
+        try:
+            rc = await asyncio.to_thread(proc.wait, 5)
+        except Exception:
+            rc = proc.poll()
+        completed = (rc == 0)
+    finally:
+        with _HUB_TC_LOCK:
+            if _HUB_TC.get("proc") is proc:
+                _HUB_TC["proc"] = None
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        if fh is not None:
+            try:
+                fh.close()
+            except Exception:
+                pass
+        # 완주했고 파일이 정상이면 캐시 확정, 아니면 부분파일 폐기.
+        if cache_tmp is not None:
+            try:
+                if completed and cache_final is not None and cache_tmp.is_file() \
+                        and cache_tmp.stat().st_size > 0:
+                    cache_tmp.replace(cache_final)
+                else:
+                    cache_tmp.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
+@router.get("/main/transcode")
+async def main_transcode(request: Request, id: int = Query(...)):
+    """progressive 변환 폴백 — 프론트가 'soundonly(프레임 0)' 실측한 영상만 호출.
+    raw 우선 규칙: 이 라우트는 _직접 src 로 쓰지 말 것_. fullscreen 감지 로직만 호출."""
+    # ③ 전송 중엔 변환 0 (허브 작업 규칙)
+    try:
+        from backend.api_mobile_chat import arrival_in_progress
+        if arrival_in_progress(request.app.state.app_state):
+            return JSONResponse({"ok": False, "error": "transfer_in_progress"}, status_code=503)
+    except Exception:
+        pass
+
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if it.get("type") != "video":
+        return JSONResponse({"ok": False, "error": "not_video"}, status_code=400)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+
+    # 🔴 캐시 우선 — 이미 전체 변환된 영상이면 즉시 서빙(seek 가능, FileResponse+Range).
+    cache_dir = _hub_cache_dir(request) / "videos"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    cache_final = _hub_video_cache_path(cache_dir, src)
+    if cache_final.is_file() and cache_final.stat().st_size > 0:
+        return FileResponse(
+            str(cache_final),
+            media_type="video/mp4",
+            headers={"Accept-Ranges": "bytes",
+                     "Cache-Control": "private, max-age=86400",
+                     "X-CatchBox-Transcode": "cache"},
+        )
+
+    from backend.api_share_video import _ffmpeg_paths
+    ffmpeg, _ = _ffmpeg_paths()
+    if not ffmpeg:
+        return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=503)
+
+    # 캐시 없음 → progressive 스트림(즉시 재생) + 본 만큼 cache_tmp 에 tee.
+    cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
+    return StreamingResponse(
+        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final),
+        media_type="video/mp4",
+        headers={"Cache-Control": "no-store", "X-CatchBox-Transcode": "progressive"},
     )
 
 

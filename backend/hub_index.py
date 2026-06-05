@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 5
+    SCHEMA_VERSION = 8
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -134,7 +134,8 @@ class HubIndex:
                     gps_lat     REAL,                     -- EXIF GPS 위도 (장소 기능 Phase2 용 미리 확보)
                     gps_lon     REAL,                     -- EXIF GPS 경도
                     cam_make    TEXT,                     -- 촬영장비 제조사 (예: Apple/samsung)
-                    cam_model   TEXT                      -- 촬영장비 모델 (예: iPhone 15 Pro)
+                    cam_model   TEXT,                     -- 촬영장비 모델 (예: iPhone 15 Pro)
+                    vcodec      TEXT                      -- 영상 코덱 (h264/hevc…) — 재생 시 변환 필요 판단 캐시
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -244,6 +245,35 @@ class HubIndex:
                 logger.info("hub_index v5: reset %s photos for enriched EXIF re-scan", n)
             except Exception as e:
                 logger.debug("hub_index migrate v5 reset skip: %s", e)
+        if from_version < 6:
+            # 2026-06-05: 영상 메타(ffprobe/ffmpeg) 백필 enabler. 옛 백필이 영상을 처리하다
+            #   ffprobe 미번들로 _빈값+exif_scanned=1_ 굳힘(taken_at=mtime, width/height=NULL).
+            #   영상만 리셋 → ffmpeg stderr 폴백으로 creation_time·해상도 다시 채움.
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='video'").rowcount
+                logger.info("hub_index v6: reset %s videos for ffprobe/ffmpeg meta re-scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v6 reset skip: %s", e)
+        if from_version < 7:
+            # 2026-06-05: 영상 코덱(vcodec) 캐시 — 재생 시 매번 ffprobe 없이 HEVC 변환 필요 판단.
+            #   + 영상 재리셋 (v6 가 ffprobe 미번들로 빈값 마킹 → ffmpeg 폴백으로 다시 채우게).
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN vcodec TEXT")
+            except Exception as e:
+                logger.debug("hub_index migrate v7 add vcodec skip: %s", e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='video'").rowcount
+                logger.info("hub_index v7: reset %s videos for ffmpeg-fallback meta + vcodec", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v7 reset skip: %s", e)
+        if from_version < 8:
+            # 2026-06-05: 다운받은 영상(creation_time 없음)을 '오늘' 대신 '날짜 미상'으로.
+            #   영상 재리셋 → 백필이 촬영일 없는 영상 taken_at=0 으로 다시 마킹.
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='video'").rowcount
+                logger.info("hub_index v8: reset %s videos for no-date handling", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v8 reset skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -476,13 +506,25 @@ class HubIndex:
 
     # ── EXIF 후작업 백필 (촬영일 타임라인 + GPS, DB 캐시) ─────────
     def items_pending_exif(self, limit: int = 150) -> list[dict]:
-        """EXIF 아직 안 읽은 사진 (exif_scanned=0). 최근 추가순 = 사용자가 볼 가능성 높은 것부터."""
+        """메타 아직 안 읽은 사진·영상 (exif_scanned=0). 최근 추가순 = 볼 가능성 높은 것부터.
+        🔴 영상도 포함 (2026-06-05): ffprobe 로 촬영일(creation_time)·해상도·길이 추출."""
         with self._conn() as c:
             rows = c.execute(
-                "SELECT id, path FROM items "
-                "WHERE type='photo' AND COALESCE(exif_scanned, 0) = 0 "
+                "SELECT id, path, type FROM items "
+                "WHERE type IN ('photo','video') AND COALESCE(exif_scanned, 0) = 0 "
                 "ORDER BY added_at DESC, id DESC LIMIT ?",
                 (int(limit),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def videos_for_transcode(self) -> list[dict]:
+        """vcodec 판별된 영상 목록 (백그라운드 사전 변환용). 최근 추가순.
+        비-h264 + 캐시 없는 것만 호출측에서 걸러 변환."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, path, vcodec FROM items "
+                "WHERE type='video' AND vcodec IS NOT NULL AND COALESCE(is_hidden,0)=0 "
+                "ORDER BY added_at DESC, id DESC"
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -490,13 +532,14 @@ class HubIndex:
         with self._conn() as c:
             row = c.execute(
                 "SELECT COUNT(*) AS n FROM items "
-                "WHERE type='photo' AND COALESCE(exif_scanned, 0) = 0"
+                "WHERE type IN ('photo','video') AND COALESCE(exif_scanned, 0) = 0"
             ).fetchone()
             return int(row["n"]) if row else 0
 
     def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
-                 width=None, height=None, cam_make=None, cam_model=None) -> None:
-        """EXIF 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비). _값 있을 때만_ 갱신,
+                 width=None, height=None, cam_make=None, cam_model=None, duration=None,
+                 vcodec=None) -> None:
+        """메타 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비·영상길이). _값 있을 때만_ 갱신,
         exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
         width/height = justified 그리드 가로/세로 구분 근거."""
         with self._conn() as c:
@@ -509,9 +552,12 @@ class HubIndex:
                     height   = COALESCE(?, height),
                     cam_make = COALESCE(?, cam_make),
                     cam_model = COALESCE(?, cam_model),
+                    duration = COALESCE(?, duration),
+                    vcodec   = COALESCE(?, vcodec),
                     exif_scanned = 1
                 WHERE id=?
-            """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model, item_id))
+            """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model,
+                  duration, vcodec, item_id))
 
     # ── 아이템 조회 ──────────────────────────────────────────
     def get_item(self, item_id: int) -> Optional[dict]:

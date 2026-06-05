@@ -460,6 +460,10 @@ function _updateCounters(photoId) {
 // ── Fix 2026-05-29: HEVC 영상 변환 상태 인지 + 카드 표시 + 재시도 ──
 let _videoRetryTimer = null;
 let _videoCardEl = null;
+// 🔴 2026-06-05: raw 우선 + '소리만(프레임 0)' 실측 시에만 progressive 변환 폴백.
+let _videoFrameTimer = null;       // 프레임 감지 setTimeout 핸들
+let _videoOnTimeUpdate = null;     // 현재 영상의 timeupdate 리스너 (정리용)
+let _videoOnError = null;          // 현재 영상의 error 리스너 (정리용)
 
 function _showVideoCard(message) {
   const stage = _container?.querySelector("#fs-stage");
@@ -481,25 +485,46 @@ function _hideVideoCard() {
   if (_videoCardEl) _videoCardEl.hidden = true;
 }
 
-// 2026-05-30 (ChatGPT + Gemini 자문 일치): 옛 share_player.html 패턴 완전 회복.
-//   getVideoUrl 가 /stream 직결 반환 (transcode 분기 폐기).
-//   error 시에도 status 확인 fetch 안 함 — 단순히 fallback 카드만 표시.
-//   "지원 안 되는 영상까지 어떻게든 보이게" 시도 안 함 (MVP 정책).
+// 변환 폴백 URL (로컬 허브 전용). 게스트 박스엔 어댑터에 없음 → "" → 폴백 불가(카드).
+function _videoTranscodeUrl(p) {
+  if (!p || p.type !== "video") return "";
+  if (typeof apiClient.getVideoTranscodeUrl !== "function") return "";
+  try {
+    return apiClient.getVideoTranscodeUrl(_state.get("token"), _state.get("key"), p.path);
+  } catch { return ""; }
+}
+
+// 현재 영상의 리스너/타이머 정리 (다른 영상/뒤로가기 전환 시).
+function _cleanupVideoDetect() {
+  if (_videoFrameTimer) { clearTimeout(_videoFrameTimer); _videoFrameTimer = null; }
+  if (_videoEl && _videoOnTimeUpdate) {
+    try { _videoEl.removeEventListener("timeupdate", _videoOnTimeUpdate); } catch {}
+  }
+  if (_videoEl && _videoOnError) {
+    try { _videoEl.removeEventListener("error", _videoOnError); } catch {}
+  }
+  _videoOnTimeUpdate = null;
+  _videoOnError = null;
+}
+
+// 🔴 2026-06-05 (사용자 승인): 영상 재생 = _코덱 기준 미리 갈림길_.
+//   p.needsTranscode: true = hevc 등 비호환 → _곧바로_ progressive 변환
+//                     false = h264 계열 → raw 네이티브 직결
+//                     null/undefined = vcodec 미상(아직 EXIF 백필 전) → raw-first + '프레임 0' 감지 폴백
+//   미리 결정하므로 '네이티브 돌려보고 안되면 전환'의 지연·검정 플래시가 없음.
+//   변환 중 UI = 썸네일 poster(검정 배경), 회색 스피너 X.
 async function _loadVideoWithStatus(p) {
   if (!_videoEl || !p) return;
   if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
+  _cleanupVideoDetect();
 
-  const url = _photoOriginalUrl(p);
+  const rawUrl = _photoOriginalUrl(p);     // /api/main/stream?id=
+  const tcUrl = _videoTranscodeUrl(p);     // /api/main/transcode?id= (없으면 "")
+  const pid = p.id;
+  const known = p.needsTranscode;          // true / false / null|undefined(미상)
+  let transcoding = false;
 
-  // native 직결 — src 박고 끝. OS player 가 Range/buffer/hardware decode 처리.
-  _hideVideoCard();
-  _videoEl.hidden = false;
-  _videoEl.muted = false;  // 소리 켜기 (사용자 요청)
-
-  // 2026-05-30 (사용자 보고): 카톡 webview 에서 autoplay 차단 시 _회색 큰 ▶_ 표시됨.
-  //   video element 의 기본 poster 미설정 케이스의 browser default UI.
-  //   해결: poster = grid sprite URL (영상 첫 프레임 캐시 이미 만들어져 있음).
-  //   autoplay 차단되어도 _첫 프레임 보임_ → 사용자가 controls ▶ 누르면 재생.
+  // poster = 영상 첫 프레임 썸네일 — 변환 전환 중에도 _검정 대신 썸네일_.
   try {
     const token = _state.get("token");
     const key = _state.get("key");
@@ -508,25 +533,84 @@ async function _loadVideoWithStatus(p) {
     }
   } catch {}
 
-  _videoEl.src = url;
-  const playP = _videoEl.play();
-  if (playP && typeof playP.catch === "function") playP.catch(() => {
-    // autoplay 차단 (Safari/Chrome/카톡 첫 진입) — controls ▶ 누르면 됨, poster 그대로 표시
-  });
+  _hideVideoCard();
+  _videoEl.hidden = false;
+  _videoEl.muted = false;
 
-  // error 이벤트 = 코덱 비지원 (HEVC 등) 또는 손상. 단순 fallback 카드만.
-  const onError = () => {
-    _videoEl.removeEventListener("error", onError);
-    if (_photos[_idx]?.id !== p.id) return;
+  // 변환 경로로 전환 (poster 유지 → 첫 프레임 도착까지 썸네일, 회색 스피너 없음).
+  const switchToTranscode = () => {
+    if (transcoding) return;
+    if (_photos[_idx]?.id !== pid) return;
+    if (!tcUrl) {  // 폴백 경로 없음(게스트) → 안내 카드
+      _showVideoCard(
+        "이 브라우저에서 바로 재생할 수 없는 영상이에요.<br>" +
+        "⬇ 버튼으로 원본을 받아 다른 플레이어에서 열어보세요."
+      );
+      return;
+    }
+    transcoding = true;
+    if (_videoFrameTimer) { clearTimeout(_videoFrameTimer); _videoFrameTimer = null; }
+    try { _videoEl.pause(); } catch {}
+    _videoEl.src = tcUrl;
+    const pp = _videoEl.play();
+    if (pp && typeof pp.catch === "function") pp.catch(() => {});
+  };
+
+  // '소리만' 감지(미상 코덱 전용): 영상 프레임 0 인데 재생(시간 진행)은 되는 상태 = 디코드 불가.
+  const decodedFrames = () => {
+    try {
+      if (typeof _videoEl.getVideoPlaybackQuality === "function") {
+        return _videoEl.getVideoPlaybackQuality().totalVideoFrames;
+      }
+      if (typeof _videoEl.webkitDecodedFrameCount === "number") {
+        return _videoEl.webkitDecodedFrameCount;
+      }
+    } catch {}
+    return -1;  // 측정 불가 → 폴백 안 함(raw 유지)
+  };
+  const checkFrames = () => {
+    if (transcoding) return;
+    if (_photos[_idx]?.id !== pid) return;
+    if (_videoEl.currentTime <= 0.15) return;   // 재생이 진행돼야(소리 등) 판정
+    const df = decodedFrames();
+    const noVideoTrack = (_videoEl.videoWidth === 0 && _videoEl.readyState >= 2);
+    if (df === 0 || noVideoTrack) switchToTranscode();   // 소리만 → 변환 폴백
+  };
+
+  // error: raw 단계면 변환 폴백 시도 / 변환 단계면 진짜 실패 → 카드.
+  _videoOnError = () => {
+    if (_photos[_idx]?.id !== pid) return;
+    if (!transcoding) { switchToTranscode(); return; }
     try { _videoEl.pause(); } catch {}
     _videoEl.removeAttribute("src");
     _videoEl.hidden = true;
     _showVideoCard(
-      "이 브라우저에서 바로 재생할 수 없는 영상이에요.<br>" +
+      "이 영상은 바로 재생할 수 없어요.<br>" +
       "⬇ 버튼으로 원본을 받아 다른 플레이어에서 열어보세요."
     );
   };
-  _videoEl.addEventListener("error", onError, { once: true });
+  _videoEl.addEventListener("error", _videoOnError);
+
+  // ── 코덱 미리 판단으로 갈림길 ──
+  if (known === true && tcUrl) {
+    // hevc 등 비호환 = 곧바로 progressive (raw 시도·감지 없음 → 지연·검정 0)
+    switchToTranscode();
+    return;
+  }
+
+  // h264(false) 또는 미상(null) → raw 네이티브 시도
+  _videoEl.src = rawUrl;
+  const playP = _videoEl.play();
+  if (playP && typeof playP.catch === "function") playP.catch(() => {
+    // autoplay 차단 — controls ▶ 누르면 됨, poster 표시.
+  });
+
+  if (known === false) return;  // 알려진 h264 = 감지 불필요(문제 시 error 핸들러가 폴백)
+
+  // 미상(null) → raw-first + '프레임 0' 감지 폴백 (백필이 vcodec 채우면 다음부턴 즉시 결정)
+  _videoOnTimeUpdate = () => { checkFrames(); };
+  _videoEl.addEventListener("timeupdate", _videoOnTimeUpdate);
+  _videoFrameTimer = setTimeout(checkFrames, 900);   // timeupdate 안 와도 안전망 1회
 }
 
 function _updateArrows() {
@@ -619,6 +703,7 @@ function _goTo(newIdx) {
     _loadVideoWithStatus(p);
   } else {
     if (_videoEl) {
+      _cleanupVideoDetect();   // 영상→사진 전환 = 감지 리스너/타이머 정리 (변환 스트림도 src 제거로 끊김)
       try { _videoEl.pause(); } catch {}
       _videoEl.removeAttribute("src");
       _videoEl.hidden = true;
@@ -1458,6 +1543,7 @@ export const fullscreenView = {
       _videoCardEl = null;
     }
     if (_videoEl) {
+      _cleanupVideoDetect();   // 풀스크린 닫기 = 감지 리스너/타이머 정리
       try { _videoEl.pause(); _videoEl.removeAttribute("src"); _videoEl.load(); } catch {}
     }
     // 2026-05-30 (3 AI 만장일치): kakao-fs / Fullscreen API 폐기됨 — unmount 정리 불필요.

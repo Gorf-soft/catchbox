@@ -109,6 +109,28 @@ def _enqueue_transcode(ffmpeg: str, src: Path, dst: Path) -> bool:
         return False
 
 
+def shutdown_transcodes() -> None:
+    """🔴 앱 종료 시 호출 — 진행 중 ffmpeg 변환을 즉시 끊어 인터프리터 종료 블록 방지 (2026-06-05).
+    ThreadPoolExecutor 가 종료 시 _실행 중 변환_ 을 join 해서 2~3분 hang 되던 문제 해결.
+    자식 ffmpeg 프로세스를 kill → subprocess.run 즉시 반환 → 큐 join 빠르게."""
+    try:
+        _VIDEO_QUEUE.shutdown(wait=False, cancel_futures=True)
+    except Exception:
+        pass
+    try:
+        import os
+        import psutil
+        me = psutil.Process(os.getpid())
+        for ch in me.children(recursive=True):
+            try:
+                if (ch.name() or "").lower().startswith("ffmpeg"):
+                    ch.kill()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def _creation_flags() -> int:
     """Windows: CREATE_NO_WINDOW — 자식 콘솔 깜빡임 방지."""
     try:
@@ -290,6 +312,7 @@ def _transcode_to_h264(ffmpeg: str, src: Path, dst: Path) -> bool:
         "-c:a", "aac", "-b:a", "128k",
         "-sn", "-dn",
         "-movflags", "+faststart",
+        "-f", "mp4",                  # 🔴 출력 포맷 명시 — tmp 가 .tmp 로 끝나도 mp4 로 인코딩
         str(tmp),
     ]
     try:

@@ -87,9 +87,12 @@ function _groupMode() {
   catch (_) { return "added"; }
 }
 function _tsOf(p, mode) {
-  const primary  = mode === "taken" ? p.takenAt : p.addedAt;
-  const fallback = mode === "taken" ? p.addedAt : p.takenAt;
-  return Number(primary || fallback || 0);
+  // 사진(taken): 촬영일 없거나 0(날짜미상=다운받은 영상 등)이면 0 → '날짜 미상'(추가일로 안 떨어뜨림).
+  if (mode === "taken") {
+    const t = Number(p.takenAt);
+    return (t && t > 0) ? t : 0;
+  }
+  return Number(p.addedAt || p.takenAt || 0);
 }
 function _dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
 // 🔴 2026-06-05: 사진(홈)=_일별_ 그룹(구글포토식, 날짜+위치). 월은 별도 큰 divider 로.
@@ -112,11 +115,13 @@ function _dateLabel(tsSec, mode) {
 }
 // 월 divider 키/라벨 — 사진(홈) 타임라인에서 월 경계마다 큰 구분선 (하이라이트 카드·장소묶음 자리).
 function _monthKey(tsSec) {
-  const d = new Date((tsSec || 0) * 1000);
-  return isNaN(d.getTime()) ? "x" : `${d.getFullYear()}-${d.getMonth() + 1}`;
+  if (!tsSec) return "unknown";   // 0/없음 = 날짜 미상 (1970 으로 안 빠지게)
+  const d = new Date(tsSec * 1000);
+  return isNaN(d.getTime()) ? "unknown" : `${d.getFullYear()}-${d.getMonth() + 1}`;
 }
 function _monthLabel(tsSec) {
-  const d = new Date((tsSec || 0) * 1000);
+  if (!tsSec) return "날짜 미상";
+  const d = new Date(tsSec * 1000);
   if (isNaN(d.getTime())) return "날짜 미상";
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
 }

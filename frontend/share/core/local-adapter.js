@@ -122,6 +122,7 @@ export function installLocalAdapter() {
       isFavorite: !!it.isFavorite,   // ⭐ 풀스크린 별 버튼 상태 (Phase D-2b)
       takenAt: it.takenAt,           // 문서 리스트 날짜 표시용 (=mtime)
       addedAt: it.addedAt,
+      needsTranscode: it.needsTranscode,   // 🔴 true=hevc 곧바로 변환 / false=h264 raw / null=감지폴백
     }));
     return { photos, hasMore: !!j.hasMore, total: j.total || 0 };
   };
@@ -143,6 +144,10 @@ export function installLocalAdapter() {
     `/api/main/stream?id=${ID(path)}&download=1`;
   apiClient.getVideoUrl = (t, k, path) =>
     `/api/main/stream?id=${ID(path)}`;
+  // 🔴 progressive 변환 폴백 URL (HEVC 등 이 머신이 디코드 못 하는 영상 _전용_).
+  //   raw 우선 — fullscreen 이 '소리만/프레임 0' 실측했을 때만 이 src 로 전환. 기본 src 아님.
+  apiClient.getVideoTranscodeUrl = (t, k, path) =>
+    `/api/main/transcode?id=${ID(path)}`;
   // 영상 포스터 = /api/main/thumb (라우트가 video 면 ffmpeg 첫프레임 추출 → webp 캐시).
   apiClient.getVideoSpriteUrl = (t, k, path) => `/api/main/thumb?id=${ID(path)}`;
 

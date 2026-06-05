@@ -110,6 +110,134 @@ def extract_meta(path: Path) -> dict:
     return out
 
 
+def _parse_iso_ts(s) -> Optional[float]:
+    """ffprobe creation_time(ISO8601, UTC 'Z') → unix ts. 실패 시 None."""
+    if not s:
+        return None
+    txt = str(s).strip().replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(txt).timestamp()
+    except Exception:
+        pass
+    try:
+        return datetime.strptime(txt[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
+    except Exception:
+        return None
+
+
+def _rotation_of(stream: dict) -> int:
+    """ffprobe 스트림의 회전각(0/90/180/270). tags.rotate 또는 side_data displaymatrix."""
+    try:
+        r = abs(int((stream.get("tags") or {}).get("rotate") or 0)) % 360
+        if r:
+            return r
+    except (TypeError, ValueError):
+        pass
+    for sd in (stream.get("side_data_list") or []):
+        try:
+            r = abs(int(round(float(sd.get("rotation") or 0)))) % 360
+            if r:
+                return r
+        except (TypeError, ValueError):
+            pass
+    return 0
+
+
+def _video_via_ffprobe(ffprobe, path: Path, out: dict, flags: int) -> None:
+    import json
+    import subprocess
+    r = subprocess.run(
+        [ffprobe, "-v", "error", "-print_format", "json",
+         "-show_format", "-show_streams", str(path)],
+        capture_output=True, text=True, encoding="utf-8", errors="ignore",
+        timeout=15, creationflags=flags,
+    )
+    if r.returncode != 0:
+        return
+    data = json.loads(r.stdout or "{}")
+    fmt = data.get("format") or {}
+    if out["taken_at"] is None:
+        out["taken_at"] = _parse_iso_ts((fmt.get("tags") or {}).get("creation_time"))
+    if out["duration"] is None:
+        try:
+            d = float(fmt.get("duration") or 0)
+            out["duration"] = d if d > 0 else None
+        except (TypeError, ValueError):
+            pass
+    for s in (data.get("streams") or []):
+        if s.get("codec_type") == "video":
+            if out.get("vcodec") is None:
+                out["vcodec"] = (s.get("codec_name") or "").lower() or None
+            if out["width"] is None:
+                w = int(s.get("width") or 0); h = int(s.get("height") or 0)
+                if _rotation_of(s) in (90, 270):
+                    w, h = h, w
+                if w and h:
+                    out["width"], out["height"] = w, h
+            break
+
+
+def _video_via_ffmpeg_stderr(ffmpeg, path: Path, out: dict, flags: int) -> None:
+    """ffprobe.exe 미번들 시 폴백 — ffmpeg -i stderr 에 creation_time·Duration·해상도 출력."""
+    import re
+    import subprocess
+    r = subprocess.run(
+        [ffmpeg, "-hide_banner", "-i", str(path)],
+        capture_output=True, text=True, encoding="utf-8", errors="ignore",
+        timeout=15, creationflags=flags,
+    )
+    err = r.stderr or ""   # ffmpeg -i (출력 없음) = exit 1 + stderr 에 메타 = 정상
+    if out["taken_at"] is None:
+        m = re.search(r"creation_time\s*:\s*(\S+)", err)   # 첫 매칭 = 컨테이너 레벨
+        if m:
+            out["taken_at"] = _parse_iso_ts(m.group(1))
+    if out["duration"] is None:
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", err)
+        if m:
+            out["duration"] = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    if out.get("vcodec") is None:
+        mc = re.search(r"Video:\s*(\w+)", err)
+        if mc:
+            out["vcodec"] = mc.group(1).lower()
+    if out["width"] is None:
+        m = re.search(r"Stream #\d+:\d+.*?:\s*Video:.*?(\d{2,5})x(\d{2,5})", err)
+        if m:
+            w, h = int(m.group(1)), int(m.group(2))
+            mr = re.search(r"rotation of (-?\d+(?:\.\d+)?) degrees", err)
+            if mr and abs(int(float(mr.group(1)))) % 360 in (90, 270):
+                w, h = h, w
+            out["width"], out["height"] = w, h
+
+
+def extract_video_meta(path: Path) -> dict:
+    """영상 메타 → {taken_at, width, height, duration}. taken_at = creation_time (촬영일).
+    ffprobe.exe 있으면 우선(JSON, 정확), 없거나 부족하면 ffmpeg -i stderr 폴백.
+    (영상은 EXIF 가 없어 creation_time 이 유일한 날짜원.)"""
+    out = {"taken_at": None, "width": None, "height": None, "duration": None, "vcodec": None}
+    try:
+        from backend.api_share_video import _ffmpeg_paths, _creation_flags
+        ffmpeg, ffprobe = _ffmpeg_paths()
+        flags = _creation_flags()
+        if ffprobe:
+            try:
+                _video_via_ffprobe(ffprobe, path, out, flags)
+            except Exception as e:
+                logger.debug("[exif] ffprobe failed %s (%s)", path.name, e)
+        if (out["taken_at"] is None or out["width"] is None) and ffmpeg:
+            try:
+                _video_via_ffmpeg_stderr(ffmpeg, path, out, flags)
+            except Exception as e:
+                logger.debug("[exif] ffmpeg meta failed %s (%s)", path.name, e)
+    except Exception as e:
+        logger.debug("[exif] video probe skip %s (%s)", path.name, e)
+    # 🔴 다운받은 영상 = creation_time 없음 → mtime(다운로드시각)이 "오늘"로 오인됨.
+    #   추출은 됐는데(width 있음) 촬영일이 없으면 taken_at=0(날짜 미상) 으로 _명시_ →
+    #   타임라인 '오늘'이 아니라 '날짜 미상'(맨 아래)으로. (mtime fallback 차단.)
+    if out["taken_at"] is None and out["width"] is not None:
+        out["taken_at"] = 0
+    return out
+
+
 def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
                       batch_pause: float = 0.4) -> int:
     """exif_scanned=0 사진을 배치로 처리. 파일당 1회 EXIF → set_exif(DB 캐시).
@@ -140,7 +268,10 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
                 logger.info("[exif] backfill stopped (processed=%d)", total)
                 return total
             try:
-                m = extract_meta(Path(it["path"]))
+                if it.get("type") == "video":
+                    m = extract_video_meta(Path(it["path"]))
+                else:
+                    m = extract_meta(Path(it["path"]))
                 hub_index.set_exif(it["id"], **m)
             except Exception:
                 # 어떤 이유로든 실패해도 마커는 찍어 무한 재시도 방지.
@@ -154,3 +285,68 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
     if total:
         logger.info("[exif] backfill done: %d items (촬영일/GPS DB 캐시)", total)
     return total
+
+
+def run_video_pretranscode(hub_index, *, stop_check=None, arrival_check=None) -> int:
+    """🔴 HEVC 영상 백그라운드 사전 변환 (2026-06-05) — '어떤 건 바로, 어떤 건 변환대기' 안정화.
+    부팅 후 1회: 비-h264 영상을 미리 h264 캐시로 변환 → 모든 영상 _첫 재생부터 즉시_.
+    - 한 번에 하나씩(순차), 이미 캐시된 건 skip, 전송 중이면 대기(디스크 경합 방지).
+    - on-demand 재생과 _같은 per-file 락_ 으로 중복 변환 방지.
+    arrival_check(): True 면 전송 중 → 변환 보류. stop_check(): True 면 종료.
+    """
+    try:
+        from backend.api_share_video import (
+            _ffmpeg_paths, _is_h264_compatible, _transcoded_path,
+            _transcode_to_h264, _get_video_lock,
+        )
+    except Exception:
+        return 0
+    ffmpeg, _ffprobe = _ffmpeg_paths()
+    if not ffmpeg:
+        return 0
+    try:
+        rows = hub_index.videos_for_transcode()
+    except Exception:
+        logger.debug("[video] pretranscode query failed", exc_info=True)
+        return 0
+    # 변환 필요한 것만 (비-h264 + 캐시 없음)
+    todo = []
+    for r in rows:
+        vcodec = (r.get("vcodec") or "").lower()
+        if not vcodec or _is_h264_compatible(vcodec):
+            continue
+        p = Path(r["path"])
+        if not p.is_file():
+            continue
+        dst = _transcoded_path(p)
+        if dst.is_file() and dst.stat().st_size > 0:
+            continue
+        todo.append((p, dst))
+    if not todo:
+        return 0
+    logger.info("[video] pretranscode start (%d HEVC 영상)", len(todo))
+    done = 0
+    for p, dst in todo:
+        if stop_check and stop_check():
+            break
+        # 전송 중이면 끝날 때까지 대기 (디스크 읽기/쓰기 경합 방지).
+        waited = 0
+        while arrival_check and arrival_check() and waited < 600:
+            if stop_check and stop_check():
+                return done
+            time.sleep(2.0); waited += 2
+        try:
+            lock = _get_video_lock(str(dst))   # on-demand 와 동일 락 → 중복 변환 방지
+            with lock:
+                if dst.is_file() and dst.stat().st_size > 0:
+                    continue
+                ok = _transcode_to_h264(ffmpeg, p, dst)
+            if ok:
+                done += 1
+                logger.info("[video] pretranscode ok: %s (%d/%d)", p.name, done, len(todo))
+        except Exception:
+            logger.debug("[video] pretranscode skip %s", p.name, exc_info=True)
+        time.sleep(0.5)   # CPU 숨 돌리기
+    if done:
+        logger.info("[video] pretranscode done: %d", done)
+    return done

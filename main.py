@@ -1541,6 +1541,9 @@ def create_app():
                         run_exif_backfill(hi)
                     except Exception:
                         logger.debug("[exif] backfill error", exc_info=True)
+                    # 🔴 부팅 HEVC 사전 변환은 _비활성_ (2026-06-05): 부팅 CPU 폭증 + on-demand 재생과
+                    #   경쟁 + 종료 지연 유발. HEVC 는 _재생할 때_ on-demand 변환(프론트 자동 재시도)으로 충분.
+                    #   (run_video_pretranscode 함수는 보존 — 추후 idle 스케줄+종료처리 갖춰 재도입 가능.)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th
@@ -2555,6 +2558,18 @@ def _shutdown_all():
         return  # already shutting down
     app_state.shutdown_event.set()
     logger.info("Shutdown sequence started.")
+
+    # 🔴 진행 중 영상 변환(ffmpeg) 즉시 정리 — 안 그러면 변환 큐 join 으로 종료가 2~3분 지연 (2026-06-05).
+    try:
+        from backend.api_share_video import shutdown_transcodes
+        shutdown_transcodes()
+    except Exception:
+        logger.debug("shutdown_transcodes skipped", exc_info=True)
+    try:
+        from backend.api_main import _kill_hub_transcode
+        _kill_hub_transcode()  # 허브 progressive 변환(있으면) 즉시 종료
+    except Exception:
+        logger.debug("kill_hub_transcode skipped", exc_info=True)
 
     # Phase 6-U39 (2026-05-26): U36 의 _종료 시 enabled=False 저장_ 패턴 롤백.
     #   부작용: 외부 게스트가 _다음 부팅 5초 buffer_ 동안 share_expired 페이지 봄.
