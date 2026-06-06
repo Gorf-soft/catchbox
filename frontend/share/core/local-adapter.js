@@ -153,6 +153,21 @@ export function installLocalAdapter() {
     }));
   };
 
+  // 🌟 월별 하이라이트 스토리 — 백엔드 휴리스틱 선별(메타데이터). 그리드 월 구분선 아래 카드.
+  apiClient.getHighlights = async () => {
+    const u = new URL("/api/main/highlights", location.origin);
+    const f = _filter || {};
+    if (f.type) u.searchParams.set("type", f.type);
+    if (f.source != null) u.searchParams.set("source", String(f.source));
+    if (f.view) u.searchParams.set("view", f.view);
+    if (f.favorite) u.searchParams.set("favorite", "true");
+    try {
+      const r = await fetch(u.toString(), { cache: "no-store" });
+      const j = await r.json();
+      return j.groups || [];
+    } catch (e) { return []; }
+  };
+
   // ── URL 빌더 (path 자리 = item_id) ─────────────────────
   apiClient.getThumbUrl = (t, k, path, size = 400) =>
     `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;

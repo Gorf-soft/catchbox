@@ -89,6 +89,8 @@ let _scrubLine = null;         // 현재 위치 실선
 let _scrubBubble = null;       // 연·월 말풍선(스크롤 추종 / hover 미리보기)
 let _scrubBuckets = [];        // [{y, m, sec, top(스크롤오프셋), el(마커)}]
 let _scrubRange = 1;           // 스크롤 가능 범위(px)
+let _hlStories = {};           // storyId → {title, itemIds} (하이라이트 카드)
+let _hlShareKeys = {};         // storyId → 발급된 공유 key(세션 재사용)
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -912,6 +914,12 @@ async function _mountLocal(container, state, params = {}) {
     _buildSkeletonSections(container, list);
     _setupSectionIO();
     _buildScrubber(container, list);
+    // 월별 하이라이트 카드 — 촬영일 타임라인(월 구분선 있음)에서만. 비동기 로드 후 삽입.
+    if (_groupMode() === "taken") {
+      apiClient.getHighlights().then(groups => {
+        if (_virtual && _mounted === container) _renderHighlights(container, groups);
+      }).catch(() => {});
+    }
   }
 
   // floating menu (게스트와 동일)
@@ -963,6 +971,56 @@ async function _mountLocal(container, state, params = {}) {
       try { if (_scroller) _scroller.scrollTop = savedScroll; else window.scrollTo(0, savedScroll); } catch (_) {}
     }));
   }
+}
+
+// ── 월별 하이라이트 카드 (월 구분선 아래) ────────────────────────
+//   백엔드 휴리스틱 스토리를 가로 카드로. 클릭 = 임시 공유박스 발급 → 별도 팝업 창(/box/{key}).
+function _renderHighlights(container, groups) {
+  if (!groups || !groups.length) return;
+  const gridEl = container.querySelector(".gv-grid");
+  if (!gridEl) return;
+  _hlStories = {};
+  for (const g of groups) {
+    let month;
+    try { month = gridEl.querySelector(`.gv-month[data-mk="${(window.CSS && CSS.escape) ? CSS.escape(g.key) : g.key}"]`); }
+    catch (_) { month = null; }
+    if (!month || !g.stories || !g.stories.length) continue;
+    let cards = "";
+    for (const s of g.stories) {
+      _hlStories[s.id] = { title: s.title, itemIds: s.itemIds };
+      const cover = (s.coverIds && s.coverIds[0]) ? `/api/main/thumb?id=${s.coverIds[0]}&size=preview` : "";
+      cards += `<button class="gv-hl-card" type="button" data-story="${_esc(s.id)}">
+        <img class="gv-hl-cover" loading="lazy" src="${cover}" onerror="this.style.opacity=0">
+        <div class="gv-hl-grad"></div>
+        <div class="gv-hl-meta"><div class="gv-hl-title">${_esc(s.title)}</div><div class="gv-hl-sub">하이라이트 ${s.count}장</div></div>
+      </button>`;
+    }
+    const row = document.createElement("div");
+    row.className = "gv-hl";
+    row.innerHTML = `<div class="gv-hl-scroll">${cards}</div>`;
+    month.insertAdjacentElement("afterend", row);   // 월 divider 바로 아래(첫 날짜 섹션 앞)
+    row.querySelectorAll(".gv-hl-card").forEach(b => b.addEventListener("click", () => _hlOpen(b.dataset.story)));
+  }
+  _scrubRecalc();   // 카드 줄 삽입으로 섹션 위치 바뀜 → 스크러버 오프셋 재계산
+}
+async function _hlOpen(storyId) {
+  const st = _hlStories[storyId];
+  if (!st) return;
+  let key = _hlShareKeys[storyId];
+  if (!key) {
+    try {
+      const r = await apiClient.createShare(st.title, st.itemIds);
+      if (r && r.ok && r.key) { key = r.key; _hlShareKeys[storyId] = key; }
+    } catch (e) {}
+  }
+  if (!key) return;
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.open_box_window) {
+      window.pywebview.api.open_box_window(key);
+    } else {
+      window.open(`/box/${key}`, "cbxBox", "width=1100,height=820");
+    }
+  } catch (e) {}
 }
 
 export const gridView = {
@@ -1157,6 +1215,12 @@ export const gridView = {
       _buildSkeletonSections(_mounted, window._gridState);
       _setupSectionIO();
       _buildScrubber(_mounted, window._gridState);
+      if (_groupMode() === "taken") {
+        const cont = _mounted;
+        apiClient.getHighlights().then(groups => {
+          if (_virtual && _mounted === cont) _renderHighlights(cont, groups);
+        }).catch(() => {});
+      }
       const endEl = _mounted.querySelector("#gv-end");
       if (endEl) endEl.hidden = true;
       return;
@@ -1216,6 +1280,7 @@ export const gridView = {
     _scrubDragging = false; _scrubHovering = false;
     _scrubLine = null; _scrubBubble = null; _scrubBuckets = [];
     if (_scrubberEl) { _scrubberEl.remove(); _scrubberEl = null; }
+    _hlStories = {}; _hlShareKeys = {};
     _scroller = null;
     _virtual = false;
     if (_mounted && _scrollHandler) {

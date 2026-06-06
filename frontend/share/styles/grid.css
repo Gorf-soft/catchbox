@@ -382,3 +382,29 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 }
 .gv-scrub-bubble.show { opacity: 1; }
+
+/* ── 월별 하이라이트 카드 (월 구분선 아래, 가로 스크롤) ──────────── */
+.gv-hl { margin: 2px 0 16px; }
+.gv-hl-scroll {
+  display: flex; gap: 12px;
+  overflow-x: auto; overflow-y: hidden;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+.gv-hl-card {
+  position: relative; flex: 0 0 auto;
+  width: 230px; height: 150px;
+  border: 0; padding: 0; margin: 0;
+  border-radius: 12px; overflow: hidden;
+  cursor: pointer; background: #2a2a2e;
+}
+.gv-hl-cover { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s ease; }
+.gv-hl-card:hover .gv-hl-cover { transform: scale(1.05); }
+.gv-hl-grad { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0) 55%); }
+.gv-hl-meta { position: absolute; left: 12px; right: 12px; bottom: 10px; text-align: left; color: #fff; pointer-events: none; }
+.gv-hl-title {
+  font-size: 15px; font-weight: 700; line-height: 1.25;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.gv-hl-sub { font-size: 12px; opacity: 0.92; margin-top: 2px; text-shadow: 0 1px 3px rgba(0,0,0,0.5); }

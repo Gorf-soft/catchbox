@@ -505,6 +505,32 @@ def _set_window_pos(hwnd, x, y, w, h):
         return False
 
 
+def _find_chrome() -> Optional[str]:
+    """설치된 Chrome 실행파일 경로(없으면 None). 하이라이트 팝업을 크롬 앱창으로 띄울 때."""
+    try:
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(
+                    root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
+                ) as k:
+                    p, _ = winreg.QueryValueEx(k, None)
+                    if p and os.path.isfile(p):
+                        return p
+            except OSError:
+                pass
+    except Exception:
+        pass
+    for p in (
+        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+    ):
+        if os.path.isfile(p):
+            return p
+    return None
+
+
 # ---------------------------------------------------------------------------
 # V4: JS bridge — 프레임리스 환경에서 목업의 .win-btn (X/─/▢) 를 실제 창
 # 제어에 연결. pywebview 가 create_window(js_api=...) 로 받은 객체의 public
@@ -919,6 +945,29 @@ class _V4WindowBridge:
             return True
         except Exception:
             logger.exception("open_music_window failed")
+            return False
+
+    def open_box_window(self, key):
+        """📸 하이라이트/박스 → _브라우저 새 탭_ 으로 /box/{key} 열기.
+        --app 팝업 대신 일반 탭(2026-06-07 사용자): 쓰던 크롬에 탭 추가 + 주소(공유 가능
+        LAN URL)가 보임 + 여러 개 동시. 크롬 있으면 크롬 새 탭, 없으면 기본 브라우저.
+        외부 브라우저라 HEVC 등 OS 코덱 재생 가능성도↑(WebView2 대비)."""
+        try:
+            if not key:
+                return False
+            port = getattr(app_state, "port", None) or 8000
+            host = getattr(app_state, "lan_ip", None) or "127.0.0.1"
+            url = f"http://{host}:{port}/box/{key}"   # LAN IP = 그대로 공유 가능한 주소
+            chrome = _find_chrome()
+            if chrome:
+                import subprocess
+                subprocess.Popen([chrome, url])   # 실행 중 크롬이면 _새 탭_ 으로 열림
+                return True
+            import webbrowser
+            webbrowser.open(url)   # 크롬 없으면 기본 브라우저(크롬이 기본이면 크롬 탭)
+            return True
+        except Exception:
+            logger.exception("open_box_window failed")
             return False
 
     # STAGE 3-C: 네이티브 폴더 선택기 — CatchBox "폴더 추가" 에서 호출.

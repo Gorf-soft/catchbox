@@ -434,6 +434,34 @@ async def main_photo_skeleton(
     return {"ok": True, "items": items, "total": len(items)}
 
 
+@router.get("/main/highlights")
+async def main_highlights(
+    request: Request,
+    type: Optional[str] = Query(None),
+    source: Optional[int] = Query(None),
+    favorite: bool = Query(False),
+    view: Optional[str] = Query(None),
+):
+    """월별 하이라이트 '스토리' — 메타데이터 휴리스틱 선별(ML 없음).
+    반환: [{year, month, key, stories:[{id,title,coverIds,itemIds,count}]}].
+    프론트가 월 구분선 아래 카드로 → 클릭 시 임시 공유링크 팝업."""
+    idx = _get_index(request)
+    types = _resolve_types(type)
+    only_hidden = (view == "trash")
+    order = "taken" if view == "taken" else "added"
+    try:
+        rows = idx.query_items(
+            types=types, source_id=source, favorite=favorite,
+            only_hidden=only_hidden, order=order, limit=200000, offset=0,
+        )
+        from backend import highlights as _hl
+        groups = _hl.build_highlights(rows, mode=order)
+    except Exception as e:
+        logger.error("highlights build failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "highlights_failed"}, status_code=500)
+    return {"ok": True, "groups": groups}
+
+
 async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True):
     """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
     원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터.
