@@ -257,6 +257,13 @@ function prev() {
   IDX = SHUFFLE ? rand() : (IDX-1+QUEUE.length)%QUEUE.length;
   playCurrent();
 }
+// 명시적 큐 재생(아티스트 등). QUEUE = 받은 곡 목록 그대로, 폴더 경계 무시.
+function playQueue(items, shuffle) {
+  if (!items || !items.length) return;
+  QUEUE = items.slice();
+  IDX = shuffle ? Math.floor(Math.random()*QUEUE.length) : 0;
+  playCurrent();
+}
 
 // 컨트롤 배선
 $("#btnPP").addEventListener("click", () => post("/api/main/audio-cmd", {action:"pause_toggle"}));
@@ -290,7 +297,12 @@ async function pollReq(){
   if (!r || !r.seq || r.seq <= LASTREQ) return;
   LASTREQ = r.seq;
   if (!ALL.length) await load();
-  if (r.id) {
+  if (r.ids && r.ids.length) {
+    // 명시적 큐(아티스트 등 폴더 경계를 넘는 곡 묶음).
+    const byId = new Map(ALL.map(x => [String(x.id), x]));
+    const items = r.ids.map(id => byId.get(String(id))).filter(Boolean);
+    if (items.length) { SHUFFLE = !!r.shuffle; updShuf(); playQueue(items, r.shuffle); }
+  } else if (r.id) {
     const it = ALL.find(x => String(x.id)===String(r.id));
     if (it) { SHUFFLE = !!r.shuffle; updShuf(); playSong(it); }
   } else if (r.folderKey != null) {

@@ -11,6 +11,10 @@ let _container = null, _state = null;
 let _all = [];            // 전체 오디오 [{id, filename, folder, folderKey, duration}]
 let _folders = [];        // [{key, label, items, dur}]
 let _sel = null;          // 선택 폴더 key
+let _selSong = null;      // 선택 곡 id (곡 탭에서 메타 패널)
+let _selArtist = null;    // 선택 아티스트 key (아티스트 탭에서 곡 패널)
+let _artists = [];        // [{key, label, items, dur}]
+const _songMeta = {};     // id → /audio-meta 캐시(앨범/날짜 등 보강)
 let _tab = "folder";      // folder | song | artist
 let _q = "";
 let _chipTimer = null;
@@ -29,6 +33,13 @@ function _clean(fn){
 }
 // 표시 제목 = 메타 제목 우선(없으면 파일명), 둘 다 불필요 문구 정리.
 function _disp(it){ return _clean((it && (it.title || it.filename)) || ""); }
+// 파일명(확장자만 제거) — 곡 탭 첫 줄. 검색이 무엇에 걸렸는지 보이도록 원본 유지.
+function _stripExt(fn){ return String(fn||"").replace(/\.[^.]+$/,""); }
+// 곡이 검색어에 매칭? 파일명/메타 곡명/가수 모두 대상.
+function _songMatch(it,q){ if(!q) return true;
+  return (it.filename||"").toLowerCase().includes(q)
+      || (it.title||"").toLowerCase().includes(q)
+      || (it.artist||"").toLowerCase().includes(q); }
 function _toast(msg){ let t=document.getElementById("cbx-toast"); if(!t){t=document.createElement("div");t.id="cbx-toast";document.body.appendChild(t);} t.textContent=msg; t.style.top="";t.style.bottom=""; t.classList.add("show"); clearTimeout(t._timer); t._timer=setTimeout(()=>t.classList.remove("show"),1700); }
 // 곡목 hover = 전광판(긴 제목 끝까지 스크롤 후 떠나면 복귀).
 function _mq(row){
@@ -47,6 +58,31 @@ async function _load(){
   _folders=[...map.values()];
   _folders.forEach(g=>g.items.sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko")));
   _folders.sort((a,b)=>a.label.localeCompare(b.label,"ko"));
+  _buildArtists();
+}
+
+// 아티스트 그룹핑 — 정규화(대소문자·공백)만 해서 같은 가수 합침. 태그 없으면 '아티스트 미상'.
+function _normArtist(a){ return String(a||"").toLowerCase().replace(/\s+/g," ").trim(); }
+function _buildArtists(){
+  const map=new Map();
+  for(const it of _all){
+    const raw=(it.artist||"").trim();
+    const key=raw?_normArtist(raw):"__none__";
+    if(!map.has(key)) map.set(key,{key,items:[],names:{}});
+    const g=map.get(key); g.items.push(it);
+    if(raw) g.names[raw]=(g.names[raw]||0)+1;
+  }
+  _artists=[...map.values()].map(g=>{
+    let label="아티스트 미상";
+    const ents=Object.entries(g.names);
+    if(ents.length){ ents.sort((a,b)=>b[1]-a[1]); label=ents[0][0]; }  // 대표 표기 = 최빈
+    g.items.sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
+    return {key:g.key,label,items:g.items,dur:g.items.reduce((s,it)=>s+(it.duration||0),0)};
+  });
+  _artists.sort((a,b)=>{
+    if(a.key==="__none__") return 1; if(b.key==="__none__") return -1;  // 미상 맨 끝
+    return b.items.length-a.items.length || a.label.localeCompare(b.label,"ko");
+  });
 }
 
 function _render(){
@@ -58,7 +94,7 @@ function _render(){
       <div class="ml-head">
         <div class="ml-h-left"><div class="ml-h-title">🎵 음악</div>
           <div class="ml-h-desc">폴더를 끌어다 놓으면 앨범아트·메타정보를 자동 정리합니다.</div></div>
-        <input class="ml-search" type="search" placeholder="폴더·곡 검색" value="${_esc(_q)}">
+        <input class="ml-search" type="search" placeholder="곡·가수 검색" value="${_esc(_q)}">
         <button class="ml-add" type="button">＋ 폴더 추가</button>
       </div>
       <div class="ml-tabs">${tabs}</div>
@@ -78,7 +114,7 @@ function _renderMain(){
   if(!_all.length){ main.innerHTML=`<div class="ml-empty">음악이 없어요.<br>＋ 폴더 추가로 음악 폴더를 등록하세요.</div>`; return; }
   const q=_q.trim().toLowerCase();
   if(_tab==="folder"){
-    const list=_folders.filter(g=>!q||g.label.toLowerCase().includes(q)||g.items.some(it=>(it.filename||"").toLowerCase().includes(q)));
+    const list=_folders.filter(g=>!q||g.label.toLowerCase().includes(q)||g.items.some(it=>_songMatch(it,q)));
     main.innerHTML = list.length ? `<div class="ml-grid">` + list.map(g=>{
       const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
       return `<div class="ml-card${_sel===g.key?" sel":""}" data-key="${_esc(g.key)}">
@@ -86,26 +122,41 @@ function _renderMain(){
         <div class="ml-card-name" title="${_esc(g.label)}">${_esc(g.label)}</div>
         <div class="ml-card-sub">${g.items.length}곡</div>
       </div>`; }).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
-    main.querySelectorAll(".ml-card").forEach(c=>c.addEventListener("click",()=>{ _sel=c.dataset.key; _renderMain(); _renderDetail(); }));
+    main.querySelectorAll(".ml-card").forEach(c=>c.addEventListener("click",()=>{ _sel=c.dataset.key; _selSong=null; _selArtist=null; _renderMain(); _renderDetail(); }));
   } else if(_tab==="song"){
-    const list=_all.filter(it=>!q||(it.filename||"").toLowerCase().includes(q))
+    const list=_all.filter(it=>_songMatch(it,q))
       .sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
-    main.innerHTML = list.length ? `<div class="ml-songs">` + list.map(it=>`
-      <div class="ml-song" data-id="${it.id}">
+    main.innerHTML = list.length ? `<div class="ml-songs">` + list.map(it=>{
+      const meta=[it.title,it.artist].filter(Boolean).join(" · ");
+      return `<div class="ml-song${String(_selSong)===String(it.id)?" sel":""}" data-id="${it.id}">
         <img class="ml-song-art" loading="lazy" src="/api/main/albumart?id=${it.id}" onerror="this.style.visibility='hidden'">
-        <span class="ml-song-name">${_esc(_disp(it))}</span>
+        <div class="ml-song-mid">
+          <div class="ml-song-name">${_esc(_stripExt(it.filename))}</div>
+          ${meta?`<div class="ml-song-sub">${_esc(meta)}</div>`:""}
+        </div>
         <span class="ml-song-dur">${it.duration?_fmtDur(it.duration):""}</span>
-      </div>`).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
-    main.querySelectorAll(".ml-song").forEach(s=>s.addEventListener("click",()=>_play({id:Number(s.dataset.id)})));
+      </div>`;}).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
+    main.querySelectorAll(".ml-song").forEach(s=>s.addEventListener("click",()=>_showSong(Number(s.dataset.id))));
   } else {
-    main.innerHTML = `<div class="ml-empty">아티스트별 보기는 준비 중이에요.<br>(유튜브 다운로드는 아티스트 태그가 제각각이라 폴더/곡 기준을 권장)</div>`;
+    // 아티스트 = 원형 카드 그리드. 정규화 그룹, 미상 포함, 곡수 많은 순.
+    const list=_artists.filter(g=>!q||g.label.toLowerCase().includes(q)||g.items.some(it=>_songMatch(it,q)));
+    main.innerHTML = list.length ? `<div class="ml-grid">` + list.map(g=>{
+      const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
+      return `<div class="ml-card ml-card-artist${_selArtist===g.key?" sel":""}" data-akey="${_esc(g.key)}">
+        <div class="ml-cover ml-cover-round"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0"></div>
+        <div class="ml-card-name" title="${_esc(g.label)}">${_esc(g.label)}</div>
+        <div class="ml-card-sub">${g.items.length}곡</div>
+      </div>`;}).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
+    main.querySelectorAll(".ml-card-artist").forEach(c=>c.addEventListener("click",()=>{ _selArtist=c.dataset.akey; _sel=null; _selSong=null; _renderMain(); _renderDetail(); }));
   }
 }
 
 function _renderDetail(){
   const d=_container.querySelector("#mlDetail"); if(!d) return;
+  if(_selSong!=null){ _renderSongDetail(d); return; }
+  if(_selArtist!=null){ _renderArtistDetail(d); return; }
   const g=_folders.find(x=>x.key===_sel);
-  if(!g){ d.innerHTML=`<div class="ml-d-empty">폴더를 선택하면<br>재생목록이 보여요.</div>`; d.classList.remove("on"); return; }
+  if(!g){ d.innerHTML=`<div class="ml-d-empty">폴더나 곡을 선택하면<br>정보가 보여요.</div>`; d.classList.remove("on"); return; }
   d.classList.add("on");
   // 유튜브 뮤직식: 헤더 + 곡별 썸네일 번호 목록.
   const tracks=g.items.map((it,i)=>`
@@ -133,10 +184,92 @@ function _renderDetail(){
   d.querySelectorAll(".ml-t").forEach(t=> t.addEventListener("click",()=>_play({id:Number(t.dataset.id)})));
 }
 
+// 곡 탭에서 곡 클릭 → 폴더 패널과 같은 사이드창에 메타정보(앨범아트/곡명/가수/앨범/길이/폴더/파일명) + 재생.
+function _showSong(id){
+  _selSong=id; _sel=null; _selArtist=null;
+  _renderMain(); _renderDetail();
+  if(!_songMeta[id]){
+    fetch(`/api/main/audio-meta?id=${id}`).then(r=>r.json()).then(m=>{
+      if(m&&m.ok){ _songMeta[id]=m; if(String(_selSong)===String(id)) _renderDetail(); }
+    }).catch(()=>{});
+  }
+}
+function _metaRow(label,val){ return val?`<div class="ml-sd-row"><span class="ml-sd-k">${_esc(label)}</span><span class="ml-sd-v">${_esc(val)}</span></div>`:""; }
+function _renderSongDetail(d){
+  const it=_all.find(x=>String(x.id)===String(_selSong));
+  if(!it){ d.classList.remove("on"); d.innerHTML=""; return; }
+  d.classList.add("on");
+  const m=_songMeta[_selSong]||{};
+  const title=it.title||m.title||_disp(it);
+  const artist=it.artist||m.artist||"";
+  d.innerHTML = `
+    <div class="ml-d-head">
+      <div class="ml-d-htitle" title="${_esc(title)}">${_esc(title)}</div>
+      <button class="ml-d-close" type="button" aria-label="닫기">×</button>
+    </div>
+    <div class="ml-sd">
+      <img class="ml-sd-art" src="/api/main/albumart?id=${it.id}" onerror="this.style.visibility='hidden'">
+      <div class="ml-sd-title" title="${_esc(title)}">${_esc(title)}</div>
+      ${artist?`<div class="ml-sd-artist">${_esc(artist)}</div>`:""}
+      <button class="ml-sd-play" type="button"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>재생</button>
+      <div class="ml-sd-meta">
+        ${_metaRow("곡명", title)}
+        ${_metaRow("아티스트", artist)}
+        ${_metaRow("앨범", m.album)}
+        ${_metaRow("길이", it.duration?_fmtDur(it.duration):"")}
+        ${_metaRow("폴더", it.folder)}
+        ${_metaRow("파일명", it.filename)}
+      </div>
+    </div>`;
+  d.querySelector(".ml-d-close").addEventListener("click",()=>{ _selSong=null; _renderMain(); _renderDetail(); });
+  d.querySelector(".ml-sd-play").addEventListener("click",()=>_play({id:it.id}));
+}
+
+// 아티스트 전체/곡 재생 = 그 아티스트의 곡들로 큐 구성(폴더 경계 넘김). startId 있으면 그 곡부터.
+function _artistPlay(g, startId, shuffle){
+  let ids=g.items.map(it=>it.id);
+  if(startId!=null && !shuffle){ const i=ids.indexOf(startId); if(i>0) ids=ids.slice(i).concat(ids.slice(0,i)); }
+  _play({ids, shuffle:!!shuffle, label:g.label});
+}
+function _renderArtistDetail(d){
+  const g=_artists.find(x=>x.key===_selArtist);
+  if(!g){ d.classList.remove("on"); d.innerHTML=""; return; }
+  d.classList.add("on");
+  // 곡 = 폴더 경계 넘어 모음. 부제 = 어느 폴더(재생목록) 곡인지.
+  const tracks=g.items.map(it=>`
+    <div class="ml-t" data-id="${it.id}">
+      <img class="ml-t-art" loading="lazy" src="/api/main/albumart?id=${it.id}" onerror="this.style.visibility='hidden'">
+      <div class="ml-t-mid">
+        <div class="ml-t-name2" title="${_esc(_disp(it))}">${_esc(_disp(it))}</div>
+        ${it.folder?`<div class="ml-t-artist">${_esc(it.folder)}</div>`:""}
+      </div>
+    </div>`).join("");
+  d.innerHTML = `
+    <div class="ml-d-head">
+      <div class="ml-d-htitle" title="${_esc(g.label)}">${_esc(g.label)}</div>
+      <button class="ml-d-close" type="button" aria-label="닫기">×</button>
+    </div>
+    <div class="ml-d-sub">${g.items.length}곡 · ${_fmtLong(g.dur)}</div>
+    <div class="ml-d-acts">
+      <button class="ml-play-all" type="button"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>전체 재생</button>
+      <button class="ml-shuffle" type="button"><svg viewBox="0 0 24 24"><path d="M10.6 8.7L6.4 4.5 5 5.9l4.2 4.2 1.4-1.4zM17 4l2.5 2.5L17 9V7h-2.3c-1 0-1.9.5-2.5 1.3L5 18.6c-.6.8-1.5 1.3-2.5 1.3H1v-2h1.5c.3 0 .6-.2.8-.4l7.2-10.3C11.6 5.2 13.1 4 14.7 4H17V4zm0 13v-2h-2.3c-.3 0-.6-.2-.8-.4l-2-2.9-1.2 1.7 1.6 2.3c.6.8 1.5 1.3 2.5 1.3H17v2l2.5-2.5L17 13z"/></svg>셔플 재생</button>
+    </div>
+    <div class="ml-tracks">${tracks}</div>`;
+  d.querySelector(".ml-d-close").addEventListener("click",()=>{ _selArtist=null; _renderMain(); _renderDetail(); });
+  d.querySelector(".ml-play-all").addEventListener("click",()=>_artistPlay(g,null,false));
+  d.querySelector(".ml-shuffle").addEventListener("click",()=>_artistPlay(g,null,true));
+  d.querySelectorAll(".ml-t").forEach(t=> t.addEventListener("click",()=>_artistPlay(g,Number(t.dataset.id),false)));
+}
+
 function _bind(){
   const root=_container;
-  root.querySelector(".ml-search").addEventListener("input",e=>{ _q=e.target.value; _renderMain(); });
-  root.querySelectorAll(".ml-tab").forEach(b=>b.addEventListener("click",()=>{ _tab=b.dataset.tab; _render(); }));
+  root.querySelector(".ml-search").addEventListener("input",e=>{
+    _q=e.target.value;
+    // 검색하면 기본 결과 = 곡 탭(파일명/곡명/가수 매칭). 포커스 유지 위해 탭 하이라이트만 갱신.
+    if(_q.trim() && _tab!=="song"){ _tab="song"; root.querySelectorAll(".ml-tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==="song")); }
+    _renderMain();
+  });
+  root.querySelectorAll(".ml-tab").forEach(b=>b.addEventListener("click",()=>{ _tab=b.dataset.tab; _selSong=null; _selArtist=null; _render(); }));
   root.querySelector(".ml-add").addEventListener("click",_addFolder);
   root.querySelector("#mlChip").addEventListener("click",_openWindow);
 }
@@ -174,7 +307,7 @@ async function _pollChip(){
 
 export const musicLibraryView = {
   async mount(container, state){
-    _container=container; _state=state; _sel=null; _tab="folder"; _q="";
+    _container=container; _state=state; _sel=null; _selSong=null; _selArtist=null; _tab="folder"; _q="";
     _container.innerHTML=`<div class="ml-view"><div class="ml-empty">불러오는 중…</div></div>`;
     await _load();
     _render();

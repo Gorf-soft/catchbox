@@ -1021,17 +1021,24 @@ async def main_audio_state(request: Request):
         return {"ok": False}
 
 
-_AUDIO_PLAYREQ = {"seq": 0, "id": None, "folderKey": None, "shuffle": False}
+_AUDIO_PLAYREQ = {"seq": 0, "id": None, "folderKey": None, "ids": None, "label": None, "shuffle": False}
 
 
 @router.post("/main/audio-playreq")
 async def main_audio_playreq_set(request: Request, id: int = Body(None, embed=True),
                                  folderKey: str = Body(None, embed=True),
+                                 ids: list = Body(None, embed=True),
+                                 label: str = Body(None, embed=True),
                                  shuffle: bool = Body(False, embed=True)):
-    """hub 음악 라이브러리 → 플레이어 창에 '이 폴더/곡 재생' 명령 전달(창이 폴링)."""
+    """hub 음악 라이브러리 → 플레이어 창에 '이 폴더/곡/목록 재생' 명령 전달(창이 폴링).
+
+    ids = 명시적 큐(아티스트 등 폴더 경계를 넘는 곡 묶음). label = 큐 표시용 이름.
+    """
     _AUDIO_PLAYREQ["seq"] += 1
     _AUDIO_PLAYREQ["id"] = id
     _AUDIO_PLAYREQ["folderKey"] = folderKey
+    _AUDIO_PLAYREQ["ids"] = [int(x) for x in ids] if ids else None
+    _AUDIO_PLAYREQ["label"] = label
     _AUDIO_PLAYREQ["shuffle"] = bool(shuffle)
     return {"ok": True, "seq": _AUDIO_PLAYREQ["seq"]}
 
