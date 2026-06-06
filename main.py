@@ -2585,6 +2585,11 @@ def _shutdown_all():
         _kill_pregen()  # 미리보기 사전생성 ffmpeg(있으면) 즉시 종료
     except Exception:
         logger.debug("kill_pregen skipped", exc_info=True)
+    try:
+        from backend import native_player
+        native_player.shutdown()  # libmpv 네이티브 플레이어 정리
+    except Exception:
+        logger.debug("native_player shutdown skipped", exc_info=True)
 
     # Phase 6-U39 (2026-05-26): U36 의 _종료 시 enabled=False 저장_ 패턴 롤백.
     #   부작용: 외부 게스트가 _다음 부팅 5초 buffer_ 동안 share_expired 페이지 봄.

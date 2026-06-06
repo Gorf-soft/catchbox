@@ -160,6 +160,14 @@ export function installLocalAdapter() {
     const r = await fetch("/api/main/cache-clear", { method: "POST" });
     return r.json();
   };
+  // 🔴 영상 클릭 → libmpv 네이티브 임베드 재생. played===true 면 mpv가 창 안에서 재생 중.
+  apiClient.playVideoNative = async (id) => {
+    const r = await fetch("/api/main/play-native", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(id) }),
+    });
+    return r.json();
+  };
   // 영상 포스터 = /api/main/thumb (라우트가 video 면 ffmpeg 첫프레임 추출 → webp 캐시).
   apiClient.getVideoSpriteUrl = (t, k, path) => `/api/main/thumb?id=${ID(path)}`;
 

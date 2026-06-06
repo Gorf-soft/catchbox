@@ -493,6 +493,8 @@ function _bindCells(gridEl, state) {
         if (check) check.textContent = sel.has(photoId) ? "✓" : "";
         return;
       }
+      // 영상도 사진처럼 _풀스크린 뷰어_ 로 진입 (뷰어가 영상이면 mpv 임베드 재생).
+      //   → 사진·영상 통합 네비게이션(다음/이전) + 좌상단 ← 로 닫기.
       const all = (window._gridState || []).map(p => p.id);
       const idx = all.indexOf(photoId);
       // 풀스크린 닫고 돌아올 때 현재 위치로 복귀하도록 스냅샷 저장.

@@ -851,6 +851,67 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
     )
 
 
+@router.post("/main/play-native")
+async def main_play_native(request: Request, id: int = Body(..., embed=True),
+                           rect: list = Body(None, embed=True)):
+    """🔴 영상 클릭 → libmpv(인프로세스)로 캐치박스 창 _rect 영역_ 에 임베드 재생.
+    rect=[x,y,w,h] 물리px (영상 영역 = 컨트롤바 위). mpv=GPU 하드웨어 디코드, 변환 0.
+    played=False (libmpv 없음/실패) → 프론트가 기존 transcode 폴백."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if it.get("type") != "video":
+        return JSONResponse({"ok": False, "error": "not_video"}, status_code=400)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    try:
+        from backend import native_player
+        ok = await asyncio.to_thread(native_player.play, str(src), rect)
+    except Exception:
+        logger.debug("[mpv] play-native error", exc_info=True)
+        ok = False
+    return {"ok": True, "played": bool(ok)}
+
+
+@router.post("/main/player-cmd")
+async def main_player_cmd(request: Request, action: str = Body(..., embed=True),
+                          value: float = Body(None, embed=True)):
+    """HTML 컨트롤 → mpv. action: pause_toggle/play/pause/seek/seek_to/volume/stop/rect."""
+    try:
+        from backend import native_player
+        if action == "stop":
+            native_player.hide()
+        else:
+            native_player.cmd(action, value)
+    except Exception:
+        logger.debug("[mpv] player-cmd error", exc_info=True)
+    return {"ok": True}
+
+
+@router.post("/main/player-rect")
+async def main_player_rect(request: Request, rect: list = Body(..., embed=True)):
+    """창 리사이즈 시 영상 영역 갱신."""
+    try:
+        from backend import native_player
+        if rect and len(rect) == 4:
+            native_player.set_rect(*rect)
+    except Exception:
+        logger.debug("[mpv] player-rect error", exc_info=True)
+    return {"ok": True}
+
+
+@router.get("/main/player-state")
+async def main_player_state(request: Request):
+    """재생 상태 폴링 (시크바·시간·재생버튼)."""
+    try:
+        from backend import native_player
+        return native_player.state()
+    except Exception:
+        return {"ok": False}
+
+
 # ── 캐시 용량 조회 / 비우기 (설정) ─────────────────────────────────────────
 #   재생성 가능한 캐시만: 썸네일 + 영상 미리보기클립/변환. 원본·DB·설정은 절대 안 건드림.
 _CACHE_SUBDIRS = ("hub_cache", "share_cache", "catchbox_thumbs", "catchlink_thumbs")

@@ -166,6 +166,21 @@ function _renderShell(folderName) {
       <div class="fs-stage" id="fs-stage">
         <img class="fs-photo" id="fs-photo" alt="" draggable="false" hidden>
         <video class="fs-video" id="fs-video" controls autoplay playsinline preload="metadata" hidden></video>
+        <!-- 🔴 영상 = libmpv 가 헤더 아래 ~ 재생바 위에 임베드 렌더. 컨트롤바(HTML 고정)는
+             영상 _아래_(mpv 밖)라 항상 클릭 가능. mpv 마우스 입력 불가 → OSC 미사용. -->
+        <div class="fs-vbar" id="fs-vbar">
+          <button class="fs-vbtn fs-vclose" data-vact="close" title="닫기">←</button>
+          <button class="fs-vbtn" data-vact="prev" title="이전">⏮</button>
+          <button class="fs-vbtn" data-vact="back5" title="5초 뒤로">⟲5</button>
+          <button class="fs-vbtn fs-vpp" data-vact="playpause" title="재생/정지">❚❚</button>
+          <button class="fs-vbtn" data-vact="fwd5" title="5초 앞으로">5⟳</button>
+          <button class="fs-vbtn" data-vact="next" title="다음">⏭</button>
+          <span class="fs-vtime fs-vcur">0:00</span>
+          <input class="fs-vseek" type="range" min="0" max="1000" value="0">
+          <span class="fs-vtime fs-vdur">0:00</span>
+          <button class="fs-vbtn fs-vmute" data-vact="mute" title="음소거">🔊</button>
+          <input class="fs-vvol" type="range" min="0" max="100" value="100">
+        </div>
         <button class="fs-arrow fs-arrow-prev" data-act="prev" aria-label="이전">‹</button>
         <button class="fs-arrow fs-arrow-next" data-act="next" aria-label="다음">›</button>
         <div class="fs-preload" id="fs-preload" hidden aria-hidden="true"></div>
@@ -485,6 +500,169 @@ function _hideVideoCard() {
   if (_videoCardEl) _videoCardEl.hidden = true;
 }
 
+// ── 🔴 libmpv 임베드 영상 재생 (풀스크린 뷰어 _안_) ──────────────────────
+//   mpv = 헤더 아래 ~ _고정 재생바 위_ 에 네이티브 렌더(꽉 참, 리사이즈 없음).
+//   컨트롤바 = HTML 고정(영상 아래, mpv 밖이라 항상 클릭 가능): ⏮ ⟲5 ❚❚ 5⟳ ⏭ 시크 볼륨.
+//   좌상단 ←(헤더)=닫기, 키보드 ←→=이전/다음. mpv 는 마우스 입력 못 받음 → 클릭재생·휠 X.
+//   로컬 hub 전용. mpv 실패 시 transcode 폴백.
+let _mpvPollTimer = null;
+let _mpvDragging = false;
+let _mpvActive = false;
+let _mpvOnResize = null;
+let _mpvLastRectKey = "";   // 마지막으로 mpv 에 보낸 rect (변경 시에만 갱신 → 최대화/복원 자동 추종)
+let _mpvFsBusy = false;     // 전체화면 전환 중 = rect 동기화 일시중단 (교차-스레드 SetWindowPos 행 방지)
+let _mpvFsTimer = null;
+const _MPV_HEADER = 52;   // 상단 헤더 높이 — 영상은 그 아래부터 (헤더가 영상 위에 보이도록 자리 확보)
+const _MPV_BAR = 56;      // 하단 고정 재생바 높이
+
+// 🔴 전체화면 토글은 창 구조가 격하게 바뀌어, 그 사이 mpv 창에 SetWindowPos 를 날리면
+//   메인(pywebview) 스레드와 교차-스레드 데드락(행)이 남. → 전환 동안 동기화를 멈추고
+//   ~0.9초 뒤 정착되면 한 번만 맞춤. (mpv 비활성이면 아무것도 안 함)
+function _mpvGuardFsTransition() {
+  if (!_mpvActive) return;
+  _mpvFsBusy = true;
+  if (_mpvFsTimer) clearTimeout(_mpvFsTimer);
+  _mpvFsTimer = setTimeout(() => { _mpvFsBusy = false; _mpvSyncRect(true); }, 900);
+}
+
+function _mpvInjectCss() {
+  if (document.getElementById("fs-mpv-css")) return;
+  const el = document.createElement("style");
+  el.id = "fs-mpv-css";
+  el.textContent = `
+    .fs-vbar { display:none; }
+    body.cbx-local .fs-vbar.show {
+      position:absolute; left:0; right:0; bottom:0; height:${_MPV_BAR}px; z-index:25;
+      display:flex; align-items:center; gap:8px; padding:0 16px;
+      background:rgba(16,16,18,0.98); color:#fff; user-select:none; }
+    body.cbx-local .fs-vbtn { background:none; border:none; color:#fff; font-size:16px; line-height:1;
+      cursor:pointer; padding:7px 9px; border-radius:7px; }
+    body.cbx-local .fs-vbtn:hover { background:rgba(255,255,255,0.16); }
+    body.cbx-local .fs-vclose { font-size:19px; margin-right:2px; }
+    body.cbx-local .fs-vtime { font-size:12.5px; color:#dcdcdc; font-variant-numeric:tabular-nums;
+      min-width:42px; text-align:center; }
+    body.cbx-local .fs-vseek { flex:1 1 auto; accent-color:#ff3b30; height:4px; cursor:pointer; }
+    body.cbx-local .fs-vvol { width:88px; accent-color:#fff; cursor:pointer; }
+  `;
+  document.head.appendChild(el);
+}
+
+async function _mpvPost(url, body) {
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}) });
+    return await r.json();
+  } catch (e) { return null; }
+}
+
+// 영상 영역 rect (물리px) — 상단 헤더 아래 ~ 하단 고정 재생바 위 (그 사이 꽉 참, 변동 없음).
+//   헤더 자리를 늘 비워둠 → 헤더가 영상 위에 보임(사진과 동일 정책, mpv airspace 회피).
+function _mpvRect() {
+  const stage = _container?.querySelector("#fs-stage");
+  if (!stage) return null;
+  const r = stage.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const top = r.top + _MPV_HEADER;
+  const h = r.height - _MPV_HEADER - _MPV_BAR;
+  return [Math.round(r.left * dpr), Math.round(top * dpr),
+          Math.round(r.width * dpr), Math.round(Math.max(1, h) * dpr)];
+}
+
+function _mpvFmt(t) {
+  t = Math.max(0, Math.floor(Number(t) || 0));
+  const m = Math.floor(t / 60), s = t % 60;
+  return m + ":" + String(s).padStart(2, "0");
+}
+
+function _mpvWireBar() {
+  const bar = _container?.querySelector("#fs-vbar");
+  if (!bar || bar.dataset.wired) return;
+  bar.dataset.wired = "1";
+  const seek = bar.querySelector(".fs-vseek");
+  const vol = bar.querySelector(".fs-vvol");
+  const mute = bar.querySelector(".fs-vmute");
+  bar.querySelectorAll("[data-vact]").forEach(b => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const a = b.dataset.vact;
+    if (a === "close") _onAction("close");
+    else if (a === "prev") _onAction("prev");
+    else if (a === "next") _onAction("next");
+    else if (a === "playpause") _mpvPost("/api/main/player-cmd", { action: "pause_toggle" });
+    else if (a === "back5") _mpvPost("/api/main/player-cmd", { action: "seek", value: -5 });
+    else if (a === "fwd5") _mpvPost("/api/main/player-cmd", { action: "seek", value: 5 });
+    else if (a === "mute") {
+      const on = Number(vol.value) > 0;
+      vol.value = on ? 0 : 100; mute.textContent = on ? "🔇" : "🔊";
+      _mpvPost("/api/main/player-cmd", { action: "volume", value: Number(vol.value) });
+    }
+  }));
+  seek.addEventListener("input", () => { _mpvDragging = true; });
+  seek.addEventListener("change", () => {
+    const dur = Number(seek.dataset.dur || 0);
+    _mpvPost("/api/main/player-cmd", { action: "seek_to", value: (seek.value / 1000) * dur });
+    _mpvDragging = false;
+  });
+  vol.addEventListener("input", () => {
+    mute.textContent = Number(vol.value) > 0 ? "🔊" : "🔇";
+    _mpvPost("/api/main/player-cmd", { action: "volume", value: Number(vol.value) });
+  });
+}
+
+async function _mpvPlay(p) {
+  if (!document.body.classList.contains("cbx-local")) return false;
+  _mpvInjectCss();
+  const bar = _container?.querySelector("#fs-vbar");
+  if (!bar) return false;
+  _mpvWireBar();
+  bar.classList.add("show");            // 하단 고정 바 표시 (상단 헤더는 사진과 동일하게 자동숨김)
+  const r = await _mpvPost("/api/main/play-native", { id: Number(p.id), rect: _mpvRect() });
+  if (!r || !r.played) {                // 폴백 시 바 숨김
+    bar.classList.remove("show");
+    return false;
+  }
+  _mpvActive = true;
+  _mpvLastRectKey = (_mpvRect() || []).join(",");   // play 시 보낸 rect 기준
+
+  const seek = bar.querySelector(".fs-vseek");
+  const pp = bar.querySelector(".fs-vpp");
+  if (_mpvPollTimer) clearInterval(_mpvPollTimer);
+  _mpvPollTimer = setInterval(async () => {
+    if (!_mpvActive) return;
+    // 🔴 창 크기/위치 변화 자동 추종 (최대화·복원·이동·전체화면). resize 이벤트 누락/지연 보정.
+    _mpvSyncRect();
+    let s = null;
+    try { s = await (await fetch("/api/main/player-state")).json(); } catch (e) {}
+    if (!s || !s.ok) return;
+    bar.querySelector(".fs-vcur").textContent = _mpvFmt(s.time);
+    bar.querySelector(".fs-vdur").textContent = _mpvFmt(s.duration);
+    seek.dataset.dur = s.duration;
+    if (!_mpvDragging && s.duration > 0) seek.value = Math.round((s.time / s.duration) * 1000);
+    pp.textContent = s.pause ? "▶" : "❚❚";
+  }, 250);
+  return true;
+}
+
+// 현재 rect 를 계산해 직전과 다르면 mpv 에 반영 (변경 없으면 호출 안 함 → 깜빡임/부하 없음).
+function _mpvSyncRect(force) {
+  if (!_mpvActive || _mpvFsBusy) return;   // 전체화면 전환 중엔 동기화 중단(행 방지)
+  const rc = _mpvRect();
+  if (!rc) return;
+  const key = rc.join(",");
+  if (!force && key === _mpvLastRectKey) return;
+  _mpvLastRectKey = key;
+  _mpvPost("/api/main/player-rect", { rect: rc });
+}
+
+function _mpvStop() {
+  if (!_mpvActive && !_mpvPollTimer) return;
+  _mpvActive = false;
+  _mpvDragging = false;
+  if (_mpvPollTimer) { clearInterval(_mpvPollTimer); _mpvPollTimer = null; }
+  _mpvPost("/api/main/player-cmd", { action: "stop" });
+  const bar = _container?.querySelector("#fs-vbar");
+  if (bar) bar.classList.remove("show");
+}
+
 // 변환 폴백 URL (로컬 허브 전용). 게스트 박스엔 어댑터에 없음 → "" → 폴백 불가(카드).
 function _videoTranscodeUrl(p) {
   if (!p || p.type !== "video") return "";
@@ -695,13 +873,12 @@ function _goTo(newIdx) {
   // photo vs video swap
   if (p.type === "video") {
     if (_imgEl) _imgEl.hidden = true;
-    // Fix 2026-05-29 사용자 보고: 갤럭시 HEVC 영상 PC Chrome 에서 소리만 나옴.
-    //   원인: video tag 가 변환 endpoint /video 에 직접 src 설정.
-    //   변환 중 (202) 또는 ffprobe 결과 미도착이면 video 가 못 읽음 → 검정 화면.
-    //   해결: probe + fetch HEAD-like 로 변환 상태 확인 → 200 이면 attach,
-    //         202 면 "변환 중" 카드 + 5초 후 재시도.
-    _loadVideoWithStatus(p);
+    // 🔴 영상 = libmpv 임베드(HEVC 부드러움, 변환 0). 선택모드여도 그대로 재생(토스트는 바닥에 붙어 안 가려짐).
+    _mpvPlay(p).then(ok => {
+      if (!ok && _photos[_idx]?.id === p.id) _loadVideoWithStatus(p);
+    });
   } else {
+    _mpvStop();   // 영상→사진 전환 = mpv 정지
     if (_videoEl) {
       _cleanupVideoDetect();   // 영상→사진 전환 = 감지 리스너/타이머 정리 (변환 스트림도 src 제거로 끊김)
       try { _videoEl.pause(); } catch {}
@@ -874,6 +1051,10 @@ function _fsToggleBridge() {
   return !!(window.pywebview && window.pywebview.api && window.pywebview.api.toggle_fullscreen);
 }
 function _toggleNativeFullscreen() {
+  // 🔴 mpv(네이티브 영상)는 _별도 스레드 소유 자식 창_ 이라, pywebview 프레임리스 전체화면
+  //   전환 시 메인 스레드가 그 자식 창으로 _동기 메시지_ 를 보내며 데드락(앱 행). 구조적 한계라
+  //   영상 재생 중엔 전체화면을 막고 창 최대화(□)를 안내. (사진은 정상 동작.)
+  if (_mpvActive) { _fsToast("영상은 창 최대화(□) 버튼으로 크게 볼 수 있어요"); return; }
   if (_fsToggleBridge()) {
     try { window.pywebview.api.toggle_fullscreen(); } catch (_) {}
     _nativeFs = !_nativeFs;
@@ -887,6 +1068,7 @@ function _toggleNativeFullscreen() {
   _updateFsBtnIcon();
 }
 function _exitNativeFullscreen() {
+  _mpvGuardFsTransition();   // 🔴 전체화면 해제 전환도 동기화 중단(행 방지)
   if (_nativeFs) {
     if (_fsToggleBridge()) { try { window.pywebview.api.toggle_fullscreen(); } catch (_) {} }
     _nativeFs = false;
@@ -902,6 +1084,7 @@ function _inNativeFs() { return _nativeFs || !!document.fullscreenElement; }
 //   🔴 iOS(사파리/웹뷰)는 웹의 강제 회전을 OS 차원에서 막음 → 안내 토스트.
 //   안드로이드 크롬/카톡/텔레그램 등은 정상 (제스처도 함께 회전돼 자연스러움).
 async function _toggleLandscape() {
+  if (_mpvActive) { _fsToast("영상은 창 최대화(□) 버튼으로 크게 볼 수 있어요"); return; }   // 🔴 영상+전체화면=행 차단
   const root = (_container && _container.querySelector(".fs-root")) || document.documentElement;
   const req = root.requestFullscreen || root.webkitRequestFullscreen;
   const orient = (typeof screen !== "undefined") ? screen.orientation : null;
@@ -943,6 +1126,7 @@ async function _onAction(act) {
   const p = _photos[_idx];
 
   if (act === "close") {
+    _mpvStop();   // 🔴 mpv 영상 정지 (← 닫기)
     const { viewRouter } = await import("../core/view-router.js");
     const back = _returnView || "grid";
     // 내 박스로 돌아갈 땐 보던 폴더 위치 유지(restore). 사이드바로 새로 들어가면 루트.
@@ -1202,6 +1386,8 @@ export const fullscreenView = {
   async mount(container, state, params = {}) {
     _container = container;
     _state = state;
+    _mpvInjectCss();   // 🔴 재생바 CSS(기본 숨김) 항상 주입 — 사진으로 시작해도 바가 잘못 노출 안 됨
+    _mpvLastRectKey = "";
     _photos = (window._gridState && window._gridState.length > 0)
       ? window._gridState
       : (state.get("photos") || []);
@@ -1501,6 +1687,16 @@ export const fullscreenView = {
     };
     window.addEventListener("keydown", _onKeyDown);
 
+    // 창 리사이즈/최대화/복원 → mpv 영상 영역 갱신. 즉시 + 레이아웃 정착 후(애니메이션) 재보정.
+    _mpvOnResize = () => {
+      if (!_mpvActive) return;
+      _mpvSyncRect(true);
+      setTimeout(() => _mpvSyncRect(true), 120);
+      setTimeout(() => _mpvSyncRect(true), 320);
+    };
+    window.addEventListener("resize", _mpvOnResize);
+
+
     // ── 초기 진입 ─────────────────────────────────────────
     const upBtn = document.getElementById("fs-act-upload");
     if (upBtn) upBtn.style.display = state.get("allowUpload") ? "" : "none";
@@ -1528,6 +1724,9 @@ export const fullscreenView = {
   },
 
   unmount() {
+    _mpvStop();                // 🔴 mpv 영상 정지 (어떤 경로로 닫혀도)
+    if (_mpvOnResize) { window.removeEventListener("resize", _mpvOnResize); _mpvOnResize = null; }
+    if (_mpvFsTimer) { clearTimeout(_mpvFsTimer); _mpvFsTimer = null; } _mpvFsBusy = false;
     _exitNativeFullscreen();   // 전체화면 중 닫으면 함께 해제
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     if (_onPanMove) window.removeEventListener("mousemove", _onPanMove);

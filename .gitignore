@@ -57,3 +57,4 @@ _archived-prebuild/
 # Backup zip
 *.zip
 
+mpv/

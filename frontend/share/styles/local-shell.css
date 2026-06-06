@@ -378,11 +378,13 @@ body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
 /* ── 공유박스 담기 (cart) — 2026-06-02 칸2 ── */
 /* 하단 플로팅 바 (담은 게 있을 때만) */
 #cbx-cart-bar {
-  position: fixed; left: 50%; bottom: 24px;
-  transform: translateX(-50%) translateY(20px);
-  display: none; align-items: center; gap: 16px;
+  /* 🔴 바닥에 붙임(2026-06-06) — 영상 풀스크린에서 mpv 가 안 덮는 하단 띠(≤56px)에 들어가
+     영상이 보이면서 선택 토스트도 보이게. 높이도 낮춰 그 띠 안에 맞춤. */
+  position: fixed; left: 50%; bottom: 6px;
+  transform: translateX(-50%) translateY(16px);
+  display: none; align-items: center; gap: 12px;
   background: var(--rail-active-text); color: var(--rail-bg);   /* 반전 스낵바 = 눈에 띔 */
-  padding: 9px 10px 9px 18px; border-radius: 999px;
+  padding: 4px 8px 4px 16px; border-radius: 999px;
   box-shadow: 0 8px 28px rgba(0,0,0,0.38); z-index: 1150;
   opacity: 0; transition: opacity .18s ease, transform .18s ease;
 }
@@ -390,7 +392,7 @@ body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
 .cbx-cart-count { font-size: 14px; font-weight: 600; }
 .cbx-cart-acts { display: flex; gap: 6px; }
 .cbx-cart-clear, .cbx-cart-make {
-  border: 0; cursor: pointer; border-radius: 999px; font-size: 13px; padding: 8px 16px;
+  border: 0; cursor: pointer; border-radius: 999px; font-size: 13px; padding: 6px 14px;
 }
 .cbx-cart-clear { background: transparent; color: var(--rail-bg); opacity: 0.65; }
 .cbx-cart-clear:hover { opacity: 1; }
@@ -399,8 +401,8 @@ body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
 /* 보조 동사 = 구분선 뒤 약하게 (다운로드/삭제). 삭제는 hover 시에만 빨강 → 오발 방지. */
 .cbx-cart-sep { width: 1px; height: 22px; background: var(--rail-bg); opacity: 0.22; margin: 0 2px; }
 .cbx-cart-icon {
-  border: 0; cursor: pointer; border-radius: 999px; font-size: 15px; line-height: 1; padding: 0;
-  width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; cursor: pointer; border-radius: 999px; font-size: 14px; line-height: 1; padding: 0;
+  width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: var(--rail-bg); opacity: 0.6; transition: opacity .12s, background .12s;
 }
 .cbx-cart-icon:hover { opacity: 1; background: rgba(127,127,127,0.20); }
