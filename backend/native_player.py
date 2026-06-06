@@ -415,6 +415,19 @@ def cmd(action: str, value=None):
                 p.volume = max(0.0, min(130.0, float(value)))
             elif action == "speed":
                 p.speed = max(0.25, min(4.0, float(value)))
+            elif action == "normalize":
+                # 안정적인 볼륨 — loudnorm(EBU R128): 목표 -16 LUFS 로 맞추고 TP -1.5dB 로
+                #   피크 제한(갑자기 빵 튀는 소리 방지) + LRA 로 큰/작은 음량 평탄화.
+                #   🔴 'af set' _명령_ + 버퍼 플러시(재생 중 토글이면) → 즉시 반영.
+                on = bool(value and float(value) > 0)
+                p.command("af", "set",
+                          "loudnorm=I=-16:TP=-1.5:LRA=11" if on else "")
+                try:
+                    tp = p.time_pos
+                    if tp is not None and float(tp) > 1.0:   # 재생 중 토글 → 버퍼 플러시(즉시). 시작 직후엔 불필요
+                        p.command("seek", 0, "relative+exact")
+                except Exception:
+                    pass
             elif action == "win_hide":
                 if _child_hwnd:
                     _u32.ShowWindow(_child_hwnd, SW_HIDE)

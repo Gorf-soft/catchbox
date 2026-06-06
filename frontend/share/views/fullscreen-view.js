@@ -178,6 +178,7 @@ function _renderShell(folderName) {
           <input class="fs-vseek" type="range" min="0" max="1000" value="0">
           <span class="fs-vtime fs-vdur">0:00</span>
           <button class="fs-vbtn fs-vspeed" data-vact="speed" title="재생 속도">1x</button>
+          <button class="fs-vbtn fs-vnorm" data-vact="normalize" title="안정적인 볼륨 — 큰/작은 음량을 비슷하게, 갑자기 튀는 소리 방지">안정적인 볼륨</button>
           <button class="fs-vbtn fs-vmute" data-vact="mute" title="음소거">🔊</button>
           <input class="fs-vvol" type="range" min="0" max="100" value="100">
         </div>
@@ -512,6 +513,7 @@ let _mpvOnResize = null;
 let _mpvLastRectKey = "";   // 마지막으로 mpv 에 보낸 rect (변경 시에만 갱신 → 최대화/복원 자동 추종)
 const _MPV_SPEEDS = [1, 1.25, 1.5, 2, 0.5];   // 재생 속도 순환
 let _mpvSpeedIdx = 0;
+let _mpvNorm = (() => { try { return localStorage.getItem("cbx_norm") === "1"; } catch (e) { return false; } })();  // 음량 평탄화 토글(지속)
 let _mpvFsBusy = false;     // 전체화면 전환 중 = rect 동기화 일시중단 (교차-스레드 SetWindowPos 행 방지)
 let _mpvFsTimer = null;
 const _MPV_HEADER = 52;   // 상단 헤더 높이 — 영상은 그 아래부터 (헤더가 영상 위에 보이도록 자리 확보)
@@ -546,6 +548,8 @@ function _mpvInjectCss() {
     body.cbx-local .fs-vseek { flex:1 1 auto; accent-color:#ff3b30; height:4px; cursor:pointer; }
     body.cbx-local .fs-vvol { width:88px; accent-color:#fff; cursor:pointer; }
     body.cbx-local .fs-vspeed { font-size:13px; min-width:38px; font-variant-numeric:tabular-nums; }
+    body.cbx-local .fs-vnorm { font-size:12.5px; opacity:0.55; white-space:nowrap; }
+    body.cbx-local .fs-vnorm.on { opacity:1; background:rgba(255,59,48,0.30); color:#fff; }
   `;
   document.head.appendChild(el);
 }
@@ -599,6 +603,12 @@ function _mpvWireBar() {
     else if (a === "playpause") _mpvPost("/api/main/player-cmd", { action: "pause_toggle" });
     else if (a === "rotate") { const cur = _photos[_idx]; if (cur) _mpvPost("/api/main/player-rotate", { id: Number(cur.id) }); }
     else if (a === "capture") _mpvCapture();
+    else if (a === "normalize") {
+      _mpvNorm = !_mpvNorm;
+      try { localStorage.setItem("cbx_norm", _mpvNorm ? "1" : "0"); } catch (e) {}
+      b.classList.toggle("on", _mpvNorm);
+      _mpvPost("/api/main/player-cmd", { action: "normalize", value: _mpvNorm ? 1 : 0 });
+    }
     else if (a === "speed") {
       _mpvSpeedIdx = (_mpvSpeedIdx + 1) % _MPV_SPEEDS.length;
       const sp = _MPV_SPEEDS[_mpvSpeedIdx];
@@ -642,6 +652,10 @@ async function _mpvPlay(p) {
   const _spbtn = bar.querySelector(".fs-vspeed");
   if (_spbtn) _spbtn.textContent = "1x";
   _mpvPost("/api/main/player-cmd", { action: "speed", value: 1 });
+  // 음량 평탄화 상태 적용(지속 설정) + 버튼 표시
+  const _nbtn = bar.querySelector(".fs-vnorm");
+  if (_nbtn) _nbtn.classList.toggle("on", _mpvNorm);
+  _mpvPost("/api/main/player-cmd", { action: "normalize", value: _mpvNorm ? 1 : 0 });
 
   const seek = bar.querySelector(".fs-vseek");
   const pp = bar.querySelector(".fs-vpp");
