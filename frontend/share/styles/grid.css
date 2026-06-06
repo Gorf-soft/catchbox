@@ -313,3 +313,72 @@
   font-size: 11px;
   opacity: 0.6;
 }
+
+/* ── 연도/월 스크러버 (가상 타임라인 · 로컬 허브) ────────────────
+   레일 = 뷰포트 높이. 연도=라벨, 월=점(dot)을 컬렉션 내 위치 비율로 배치.
+   평소 숨김 → 우측 가장자리 hover/스크롤 시 표시(.show). 드래그=월 말풍선+점프.
+   PC 허브 = 무채색 톤(System Blue 미사용). */
+.gv-scrub {
+  position: fixed;
+  top: 64px; right: 0; bottom: 16px;
+  width: 64px;
+  z-index: 40;
+  pointer-events: none;          /* 컨테이너는 content 안 가림 */
+  opacity: 0;
+  transition: opacity .22s ease;
+}
+.gv-scrub.show, .gv-scrub.dragging { opacity: 1; }
+/* 현재 위치 실선 — 스크롤하면 말풍선이 이 선을 따라 이동 */
+.gv-scrub-line {
+  position: absolute; right: 0; left: 4px; height: 2px;
+  transform: translateY(-50%);
+  background: var(--cb-ink, #e8e8ea);
+  opacity: 0;
+  border-radius: 2px;
+  pointer-events: none;
+  transition: opacity .2s ease;
+}
+.gv-scrub.show .gv-scrub-line, .gv-scrub.dragging .gv-scrub-line { opacity: 0.6; }
+/* 드래그 잡는 영역 — 표시 중일 때만 활성(평소 content 클릭 방해 0) */
+.gv-scrub-hit {
+  position: absolute; top: 0; bottom: 0; right: 0; width: 22px;
+  pointer-events: none;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.gv-scrub.show .gv-scrub-hit, .gv-scrub.dragging .gv-scrub-hit { pointer-events: auto; }
+.gv-scrub-yr {
+  position: absolute; right: 8px;
+  transform: translateY(-50%);
+  font-size: 11px; font-weight: 700;
+  color: var(--cb-ink, #e8e8ea);
+  background: rgba(127, 127, 127, 0.22);
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.gv-scrub-dot {
+  position: absolute; right: 13px;
+  width: 5px; height: 5px;
+  transform: translate(50%, -50%);
+  border-radius: 50%;
+  background: var(--cb-sub, #9a9aa0);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.gv-scrub-bubble {
+  position: absolute; right: 64px;
+  transform: translateY(-50%);
+  background: rgba(20, 20, 22, 0.92);
+  color: #fff;
+  font-size: 12px; font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 8px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .12s ease;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+}
+.gv-scrub-bubble.show { opacity: 1; }

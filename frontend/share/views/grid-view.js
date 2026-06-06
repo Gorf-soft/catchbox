@@ -72,6 +72,24 @@ let _scrollHandler = null;
 let _lastScrollTop = 0;
 let _onResize = null;
 
+// ── 가상 타임라인(로컬 허브 전용) 상태 ──────────────────────────
+//   스켈레톤으로 전체 섹션 높이를 미리 잡고(전체 스크롤 길이 확정), 보이는 섹션만 셀 렌더.
+//   게스트 공유박스는 스켈레톤 엔드포인트가 없어 기존 페이징 경로(_mountGuest) 유지.
+let _virtual = false;          // 이번 mount 가 가상 모드인지
+let _io = null;                // 섹션 가시성 감시 (지연 렌더/언렌더)
+let _sections = [];            // [{sec, grid, items, boxes, rendered}]
+let _sectionByEl = null;       // sec element → 섹션 객체
+let _scroller = null;          // 스크롤 컨테이너(null=뷰포트)
+let _scrubberEl = null;        // 연도/월 스크러버 레일
+let _scrubberHideTimer = null;
+let _scrubMoveHandler = null;  // 우측 가장자리 hover 감지(레일 표시)
+let _scrubDragging = false;    // 드래그 중(자동 숨김 보류)
+let _scrubHovering = false;    // 레일 위 hover 중(커서 위치 연·월 미리보기)
+let _scrubLine = null;         // 현재 위치 실선
+let _scrubBubble = null;       // 연·월 말풍선(스크롤 추종 / hover 미리보기)
+let _scrubBuckets = [];        // [{y, m, sec, top(스크롤오프셋), el(마커)}]
+let _scrubRange = 1;           // 스크롤 가능 범위(px)
+
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -519,61 +537,51 @@ function _getStableGridWidth(gridEl) {
   return Math.max(1, w - 1);
 }
 
+// ── justified-layout 옵션 (격자/스켈레톤 공용) ───────────────────
+//   Fix 2026-05-29 (사용자+ChatGPT/Codex): maxItemsPerRow 제거 → 자연 알고리즘.
+//   targetRowHeight ≈ width*0.55(폰)/0.22(PC). wide 단독 row = 모바일 전용(2026-05-30 3 AI).
+//   naturalLastRow: 허브=구글포토식(마지막 줄 안 늘림), 공유앨범=꽉 채우기.
+function _layoutOpts(containerWidth) {
+  const isMobile = containerWidth < 600;
+  const isTablet = containerWidth >= 600 && containerWidth < 1200;
+  const targetRowHeight = isMobile
+    ? Math.min(250, Math.max(210, Math.round(containerWidth * 0.55)))
+    : isTablet ? 280
+    : Math.min(320, Math.max(240, Math.round(containerWidth * 0.22)));
+  const gap = isMobile ? 3 : isTablet ? 4 : 5;
+  return {
+    containerWidth,
+    targetRowHeight,
+    gap,
+    maxItemsPerRow: 0,
+    wideRatioThreshold: isMobile ? 1.55 : 0,
+    maxRowHeight: isMobile ? Math.round(containerWidth * 0.72) : 360,
+    minRowHeight: Math.round(targetRowHeight * 0.68),
+    naturalLastRow: _isLocalHub(),
+  };
+}
+// 스켈레톤 항목/사진객체 → justifiedLayout 입력(없으면 4:3).
+function _dimsOf(p) {
+  return (p && p.width && p.height) ? { width: p.width, height: p.height } : { aspectRatio: 4 / 3 };
+}
+
 // ── justified-layout 적용 ─────────────────────────────────────
 // gridEl 의 모든 .gv-cell 에 대해 row-justified 위치/크기 계산
-// width/height (또는 aspectRatio) 가 사진 metadata 에 없으면 4:3 가정 (fallback)
 function _applyJustifiedLayout(gridEl) {
   if (!gridEl) return;
   const cells = Array.from(gridEl.querySelectorAll(".gv-cell"));
   if (cells.length === 0) return;
   const photos = window._gridState || [];
   const containerWidth = _getStableGridWidth(gridEl);
-  const isMobile = containerWidth < 600;
-  const isTablet = containerWidth >= 600 && containerWidth < 1200;
-  // Fix 2026-05-29 (사용자 발견 + ChatGPT/Codex 2차 자문):
-  //   "한줄에 2개나 3개 고정 시키지말고 화면크기에 맞게 조절하는게 나은것 같습니다"
-  //   maxItemsPerRow 제거 → 자연 justified row 알고리즘.
-  //
-  // ChatGPT Codex 권장값 (414px 폰 기준):
-  //   targetRowHeight ≈ width*0.55 = 228px → 풍경 1장, 정사각 2장, 세로 2~3장 자연 혼합
-  const targetRowHeight = isMobile
-    ? Math.min(250, Math.max(210, Math.round(containerWidth * 0.55)))
-    : isTablet ? 280
-    : Math.min(320, Math.max(240, Math.round(containerWidth * 0.22)));
-  const gap = isMobile ? 3 : isTablet ? 4 : 5;
-  const tolerance = isMobile ? 0.28 : isTablet ? 0.25 : 0.22;
 
   // photoId → photo metadata 빠른 lookup
   const byId = new Map();
   for (const p of photos) byId.set(p.id, p);
 
   // cells 순서대로 dimensions 수집
-  const items = cells.map(cell => {
-    const p = byId.get(cell.dataset.photoId);
-    if (p && p.width && p.height) {
-      return { width: p.width, height: p.height };
-    }
-    return { aspectRatio: 4 / 3 };
-  });
+  const items = cells.map(cell => _dimsOf(byId.get(cell.dataset.photoId)));
 
-  const result = justifiedLayout(items, {
-    containerWidth,
-    targetRowHeight,
-    gap,
-    // Fix 2026-05-29: maxItemsPerRow 제거 — 자연 알고리즘 (사용자 발견 + ChatGPT/Codex)
-    maxItemsPerRow: 0,
-    // 2026-05-30 (3 AI 만장일치): wide cell 단독 row 는 _모바일 전용_.
-    //   PC 에서 16:9 영상 단독 = 1200×675px 너무 큼 + 800px sprite 흐림 부각.
-    //   PC 는 wideRatioThreshold=0 (비활성) → 자연 알고리즘 2-3열 자연 묶음.
-    //   모바일은 1.55 (16:9 영상만 단독, 4:3 풍경은 묶음).
-    wideRatioThreshold: isMobile ? 1.55 : 0,
-    maxRowHeight: isMobile
-      ? Math.round(containerWidth * 0.72)
-      : 360,
-    minRowHeight: Math.round(targetRowHeight * 0.68),
-    // 🔴 허브 = 구글포토식(마지막 줄 안 늘림). 공유앨범 = 꽉 채우기 유지.
-    naturalLastRow: _isLocalHub(),
-  });
+  const result = justifiedLayout(items, _layoutOpts(containerWidth));
 
   for (let i = 0; i < cells.length; i++) {
     const box = result.boxes[i];
@@ -602,10 +610,369 @@ function _scheduleRelayout(gridEl) {
 //   사용자 명시: "유튜브처럼 하려고 하지말고 그냥 1장만 스틸 이미지로 썸네일 보여주세요"
 //   영상 cell 의 첫 sprite (idx=0) 만 표시 — _appendCells 가 이미 그렇게 설정.
 
+// ══ 가상 타임라인 (로컬 허브 전용) ═══════════════════════════════
+//   스켈레톤(전체 항목 메타)으로 날짜 섹션 높이를 미리 계산 → 전체 스크롤 길이 즉시 확정.
+//   보이는 섹션만 IntersectionObserver 로 셀 렌더(나머지는 빈 높이만). 연도 스크럽 점프.
+
+// gridEl 의 실제 스크롤 조상(없으면 뷰포트=null).
+function _scrollerOf(el) {
+  let n = el && el.parentElement;
+  while (n && n !== document.body && n !== document.documentElement) {
+    const s = getComputedStyle(n);
+    if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 4) return n;
+    n = n.parentElement;
+  }
+  return null;
+}
+
+// 스켈레톤 목록 → 날짜 섹션 DOM(헤더+빈 격자, 높이만 미리 계산)을 _전부_ 생성.
+//   셀은 안 그림(_renderSection 이 가시 진입 시 채움). _sections 에 디스크립터 적재.
+function _buildSkeletonSections(container, list) {
+  const gridEl = container.querySelector(".gv-grid");
+  if (!gridEl) return;
+  gridEl.style.position = gridEl.style.position || "relative";
+  gridEl.innerHTML = "";
+  _sections = [];
+  const mode = _groupMode();
+  const monthDividers = (mode === "taken");
+  const opts = _layoutOpts(_getStableGridWidth(gridEl));
+
+  let lastMonthKey = null, curSec = null, curItems = null, curLabel = null, curStart = 0;
+  const flush = () => {
+    if (!curSec) return;
+    const result = justifiedLayout(curItems.map(_dimsOf), opts);
+    const grid = curSec.querySelector(".gv-sec-grid");
+    grid.style.height = result.containerHeight + "px";
+    _sections.push({ sec: curSec, grid, items: curItems, boxes: result.boxes, rendered: false, startIndex: curStart });
+  };
+  list.forEach((p, i) => {
+    const ts = _tsOf(p, mode);
+    if (monthDividers) {
+      const mk = _monthKey(ts);
+      if (mk !== lastMonthKey) {
+        flush(); curSec = null; curLabel = null;
+        const md = document.createElement("div");
+        md.className = "gv-month";
+        md.dataset.mk = mk;
+        md.innerHTML = `<span class="gv-month-title">${_esc(_monthLabel(ts))}</span>`;
+        gridEl.appendChild(md);
+        lastMonthKey = mk;
+      }
+    }
+    const label = _dateLabel(ts, mode);
+    if (!curSec || curLabel !== label) {
+      flush();
+      curSec = document.createElement("div");
+      curSec.className = "gv-sec";
+      curSec.dataset.label = label;
+      curSec.innerHTML = `<div class="gv-sec-head"><span class="gv-sec-day">${_esc(label)}</span>` +
+        `<span class="gv-sec-loc"></span></div><div class="gv-sec-grid"></div>`;
+      gridEl.appendChild(curSec);
+      curLabel = label; curItems = []; curStart = i;
+    }
+    curItems.push(p);
+  });
+  flush();
+}
+
+// 섹션 셀 렌더 (가시 진입) — 기존 _cellHtml/_bindCells 재사용, 미리 계산한 boxes 적용.
+function _renderSection(s) {
+  if (!s || s.rendered) return;
+  s.rendered = true;
+  const token = _state.get("token"), key = _state.get("key");
+  const selectMode = !!_state.get("selectMode");
+  const selected = _state.get("selected") || new Set();
+  s.grid.innerHTML = s.items.map(p => _cellHtml(p, token, key, selected.has(p.id), selectMode)).join("");
+  const cells = s.grid.children;
+  for (let i = 0; i < cells.length; i++) {
+    const b = s.boxes[i]; if (!b) continue;
+    const c = cells[i];
+    c.style.position = "absolute";
+    c.style.left = b.x + "px"; c.style.top = b.y + "px";
+    c.style.width = b.w + "px"; c.style.height = b.h + "px";
+  }
+  _bindCells(s.grid, _state);
+  _fillDurations(_mounted);
+}
+function _unrenderSection(s) {
+  if (!s || !s.rendered) return;
+  s.rendered = false;
+  s.grid.innerHTML = "";   // 높이는 유지(빈 자리) → 스크롤 길이 불변
+}
+
+// 가시 섹션만 렌더/언렌더 (root=실제 스크롤러, 위아래 1200px 선렌더).
+function _setupSectionIO() {
+  if (_io) { _io.disconnect(); _io = null; }
+  _sectionByEl = new Map();
+  _io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const s = _sectionByEl.get(e.target);
+      if (!s) continue;
+      if (e.isIntersecting) _renderSection(s);
+      else _unrenderSection(s);
+    }
+  }, { root: _scroller, rootMargin: "1200px 0px 1200px 0px" });
+  for (const s of _sections) { _sectionByEl.set(s.sec, s); _io.observe(s.sec); }
+}
+
+// 리사이즈 → 폭 변동에 맞춰 모든 섹션 높이 재계산(+렌더된 셀 재배치).
+function _relayoutVirtual() {
+  const gridEl = _mounted && _mounted.querySelector(".gv-grid");
+  if (!gridEl || !_sections.length) return;
+  const opts = _layoutOpts(_getStableGridWidth(gridEl));
+  for (const s of _sections) {
+    const result = justifiedLayout(s.items.map(_dimsOf), opts);
+    s.boxes = result.boxes;
+    s.grid.style.height = result.containerHeight + "px";
+    if (s.rendered) {
+      const cells = s.grid.children;
+      for (let i = 0; i < cells.length; i++) {
+        const b = s.boxes[i]; if (!b) continue;
+        const c = cells[i];
+        c.style.left = b.x + "px"; c.style.top = b.y + "px";
+        c.style.width = b.w + "px"; c.style.height = b.h + "px";
+      }
+    }
+  }
+  _scrubRecalc();   // 높이 변동 → 마커/범위 재계산
+}
+
+// ── 연도/월 스크러버 (구글 포토식, 픽셀/스크롤 기반) ──────────────
+//   • 현재 위치 실선 + 스크롤하면 연·월 말풍선이 실선을 따라 이동
+//   • 레일 위 hover 만 해도 그 위치의 연·월 미리보기(클릭 전에 어디로 갈지 보임)
+//   • 드래그 = 연속 스크럽. 우측 가장자리 hover/스크롤 시 표시.
+//   월=점(dot), 연도=라벨. 위치 = 각 달 첫 섹션의 _실제 스크롤 오프셋_ 비율.
+function _scRange() {
+  return _scroller
+    ? Math.max(1, _scroller.scrollHeight - _scroller.clientHeight)
+    : Math.max(1, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+}
+function _scTop() {
+  return _scroller ? _scroller.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
+}
+function _scSet(y) { try { if (_scroller) _scroller.scrollTop = y; else window.scrollTo(0, y); } catch (_) {} }
+function _elemOffset(el) {
+  const base = _scroller ? _scroller.getBoundingClientRect().top : 0;
+  return el.getBoundingClientRect().top - base + _scTop();
+}
+function _monthAtScroll(y) {
+  let chosen = _scrubBuckets[0];
+  for (const b of _scrubBuckets) { if (b.top <= y + 2) chosen = b; else break; }
+  return chosen;
+}
+function _scrubArmHide() {
+  if (_scrubberHideTimer) clearTimeout(_scrubberHideTimer);
+  _scrubberHideTimer = setTimeout(() => {
+    if (_scrubberEl && !_scrubDragging && !_scrubHovering) {
+      _scrubberEl.classList.remove("show");
+      if (_scrubBubble) _scrubBubble.classList.remove("show");
+    }
+  }, 1400);
+}
+function _scrubFlash() { if (!_scrubberEl) return; _scrubberEl.classList.add("show"); _scrubArmHide(); }
+// 현재 스크롤 위치 → 실선 위치 + (hover/드래그 아니면) 말풍선=현재 연·월.
+function _scrubUpdateCurrent() {
+  if (!_scrubLine) return;
+  const frac = Math.max(0, Math.min(1, _scTop() / _scrubRange));
+  _scrubLine.style.top = (frac * 100) + "%";
+  if (!_scrubHovering && !_scrubDragging) {
+    const b = _monthAtScroll(_scTop());
+    if (b) { _scrubBubble.textContent = `${b.y}년 ${b.m}월`; _scrubBubble.style.top = (frac * 100) + "%"; }
+  }
+}
+// 스크롤 시 호출(메인 스크롤 핸들러에서) — 실선·말풍선 갱신 + 잠깐 표시.
+function _scrubOnScroll() {
+  if (!_scrubberEl) return;
+  _scrubUpdateCurrent();
+  _scrubberEl.classList.add("show");
+  if (!_scrubHovering) _scrubBubble.classList.add("show");
+  _scrubArmHide();
+}
+// 섹션 오프셋·범위 재계산 + 마커 위치 갱신(빌드/리사이즈 후). 높이는 스켈레톤서 확정이라 안정.
+function _scrubRecalc() {
+  if (!_scrubberEl || !_scrubBuckets.length) return;
+  _scrubRange = _scRange();
+  for (const b of _scrubBuckets) {
+    b.top = _elemOffset(b.sec);
+    if (b.el) b.el.style.top = (Math.max(0, Math.min(1, b.top / _scrubRange)) * 100).toFixed(3) + "%";
+  }
+  _scrubUpdateCurrent();
+}
+
+function _buildScrubber(container, list) {
+  if (_scrubberEl) { _scrubberEl.remove(); _scrubberEl = null; }
+  if (_scrubMoveHandler) { window.removeEventListener("mousemove", _scrubMoveHandler); _scrubMoveHandler = null; }
+  _scrubBuckets = []; _scrubLine = null; _scrubBubble = null; _scrubHovering = false;
+  const mode = _groupMode();
+  const seenM = new Set();
+  for (const s of _sections) {
+    const ts = _tsOf(s.items[0], mode);
+    if (!ts) continue;                          // 날짜 미상 = 스크러버 제외
+    const d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) continue;
+    const y = d.getFullYear(), m = d.getMonth() + 1, key = y + "-" + m;
+    if (!seenM.has(key)) { seenM.add(key); _scrubBuckets.push({ y, m, sec: s.sec, top: 0, el: null }); }
+  }
+  if (_scrubBuckets.length < 2) { _scrubBuckets = []; return; }   // 한 달뿐이면 불필요
+
+  const rail = document.createElement("div");
+  rail.className = "gv-scrub";
+  rail.innerHTML = `<div class="gv-scrub-hit"></div><div class="gv-scrub-line"></div><div class="gv-scrub-bubble"></div>`;
+  let lastYear = null;
+  for (const b of _scrubBuckets) {
+    const el = document.createElement("span");
+    if (b.y !== lastYear) { el.className = "gv-scrub-yr"; el.textContent = b.y; lastYear = b.y; }
+    else { el.className = "gv-scrub-dot"; }
+    rail.appendChild(el);
+    b.el = el;
+  }
+  container.appendChild(rail);
+  _scrubberEl = rail;
+  _scrubLine = rail.querySelector(".gv-scrub-line");
+  _scrubBubble = rail.querySelector(".gv-scrub-bubble");
+  const hit = rail.querySelector(".gv-scrub-hit");
+
+  const fracOf = (clientY) => {
+    const r = rail.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientY - r.top) / (r.height || 1)));
+  };
+  // hover 미리보기 = 커서 위치의 연·월(스크롤 안 함).
+  const preview = (clientY) => {
+    const frac = fracOf(clientY);
+    const b = _monthAtScroll(frac * _scrubRange);
+    if (!b) return;
+    _scrubBubble.textContent = `${b.y}년 ${b.m}월`;
+    _scrubBubble.style.top = (frac * 100) + "%";
+    _scrubBubble.classList.add("show");
+  };
+  // 드래그 = 연속 스크럽(실제 스크롤 이동).
+  const scrubTo = (clientY) => { _scSet(fracOf(clientY) * _scrubRange); preview(clientY); };
+
+  hit.addEventListener("pointerenter", () => { _scrubHovering = true; _scrubberEl.classList.add("show"); });
+  hit.addEventListener("pointerleave", () => {
+    if (_scrubDragging) return;
+    _scrubHovering = false;
+    _scrubBubble.classList.remove("show");
+    _scrubArmHide();
+  });
+  hit.addEventListener("pointermove", (e) => { if (_scrubDragging) scrubTo(e.clientY); else preview(e.clientY); });
+  hit.addEventListener("pointerdown", (e) => {
+    _scrubDragging = true; _scrubHovering = true;
+    _scrubberEl.classList.add("show", "dragging");
+    try { hit.setPointerCapture(e.pointerId); } catch (_) {}
+    scrubTo(e.clientY);
+    e.preventDefault();
+  });
+  const endDrag = () => { _scrubDragging = false; _scrubHovering = false; _scrubberEl.classList.remove("dragging"); _scrubArmHide(); };
+  hit.addEventListener("pointerup", endDrag);
+  hit.addEventListener("pointercancel", endDrag);
+
+  // 마우스가 우측 가장자리 → 레일 표시(content 안 가리게 window 에서 감지).
+  _scrubMoveHandler = (e) => { if (e.clientX >= window.innerWidth - 72) _scrubFlash(); };
+  window.addEventListener("mousemove", _scrubMoveHandler, { passive: true });
+
+  // 레이아웃 확정 후 오프셋·마커 위치 계산.
+  requestAnimationFrame(() => requestAnimationFrame(_scrubRecalc));
+}
+
+async function _mountLocal(container, state, params = {}) {
+  const restoring = !!(_savedSnapshot && _savedSnapshot.filterSig === _filterSig(state));
+  const savedScroll = restoring ? (_savedSnapshot.scroll || 0) : 0;
+  _savedSnapshot = null;
+  _lastScrollTop = 0;
+  // 로컬 허브엔 공유앨범식 하위폴더 없음 → getSubfolders 생략(불필요한 지연 제거).
+
+  container.innerHTML = `
+    <div class="gv-root">
+      ${_renderHeader(state)}
+      <div class="gv-grid"></div>
+    </div>`;
+
+  // 스켈레톤(전체 목록) 1회 로드 → 페이징 없음. 풀스크린도 이 전체 목록으로 네비.
+  let list = [];
+  try { list = await apiClient.getSkeleton(); }
+  catch (e) { console.warn("[grid] skeleton load failed", e); }
+  window._gridState = list;
+  state.set({ photos: list, hasMore: false, scrollDirection: "idle" });
+
+  // 빈 화면 규칙 (전역 0 → 온보딩 / 이 분류만 0 → 안내)
+  if (list.length === 0) {
+    let total = 0;
+    try { const m = await apiClient.getMeta(); total = m.total || 0; } catch (_) {}
+    if (total === 0) {
+      const { viewRouter } = await import("../core/view-router.js");
+      await viewRouter.switch("import", { empty: true });
+      return;
+    }
+    const gridEl = container.querySelector(".gv-grid");
+    if (gridEl) gridEl.innerHTML = `<div class="gv-empty-msg">이 분류엔 아직 항목이 없어요.</div>`;
+  } else {
+    const gridEl = container.querySelector(".gv-grid");
+    _scroller = _scrollerOf(gridEl);
+    _buildSkeletonSections(container, list);
+    _setupSectionIO();
+    _buildScrubber(container, list);
+  }
+
+  // floating menu (게스트와 동일)
+  const allowUpload = !!state.get("allowUpload");
+  const fmRoot = document.getElementById("floatingMenu");
+  floatingMenu.mount(fmRoot, async (act) => {
+    if (act === "upload") {
+      const { uploadModal } = await import("../components/upload-modal.js");
+      if (uploadModal && uploadModal.open) uploadModal.open(state);
+    } else if (act === "select") {
+      const { selectMode } = await import("../core/select-mode.js");
+      if (selectMode && selectMode.start) selectMode.start(state);
+    } else if (act === "comments") {
+      const { commentsFeed } = await import("../components/comments-feed.js");
+      if (commentsFeed && commentsFeed.open) commentsFeed.open(state);
+    }
+  }, { allowUpload });
+
+  // 스크롤 = floatingMenu show/hide + 스크러버 표시 (페이징 없음 — IO 가 렌더 담당).
+  _scrollHandler = (e) => {
+    const target = e.target === document
+      ? (document.scrollingElement || document.documentElement)
+      : (e.target.scrollTop !== undefined ? e.target : (document.scrollingElement || document.documentElement));
+    const scrollTop = target.scrollTop || window.scrollY || 0;
+    let dir = state.get("scrollDirection") || "idle";
+    if (scrollTop > _lastScrollTop + 2) dir = "down";
+    else if (scrollTop < _lastScrollTop - 2) dir = "up";
+    _lastScrollTop = scrollTop;
+    if (dir !== state.get("scrollDirection")) {
+      state.set({ scrollDirection: dir });
+      if (dir === "up" && scrollTop > 200) floatingMenu.show();
+      else floatingMenu.hide();
+    }
+    _scrubOnScroll();
+  };
+  container.addEventListener("scroll", _scrollHandler, { passive: true });
+  window.addEventListener("scroll", _scrollHandler, { passive: true });
+
+  // 리사이즈 → 섹션 높이 재계산
+  _onResize = () => {
+    if (_resizeRafId) cancelAnimationFrame(_resizeRafId);
+    _resizeRafId = requestAnimationFrame(() => { _relayoutVirtual(); _resizeRafId = null; });
+  };
+  window.addEventListener("resize", _onResize, { passive: true });
+
+  // 복원 스크롤 (풀스크린 닫고 돌아왔을 때)
+  if (restoring && savedScroll) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      try { if (_scroller) _scroller.scrollTop = savedScroll; else window.scrollTo(0, savedScroll); } catch (_) {}
+    }));
+  }
+}
+
 export const gridView = {
   async mount(container, state, params = {}) {
     _mounted = container;
     _state = state;
+    // 🔴 로컬 허브 = 가상 타임라인(스켈레톤+지연렌더). 게스트 공유박스 = 기존 페이징 경로.
+    _virtual = _isLocalHub();
+    if (_virtual) { await _mountLocal(container, state, params); return; }
+    // ↓↓↓ 이하 게스트(공유박스) 경로 — 기존 로직 그대로 ↓↓↓
     // 풀스크린에서 돌아왔고 필터가 같으면 _복원 모드_ (로드된 목록·스크롤) → 맨위로 안 감.
     const restoring = !!(_savedSnapshot && _isLocalHub()
                          && _savedSnapshot.filterSig === _filterSig(state));
@@ -783,6 +1150,17 @@ export const gridView = {
     const existing = new Set((window._gridState || []).map(p => String(p.id)));
     const fresh = (items || []).filter(p => p && !existing.has(String(p.id)));
     if (!fresh.length) return;
+    // 가상 모드(로컬 허브): 목록 앞에 끼우고 섹션 재구성(IO 가 보이는 것만 다시 렌더).
+    if (_virtual) {
+      window._gridState = [...fresh, ...(window._gridState || [])];
+      _state.set({ photos: window._gridState });
+      _buildSkeletonSections(_mounted, window._gridState);
+      _setupSectionIO();
+      _buildScrubber(_mounted, window._gridState);
+      const endEl = _mounted.querySelector("#gv-end");
+      if (endEl) endEl.hidden = true;
+      return;
+    }
     // 최신이 위 → _gridState 앞에 추가
     window._gridState = [...fresh, ...(window._gridState || [])];
     _state.set({ photos: window._gridState });
@@ -829,6 +1207,17 @@ export const gridView = {
 
   unmount() {
     _stopHoverPreview();   // hover 미리보기 영상/변환 정리
+    // 가상 타임라인 정리 (로컬 허브)
+    if (_io) { _io.disconnect(); _io = null; }
+    _sectionByEl = null;
+    _sections = [];
+    if (_scrubberHideTimer) { clearTimeout(_scrubberHideTimer); _scrubberHideTimer = null; }
+    if (_scrubMoveHandler) { window.removeEventListener("mousemove", _scrubMoveHandler); _scrubMoveHandler = null; }
+    _scrubDragging = false; _scrubHovering = false;
+    _scrubLine = null; _scrubBubble = null; _scrubBuckets = [];
+    if (_scrubberEl) { _scrubberEl.remove(); _scrubberEl = null; }
+    _scroller = null;
+    _virtual = false;
     if (_mounted && _scrollHandler) {
       _mounted.removeEventListener("scroll", _scrollHandler);
     }

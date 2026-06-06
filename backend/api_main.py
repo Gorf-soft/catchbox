@@ -403,6 +403,37 @@ async def main_photos(
     }
 
 
+@router.get("/main/photo-skeleton")
+async def main_photo_skeleton(
+    request: Request,
+    type: Optional[str] = Query(None),
+    source: Optional[int] = Query(None),
+    favorite: bool = Query(False),
+    view: Optional[str] = Query(None),
+):
+    """가상 타임라인 뼈대 — 현재 필터의 _전체_ 항목을 초경량으로(id/type/w/h/날짜/duration).
+    프론트가 이걸로 날짜 섹션 높이를 미리 계산해 전체 스크롤 길이를 확정(연도 스크럽 점프용).
+    썸네일은 id 기반이라 path 불필요 → 1만 장도 수백 KB."""
+    idx = _get_index(request)
+    types = _resolve_types(type)
+    only_hidden = (view == "trash")
+    order = "taken" if view == "taken" else "added"
+    try:
+        rows = idx.query_skeleton(types=types, source_id=source,
+                                  favorite=favorite, only_hidden=only_hidden, order=order)
+    except Exception as e:
+        logger.error("photo_skeleton query failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
+    items = [{
+        "id": str(r["id"]), "type": r["type"],
+        "w": r["width"] or 0, "h": r["height"] or 0,
+        "t": r["ts"] or 0, "duration": r["duration"],
+        "fav": bool(r["is_favorite"]),
+        "nt": _needs_transcode({"type": r["type"], "vcodec": r["vcodec"]}),
+    } for r in rows]
+    return {"ok": True, "items": items, "total": len(items)}
+
+
 async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True):
     """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
     원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터.

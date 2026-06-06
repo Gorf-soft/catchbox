@@ -127,6 +127,32 @@ export function installLocalAdapter() {
     return { photos, hasMore: !!j.hasMore, total: j.total || 0 };
   };
 
+  // 🔴 가상 타임라인 뼈대 — 현재 필터의 _전체_ 항목을 초경량으로 한 번에.
+  //   썸네일이 id 기반이라 path 불필요. width/height 로 섹션 높이를 미리 계산(연도 스크럽).
+  //   풀스크린이 쓰는 필드(isFavorite/needsTranscode)까지 담아 페이징 없이 전체 네비 가능.
+  apiClient.getSkeleton = async () => {
+    const u = new URL("/api/main/photo-skeleton", location.origin);
+    const f = _filter || {};
+    if (f.type) u.searchParams.set("type", f.type);
+    if (f.source != null) u.searchParams.set("source", String(f.source));
+    if (f.view) u.searchParams.set("view", f.view);
+    if (f.favorite) u.searchParams.set("favorite", "true");
+    const r = await fetch(u.toString(), { cache: "no-store" });
+    const j = await r.json();
+    const taken = (f.view === "taken");
+    return (j.items || []).map((it) => ({
+      id: String(it.id),
+      path: String(it.id),       // URL 빌더가 ?id= 로 사용
+      type: it.type,
+      width: it.w, height: it.h,
+      duration: it.duration,
+      takenAt: taken ? it.t : undefined,    // 촬영일 모드: raw(없으면 0→'날짜 미상')
+      addedAt: taken ? undefined : it.t,
+      isFavorite: !!it.fav,
+      needsTranscode: it.nt,
+    }));
+  };
+
   // ── URL 빌더 (path 자리 = item_id) ─────────────────────
   apiClient.getThumbUrl = (t, k, path, size = 400) =>
     `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;

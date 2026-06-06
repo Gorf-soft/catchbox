@@ -674,6 +674,40 @@ class HubIndex:
         with self._conn() as c:
             return int(c.execute(f"SELECT COUNT(*) FROM items{wsql}", params).fetchone()[0])
 
+    def query_skeleton(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
+                       favorite: bool = False, only_hidden: bool = False,
+                       order: str = "taken") -> list[dict]:
+        """가상 타임라인용 초경량 _전체_ 목록 — id/type/width/height/날짜/duration 만.
+        썸네일이 id 기반이라 path 불필요 → 1만 장도 수백 KB. 정렬은 query_items 와 동일."""
+        where, params = [], {}
+        if only_hidden:
+            where.append("is_hidden = 1")
+        else:
+            where.append("is_hidden = 0")
+        if types:
+            marks = ",".join(f":t{i}" for i in range(len(types)))
+            where.append(f"type IN ({marks})")
+            for i, t in enumerate(types):
+                params[f"t{i}"] = t
+        if source_id is not None:
+            where.append("source_id = :sid")
+            params["sid"] = source_id
+        if favorite:
+            where.append("is_favorite = 1")
+        wsql = (" WHERE " + " AND ".join(where)) if where else ""
+        # 라벨/그룹용 날짜(t)는 현재 그리드와 동일하게: taken 모드=raw taken_at
+        #   (없으면 NULL→'날짜 미상'), added 모드=added_at. 정렬은 taken 모드에서
+        #   mtime 보정(coalesce)으로 — 라벨은 미상이어도 위치는 mtime 순(기존 동작 보존).
+        if order == "added":
+            label_col, sort_col = "added_at", "added_at"
+        else:
+            label_col, sort_col = "taken_at", "COALESCE(taken_at, mtime)"
+        sql = (f"SELECT id, type, width, height, duration, vcodec, "
+               f"is_favorite, {label_col} AS ts "
+               f"FROM items{wsql} ORDER BY {sort_col} DESC, id DESC")
+        with self._conn() as c:
+            return [dict(r) for r in c.execute(sql, params).fetchall()]
+
     def list_paths_for_source(self, source_id: int) -> dict:
         """스캔 diff 용: {path: mtime}. 인덱스엔 있는데 디스크에 없는 파일 = 삭제 감지."""
         with self._conn() as c:
