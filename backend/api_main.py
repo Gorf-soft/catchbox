@@ -462,6 +462,36 @@ async def main_highlights(
     return {"ok": True, "groups": groups}
 
 
+@router.get("/main/chat-video-info")
+async def main_chat_video_info(request: Request, rel: str = Query(""), path: str = Query("")):
+    """채팅(iframe) 영상 → hub item 매핑. PC 채팅에서 HEVC면 mpv 뷰어로 열기 위함.
+    반환 {ok, id, needsTranscode}. rel(transfer_base 기준 상대) 또는 절대 path 중 하나."""
+    idx = _get_index(request)
+    # 후보 경로 모음 — 절대 path 우선, 없으면 transfer_base(default/chat) + rel.
+    candidates = []
+    if path:
+        candidates.append(Path(path))
+    if rel:
+        try:
+            from backend.mobile_transfer import get_transfer_base
+            for kind in ("default", "chat"):
+                candidates.append(Path(get_transfer_base(kind)) / rel)
+        except Exception:
+            pass
+        candidates.append(Path(rel))   # rel 이 이미 절대/완전경로인 경우
+    it = None
+    for cand in candidates:
+        try:
+            it = idx.get_item_by_path(str(cand))
+        except Exception:
+            it = None
+        if it:
+            break
+    if not it or it.get("type") != "video":
+        return {"ok": False, "error": "not_found"}
+    return {"ok": True, "id": it["id"], "needsTranscode": _needs_transcode(it)}
+
+
 async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True):
     """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
     원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터.

@@ -390,6 +390,16 @@ function _openShareCreate(idsArg, defaultName) {
 // 내 박스(폴더 통째 공유)에서 호출 — 폴더의 item id 묶음 + 폴더명.
 try { window.cbxOpenShareCreate = (ids, name) => _openShareCreate(ids, name); } catch (_) {}
 
+// 🔴 채팅(iframe) HEVC 영상 → 부모 허브가 mpv 풀스크린 뷰어로 재생(WebView2 HEVC 불가 대응). 2026-06-07
+//   단일 item 만 넘김(params.items) → _gridState 안 건드림. 닫으면 채팅으로 복귀.
+try {
+  window.cbxPlayVideoNative = (id) => {
+    if (id == null) return;
+    const item = { id: String(id), path: String(id), type: "video" };
+    viewRouter.switch("fullscreen", { items: [item], startIdx: 0, returnView: "chat" });
+  };
+} catch (_) {}
+
 // OS 타이틀바 다크/라이트 동기화 (Win32 DWM — Python 브릿지).
 //   pywebview 창에서만 작동, 브라우저(?local=1)는 무시. api 준비 전이면 ready 대기.
 function _applyTitlebar(isDark) {

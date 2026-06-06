@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 11
+    SCHEMA_VERSION = 12
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -308,6 +308,16 @@ class HubIndex:
                 logger.info("hub_index v11: reset %s audio for music meta", n)
             except Exception as e:
                 logger.debug("hub_index migrate v11 reset audio skip: %s", e)
+        if from_version < 12:
+            # 2026-06-07: 영상 GPS/촬영장비/진짜 촬영일 복구. probe_meta 의 GPS·장비 추출이
+            #   v9 영상 재스캔 _이후_ 추가돼, 기존 영상은 메타 없이 굳어 있었음(실측 확인).
+            #   재스캔 → 아이폰 영상 GPS + 모든 영상 creation date(잘못된 mtime 위치 교정).
+            #   (삼성 사진 GPS 는 안드로이드가 업로드 전 redaction → 복구 불가, 재스캔 대상 아님.)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='video'").rowcount
+                logger.info("hub_index v12: reset %s videos for GPS/cam/creation re-scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v12 reset video skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────

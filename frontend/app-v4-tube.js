@@ -1093,6 +1093,7 @@
       // 중복 방지를 위해 조용히 흘린다.
       if (msg.type === 'catchlink_new' && msg.message) {
         _renderTimelineMessage(msg.message);
+        _pcHevcUpgrade();   // PC: 새로 도착한 HEVC 영상도 포스터+▶ 로 승격
         // v4.10.1: 새 알림 도착 → 배지 갱신
         if (typeof T._updateNotifBadge === 'function') T._updateNotifBadge();
         return;
@@ -1343,6 +1344,50 @@
 
     // ---- CatchLink 타임라인 (Phase 1C v3, 2026-04-18) ----------------
     // 텔레그램 "나에게 보내기" 스타일 공유 로그. 모든 PC·모바일 이벤트가 영구 기록.
+    // 🔴 PC 허브(채팅 iframe) 여부 — mobile 채팅은 top-level 이라 false.
+    const IS_PC_HUB = (function () { try { return window.self !== window.top; } catch (e) { return false; } })();
+    // PC 채팅의 HEVC 영상 = WebView2 디코드 불가(소리만) → 포스터+▶ 로 바꾸고
+    //   클릭 시 부모 허브가 libmpv 풀스크린 뷰어로 재생(window.parent.cbxPlayVideoNative).
+    //   판별 = /api/main/chat-video-info?path=local_path → {id, needsTranscode}.
+    async function _pcHevcUpgrade(scope) {
+      if (!IS_PC_HUB) return;
+      if (!document.getElementById('tl-hevc-style')) {
+        const st = document.createElement('style'); st.id = 'tl-hevc-style';
+        st.textContent = '.tl-hevc-play{position:relative;display:block;width:100%;border:0;padding:0;margin:0;background:#000;border-radius:12px;overflow:hidden;cursor:pointer}'
+          + '.tl-hevc-play img{width:100%;display:block;opacity:.9}'
+          + '.tl-hevc-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.12)}'
+          + '.tl-hevc-tri{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;color:#fff;font-size:24px;padding-left:4px;box-shadow:0 2px 12px rgba(0,0,0,.45)}'
+          + '.tl-hevc-play:hover .tl-hevc-tri{background:rgba(0,0,0,.72)}';
+        document.head.appendChild(st);
+      }
+      const root = scope || document.getElementById('chat-body') || document;
+      const cells = root.querySelectorAll('.tl-vidcell:not([data-hv])');
+      for (const cell of cells) {
+        cell.setAttribute('data-hv', '1');
+        const p = cell.getAttribute('data-path') || '';
+        if (!p) continue;
+        try {
+          const r = await fetch('/api/main/chat-video-info?path=' + encodeURIComponent(p), { cache: 'no-store' });
+          const j = await r.json();
+          if (j && j.ok && j.needsTranscode && j.id != null) {
+            cell.innerHTML = '<button class="tl-hevc-play" type="button" aria-label="재생">'
+              + '<img src="/api/main/thumb?id=' + j.id + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+              + '<span class="tl-hevc-ov"><span class="tl-hevc-tri">▶</span></span>'
+              + '</button>';
+            const btn = cell.querySelector('.tl-hevc-play');
+            if (btn) btn.addEventListener('click', function () {
+              try { if (window.parent && window.parent.cbxPlayVideoNative) window.parent.cbxPlayVideoNative(j.id); } catch (e) {}
+            });
+            // 포스터 로드로 높이가 바뀌면 하단 근처일 때만 재보정(스크롤 튐/락 완화).
+            const _pi = cell.querySelector('img');
+            if (_pi) _pi.addEventListener('load', function () {
+              try { if (typeof _isNearBottom === 'function' && _isNearBottom() && typeof _scrollToBottom === 'function') _scrollToBottom(); } catch (e) {}
+            }, { once: true });
+          }
+        } catch (e) { /* 매핑 실패 = 그냥 <video> 유지 */ }
+      }
+    }
+
     // 진입 시 /api/catchlink/timeline 로 최근 100건 로드, catchlink_new WS 이벤트로
     // 실시간 추가. 세션 재시작 후에도 기록 유지.
     //
@@ -1365,6 +1410,7 @@
         }
         // timeline 이 있으면 온보딩 생략하고 메시지 렌더
         msgs.forEach(m => _renderTimelineMessage(m, /*silent=*/true));
+        _pcHevcUpgrade();   // PC: HEVC 영상 셀 → 포스터+▶(mpv 뷰어)로 승격
         // 2026-05-21: 60초 timeline polling + visibilitychange catchup 폐기.
         //   원인: polling 마다 querySelectorAll('.phone-send').remove() 가
         //   PC→폰 업로드 _진행 중_ 버블도 같이 지워버려, 화면에서 사라짐.
@@ -1806,7 +1852,10 @@
             const nfIdx = files.indexOf(nf);
             const vurl = _escAttr(nf.url || '');
             if (_isVidF(nf) && vurl) {
-              stackHtml += `<div class="tl-thumb-grid single"><div class="tl-thumb-cell">`
+              // PC 허브(iframe)면 HEVC 여부를 나중에 판별해 mpv 뷰어로 승격(_pcHevcUpgrade).
+              //   data-path = local_path(절대경로) → /api/main/chat-video-info 로 item·코덱 조회.
+              const _lp = _escAttr(nf.local_path || '');
+              stackHtml += `<div class="tl-thumb-grid single"><div class="tl-thumb-cell tl-vidcell" data-path="${_lp}">`
                 + `<video src="${vurl}#t=0.1" preload="metadata" playsinline controls></video></div></div>`;
             } else {
               stackHtml += buildFileCard(nf, nfIdx);

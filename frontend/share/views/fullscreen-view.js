@@ -1468,15 +1468,19 @@ export const fullscreenView = {
     _state = state;
     _mpvInjectCss();   // 🔴 재생바 CSS(기본 숨김) 항상 주입 — 사진으로 시작해도 바가 잘못 노출 안 됨
     _mpvLastRectKey = "";
-    _photos = (window._gridState && window._gridState.length > 0)
-      ? window._gridState
-      : (state.get("photos") || []);
+    // 🔴 단일 영상(채팅 HEVC → mpv) = params.items 로 명시 전달 → _gridState 안 건드림.
+    const _explicitItems = Array.isArray(params.items) && params.items.length ? params.items : null;
+    _photos = _explicitItems
+      ? _explicitItems
+      : (window._gridState && window._gridState.length > 0)
+        ? window._gridState
+        : (state.get("photos") || []);
     _idx = Math.max(0, Math.min(_photos.length - 1, params.startIdx || 0));
     _returnView = params.returnView || "grid";   // 칸5-S-5: 탐색기 복귀 지원
 
     // 이어-로딩 상태 초기화 — 격자가 hasMore 면 풀스크린이 이어서 받음.
-    //   (guest 가 전체목록 한번에 넘기면 hasMore!==true → 추가 로딩 안 함.)
-    _fsHasMore = state.get("hasMore") === true;
+    //   (guest 가 전체목록 한번에 넘기면 hasMore!==true → 추가 로딩 안 함. 단일 영상도 X.)
+    _fsHasMore = _explicitItems ? false : (state.get("hasMore") === true);
     _fsNextPage = Math.floor(_photos.length / _FS_PAGE_SIZE) + 1;
     _fsLoadingMore = false;
 
