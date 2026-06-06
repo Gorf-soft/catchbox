@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 9
+    SCHEMA_VERSION = 10
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -136,7 +136,8 @@ class HubIndex:
                     cam_make    TEXT,                     -- 촬영장비 제조사 (예: Apple/samsung)
                     cam_model   TEXT,                     -- 촬영장비 모델 (예: iPhone 15 Pro)
                     vcodec      TEXT,                     -- 영상 코덱 (h264/hevc…) — 재생 시 변환 필요 판단 캐시
-                    fps         REAL                      -- 영상 프레임레이트(컨테이너 fps) — mpv 메타 추출
+                    fps         REAL,                     -- 영상 프레임레이트(컨테이너 fps) — mpv 메타 추출
+                    rotation    INTEGER NOT NULL DEFAULT 0 -- 사용자 회전 델타(0/90/180/270) — 재생 시 자동회전에 더함
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -287,6 +288,12 @@ class HubIndex:
                 logger.info("hub_index v9: reset %s videos for mpv meta + fps", n)
             except Exception as e:
                 logger.debug("hub_index migrate v9 reset skip: %s", e)
+        if from_version < 10:
+            # 2026-06-06: 영상 사용자 회전 델타 — 눕힌 영상 교정값을 영상마다 기억(재생 시 적용).
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN rotation INTEGER NOT NULL DEFAULT 0")
+            except Exception as e:
+                logger.debug("hub_index migrate v10 add rotation skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -572,6 +579,12 @@ class HubIndex:
                 WHERE id=?
             """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model,
                   duration, vcodec, fps, item_id))
+
+    def set_rotation(self, item_id: int, deg: int) -> None:
+        """영상 사용자 회전 델타(0/90/180/270) 저장 — 재생 시 자동회전에 더해 적용."""
+        with self._conn() as c:
+            c.execute("UPDATE items SET rotation=? WHERE id=?",
+                      (int(deg) % 360, item_id))
 
     # ── 아이템 조회 ──────────────────────────────────────────
     def get_item(self, item_id: int) -> Optional[dict]:

@@ -310,9 +310,10 @@ def _set_rect(x: int, y: int, w: int, h: int, async_: bool = False):
         _u32.SetWindowPos(_child_hwnd, HWND_TOP, int(x), int(y), int(w), int(h), flags)
 
 
-def play(path: str, rect=None) -> bool:
+def play(path: str, rect=None, rotation: int = 0) -> bool:
     """영상 path 를 캐치박스 창 안 _rect 영역_ 에 임베드 재생 (rect=[x,y,w,h] 물리px,
-    None=클라이언트 전체). 성공 True / 폴백필요 False."""
+    None=클라이언트 전체). rotation = 사용자 회전 델타(영상별, 자동회전에 더함 — 매 재생 리셋).
+    성공 True / 폴백필요 False."""
     if not is_available():
         return False
     with _lock:
@@ -326,10 +327,38 @@ def play(path: str, rect=None) -> bool:
                 _fit_to_parent()
             _u32.ShowWindow(_child_hwnd, SW_SHOW)
             p.play(path)
+            # 🔴 회전 델타 적용(이전 영상 회전 잔류 방지 — 매 재생 명시 설정). 0=자동회전 그대로.
+            try:
+                p.video_rotate = int(rotation) % 360
+            except Exception:
+                pass
             return True
         except Exception:
             logger.warning("[mpv] play 실패 → transcode 폴백", exc_info=True)
             return False
+
+
+def rotate_step(step: int = 90) -> int:
+    """현재 영상 회전을 step(기본 90°) 더하고 새 델타(0/90/180/270) 반환.
+    🔴 회전 직후 현재 프레임 강제 재렌더(정확 시크) → torn/반쪽 화면 방지."""
+    with _lock:
+        p = _player
+        if not p:
+            return 0
+        try:
+            cur = int(getattr(p, "video_rotate", 0) or 0)
+        except Exception:
+            cur = 0
+        new = (cur + int(step)) % 360
+        try:
+            p.video_rotate = new
+        except Exception:
+            pass
+        try:
+            p.command("seek", 0, "relative+exact")   # 현재 위치 재디코드 → 회전 찢김 제거
+        except Exception:
+            pass
+        return new
 
 
 def set_rect(x: int, y: int, w: int, h: int):
@@ -339,6 +368,20 @@ def set_rect(x: int, y: int, w: int, h: int):
             _set_rect(x, y, w, h, async_=True)
         except Exception:
             logger.debug("[mpv] set_rect 실패", exc_info=True)
+
+
+def capture_frame(dst: str) -> bool:
+    """현재 재생 프레임을 이미지 파일로 저장 (OSD 없이 영상만, 확장자로 포맷 결정). 성공 True."""
+    with _lock:
+        p = _player
+        if not p:
+            return False
+        try:
+            p.command("screenshot-to-file", str(dst), "video")
+            return True
+        except Exception:
+            logger.warning("[mpv] capture 실패", exc_info=True)
+            return False
 
 
 def set_window_visible(visible: bool):
@@ -370,6 +413,8 @@ def cmd(action: str, value=None):
                 p.command("seek", float(value), "absolute")
             elif action == "volume":
                 p.volume = max(0.0, min(130.0, float(value)))
+            elif action == "speed":
+                p.speed = max(0.25, min(4.0, float(value)))
             elif action == "win_hide":
                 if _child_hwnd:
                     _u32.ShowWindow(_child_hwnd, SW_HIDE)

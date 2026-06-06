@@ -169,15 +169,15 @@ function _renderShell(folderName) {
         <!-- 🔴 영상 = libmpv 가 헤더 아래 ~ 재생바 위에 임베드 렌더. 컨트롤바(HTML 고정)는
              영상 _아래_(mpv 밖)라 항상 클릭 가능. mpv 마우스 입력 불가 → OSC 미사용. -->
         <div class="fs-vbar" id="fs-vbar">
-          <button class="fs-vbtn fs-vclose" data-vact="close" title="닫기">←</button>
-          <button class="fs-vbtn" data-vact="prev" title="이전">⏮</button>
-          <button class="fs-vbtn" data-vact="back5" title="5초 뒤로">⟲5</button>
           <button class="fs-vbtn fs-vpp" data-vact="playpause" title="재생/정지">❚❚</button>
-          <button class="fs-vbtn" data-vact="fwd5" title="5초 앞으로">5⟳</button>
-          <button class="fs-vbtn" data-vact="next" title="다음">⏭</button>
+          <button class="fs-vbtn" data-vact="prev" title="이전 영상">⏮</button>
+          <button class="fs-vbtn" data-vact="next" title="다음 영상">⏭</button>
+          <button class="fs-vbtn" data-vact="capture" title="이 장면 사진으로 저장">📷</button>
+          <button class="fs-vbtn" data-vact="rotate" title="화면 회전">⟳</button>
           <span class="fs-vtime fs-vcur">0:00</span>
           <input class="fs-vseek" type="range" min="0" max="1000" value="0">
           <span class="fs-vtime fs-vdur">0:00</span>
+          <button class="fs-vbtn fs-vspeed" data-vact="speed" title="재생 속도">1x</button>
           <button class="fs-vbtn fs-vmute" data-vact="mute" title="음소거">🔊</button>
           <input class="fs-vvol" type="range" min="0" max="100" value="100">
         </div>
@@ -510,6 +510,8 @@ let _mpvDragging = false;
 let _mpvActive = false;
 let _mpvOnResize = null;
 let _mpvLastRectKey = "";   // 마지막으로 mpv 에 보낸 rect (변경 시에만 갱신 → 최대화/복원 자동 추종)
+const _MPV_SPEEDS = [1, 1.25, 1.5, 2, 0.5];   // 재생 속도 순환
+let _mpvSpeedIdx = 0;
 let _mpvFsBusy = false;     // 전체화면 전환 중 = rect 동기화 일시중단 (교차-스레드 SetWindowPos 행 방지)
 let _mpvFsTimer = null;
 const _MPV_HEADER = 52;   // 상단 헤더 높이 — 영상은 그 아래부터 (헤더가 영상 위에 보이도록 자리 확보)
@@ -543,6 +545,7 @@ function _mpvInjectCss() {
       min-width:42px; text-align:center; }
     body.cbx-local .fs-vseek { flex:1 1 auto; accent-color:#ff3b30; height:4px; cursor:pointer; }
     body.cbx-local .fs-vvol { width:88px; accent-color:#fff; cursor:pointer; }
+    body.cbx-local .fs-vspeed { font-size:13px; min-width:38px; font-variant-numeric:tabular-nums; }
   `;
   document.head.appendChild(el);
 }
@@ -591,12 +594,17 @@ function _mpvWireBar() {
   bar.querySelectorAll("[data-vact]").forEach(b => b.addEventListener("click", (e) => {
     e.stopPropagation();
     const a = b.dataset.vact;
-    if (a === "close") _onAction("close");
-    else if (a === "prev") _onAction("prev");
+    if (a === "prev") _onAction("prev");
     else if (a === "next") _onAction("next");
     else if (a === "playpause") _mpvPost("/api/main/player-cmd", { action: "pause_toggle" });
-    else if (a === "back5") _mpvPost("/api/main/player-cmd", { action: "seek", value: -5 });
-    else if (a === "fwd5") _mpvPost("/api/main/player-cmd", { action: "seek", value: 5 });
+    else if (a === "rotate") { const cur = _photos[_idx]; if (cur) _mpvPost("/api/main/player-rotate", { id: Number(cur.id) }); }
+    else if (a === "capture") _mpvCapture();
+    else if (a === "speed") {
+      _mpvSpeedIdx = (_mpvSpeedIdx + 1) % _MPV_SPEEDS.length;
+      const sp = _MPV_SPEEDS[_mpvSpeedIdx];
+      b.textContent = sp + "x";
+      _mpvPost("/api/main/player-cmd", { action: "speed", value: sp });
+    }
     else if (a === "mute") {
       const on = Number(vol.value) > 0;
       vol.value = on ? 0 : 100; mute.textContent = on ? "🔇" : "🔊";
@@ -629,6 +637,11 @@ async function _mpvPlay(p) {
   }
   _mpvActive = true;
   _mpvLastRectKey = (_mpvRect() || []).join(",");   // play 시 보낸 rect 기준
+  // 재생 속도 1x 로 리셋 (인스턴스 재사용이라 이전 영상 속도가 남음)
+  _mpvSpeedIdx = 0;
+  const _spbtn = bar.querySelector(".fs-vspeed");
+  if (_spbtn) _spbtn.textContent = "1x";
+  _mpvPost("/api/main/player-cmd", { action: "speed", value: 1 });
 
   const seek = bar.querySelector(".fs-vseek");
   const pp = bar.querySelector(".fs-vpp");
@@ -658,6 +671,15 @@ function _mpvSyncRect(force) {
   if (!force && key === _mpvLastRectKey) return;
   _mpvLastRectKey = key;
   _mpvPost("/api/main/player-rect", { rect: rc });
+}
+
+// 현재 재생 프레임 → 사진 저장 (받은파일함/캡처). 토스트로 결과 안내.
+async function _mpvCapture() {
+  const p = _photos[_idx];
+  if (!p || p.type !== "video") return;
+  const r = await _mpvPost("/api/main/player-capture", { id: Number(p.id) });
+  if (r && r.ok) _fsToast("사진으로 저장됨 📷");
+  else _fsToast("저장 실패");
 }
 
 function _mpvStop() {
@@ -844,6 +866,9 @@ function _fsToast(msg) {
   let t = document.getElementById("cbx-toast");
   if (!t) { t = document.createElement("div"); t.id = "cbx-toast"; document.body.appendChild(t); }
   t.textContent = msg;
+  // 🔴 영상 재생 중엔 mpv 가 하단을 덮으므로 토스트를 상단(헤더 영역, mpv 밖)에 → 안 가려짐.
+  if (_mpvActive) { t.style.top = "14px"; t.style.bottom = "auto"; }
+  else { t.style.top = ""; t.style.bottom = ""; }
   t.classList.add("show");
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.remove("show"), 1600);

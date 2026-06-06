@@ -868,11 +868,29 @@ async def main_play_native(request: Request, id: int = Body(..., embed=True),
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
     try:
         from backend import native_player
-        ok = await asyncio.to_thread(native_player.play, str(src), rect)
+        rot = int(it.get("rotation") or 0)
+        ok = await asyncio.to_thread(native_player.play, str(src), rect, rot)
     except Exception:
         logger.debug("[mpv] play-native error", exc_info=True)
         ok = False
     return {"ok": True, "played": bool(ok)}
+
+
+@router.post("/main/player-rotate")
+async def main_player_rotate(request: Request, id: int = Body(..., embed=True)):
+    """영상 +90° 회전 → 새 델타를 DB에 저장(영상마다 기억, 다음에 열어도 유지). 반환 {rotation}."""
+    idx = _get_index(request)
+    try:
+        from backend import native_player
+        new = await asyncio.to_thread(native_player.rotate_step, 90)
+        try:
+            idx.set_rotation(id, new)
+        except Exception:
+            logger.debug("[mpv] set_rotation skip", exc_info=True)
+        return {"ok": True, "rotation": new}
+    except Exception:
+        logger.debug("[mpv] player-rotate error", exc_info=True)
+        return {"ok": False}
 
 
 @router.post("/main/player-cmd")
@@ -900,6 +918,51 @@ async def main_player_rect(request: Request, rect: list = Body(..., embed=True))
     except Exception:
         logger.debug("[mpv] player-rect error", exc_info=True)
     return {"ok": True}
+
+
+@router.post("/main/player-capture")
+async def main_player_capture(request: Request, id: int = Body(..., embed=True)):
+    """🔴 현재 재생 프레임을 사진으로 저장 → 받은파일함/캡처 폴더 (스캔되어 타임라인 합류).
+    path-only 원칙: 원본 영상은 불변, 새 캡처 이미지만 생성(사용자 의도적 추가)."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    try:
+        from backend.mobile_transfer import get_transfer_base
+        root = Path(get_transfer_base("default"))
+    except Exception:
+        root = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+    cap_dir = root / "캡처"
+    try:
+        cap_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        return JSONResponse({"ok": False, "error": "no_dir"}, status_code=500)
+    import time as _t
+    stem = Path(it["path"]).stem
+    dst = cap_dir / f"{stem}_{int(_t.time())}.jpg"
+    n = 1
+    while dst.exists():
+        dst = cap_dir / f"{stem}_{int(_t.time())}_{n}.jpg"
+        n += 1
+    try:
+        from backend import native_player
+        ok = await asyncio.to_thread(native_player.capture_frame, str(dst))
+    except Exception:
+        logger.debug("[mpv] capture error", exc_info=True)
+        ok = False
+    if not ok or not dst.is_file():
+        return JSONResponse({"ok": False, "error": "capture_failed"}, status_code=500)
+    # 캡처 폴더가 속한 소스 즉시 스캔 → 격자/타임라인에 바로 합류
+    try:
+        from backend.hub_scan import scan_source
+        for s in idx.get_sources():
+            if str(cap_dir).startswith(str(Path(s["path"]))):
+                await asyncio.to_thread(scan_source, idx, s["id"], s["path"])
+                break
+    except Exception:
+        logger.debug("[mpv] capture scan skip", exc_info=True)
+    return {"ok": True, "name": dst.name}
 
 
 @router.get("/main/player-state")
