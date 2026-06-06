@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 10
+    SCHEMA_VERSION = 11
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -137,7 +137,9 @@ class HubIndex:
                     cam_model   TEXT,                     -- 촬영장비 모델 (예: iPhone 15 Pro)
                     vcodec      TEXT,                     -- 영상 코덱 (h264/hevc…) — 재생 시 변환 필요 판단 캐시
                     fps         REAL,                     -- 영상 프레임레이트(컨테이너 fps) — mpv 메타 추출
-                    rotation    INTEGER NOT NULL DEFAULT 0 -- 사용자 회전 델타(0/90/180/270) — 재생 시 자동회전에 더함
+                    rotation    INTEGER NOT NULL DEFAULT 0, -- 사용자 회전 델타(0/90/180/270) — 재생 시 자동회전에 더함
+                    mtitle      TEXT,                     -- 음악 메타 제목(태그) — 표시용
+                    martist     TEXT                      -- 음악 메타 아티스트(태그)
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -294,6 +296,18 @@ class HubIndex:
                 c.execute("ALTER TABLE items ADD COLUMN rotation INTEGER NOT NULL DEFAULT 0")
             except Exception as e:
                 logger.debug("hub_index migrate v10 add rotation skip: %s", e)
+        if from_version < 11:
+            # 2026-06-07: 음악 메타(제목·아티스트·길이) 백필 — 라이브러리 표시·총시간용.
+            for col in ("mtitle", "martist"):
+                try:
+                    c.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
+                except Exception as e:
+                    logger.debug("hub_index migrate v11 add %s skip: %s", col, e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='audio'").rowcount
+                logger.info("hub_index v11: reset %s audio for music meta", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v11 reset audio skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -531,7 +545,7 @@ class HubIndex:
         with self._conn() as c:
             rows = c.execute(
                 "SELECT id, path, type FROM items "
-                "WHERE type IN ('photo','video') AND COALESCE(exif_scanned, 0) = 0 "
+                "WHERE type IN ('photo','video','audio') AND COALESCE(exif_scanned, 0) = 0 "
                 "ORDER BY added_at DESC, id DESC LIMIT ?",
                 (int(limit),),
             ).fetchall()
@@ -552,13 +566,13 @@ class HubIndex:
         with self._conn() as c:
             row = c.execute(
                 "SELECT COUNT(*) AS n FROM items "
-                "WHERE type IN ('photo','video') AND COALESCE(exif_scanned, 0) = 0"
+                "WHERE type IN ('photo','video','audio') AND COALESCE(exif_scanned, 0) = 0"
             ).fetchone()
             return int(row["n"]) if row else 0
 
     def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
                  width=None, height=None, cam_make=None, cam_model=None, duration=None,
-                 vcodec=None, fps=None) -> None:
+                 vcodec=None, fps=None, mtitle=None, martist=None) -> None:
         """메타 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비·영상길이). _값 있을 때만_ 갱신,
         exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
         width/height = justified 그리드 가로/세로 구분 근거."""
@@ -575,10 +589,12 @@ class HubIndex:
                     duration = COALESCE(?, duration),
                     vcodec   = COALESCE(?, vcodec),
                     fps      = COALESCE(?, fps),
+                    mtitle   = COALESCE(?, mtitle),
+                    martist  = COALESCE(?, martist),
                     exif_scanned = 1
                 WHERE id=?
             """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model,
-                  duration, vcodec, fps, item_id))
+                  duration, vcodec, fps, mtitle, martist, item_id))
 
     def set_rotation(self, item_id: int, deg: int) -> None:
         """영상 사용자 회전 델타(0/90/180/270) 저장 — 재생 시 자동회전에 더해 적용."""

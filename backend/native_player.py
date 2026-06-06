@@ -438,6 +438,156 @@ def cmd(action: str, value=None):
             logger.debug("[mpv] cmd 실패: %s", action, exc_info=True)
 
 
+# ── 🎵 오디오 전용 재생 (음악) — 창 없음, 영상용 wid 인스턴스와 별개 ───────────
+_audio = None
+_audio_lock = threading.Lock()
+_AUDIO_LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"   # 안정적인 볼륨(영상과 동일)
+
+
+def _ensure_audio():
+    global _audio
+    if _audio is not None:
+        return _audio
+    if not is_available():
+        return None
+    import mpv
+    try:
+        # vid=no = 영상 디코드/창 없음(오디오만). keep_open=yes → 곡 끝 eof 감지(프론트 다음곡).
+        _audio = mpv.MPV(vid="no", ytdl=False, idle="yes", keep_open="yes")
+    except Exception:
+        logger.warning("[mpv] audio 인스턴스 생성 실패", exc_info=True)
+        _audio = None
+    return _audio
+
+
+def audio_play(path: str, normalize: bool = False) -> bool:
+    """음악 파일 재생 (오디오 전용). normalize=안정적인 볼륨(loudnorm). 성공 True."""
+    if not is_available():
+        return False
+    with _audio_lock:
+        a = _ensure_audio()
+        if a is None:
+            return False
+        try:
+            a.play(str(path))
+            a.command("af", "set", _AUDIO_LOUDNORM if normalize else "")
+            a.pause = False
+            return True
+        except Exception:
+            logger.warning("[mpv] audio_play 실패", exc_info=True)
+            return False
+
+
+def audio_cmd(action: str, value=None):
+    """음악 컨트롤. pause_toggle/play/pause/seek/seek_to/volume/normalize/stop."""
+    with _audio_lock:
+        a = _audio
+        if not a:
+            return
+        try:
+            if action == "pause_toggle":
+                a.pause = not a.pause
+            elif action == "play":
+                a.pause = False
+            elif action == "pause":
+                a.pause = True
+            elif action == "seek":
+                a.command("seek", float(value), "relative")
+            elif action == "seek_to":
+                a.command("seek", float(value), "absolute")
+            elif action == "volume":
+                a.volume = max(0.0, min(130.0, float(value)))
+            elif action == "normalize":
+                on = bool(value and float(value) > 0)
+                a.command("af", "set", _AUDIO_LOUDNORM if on else "")
+                try:
+                    tp = a.time_pos
+                    if tp is not None and float(tp) > 1.0:
+                        a.command("seek", 0, "relative+exact")
+                except Exception:
+                    pass
+            elif action == "stop":
+                a.command("stop")
+        except Exception:
+            logger.debug("[mpv] audio_cmd 실패: %s", action, exc_info=True)
+
+
+def audio_state() -> dict:
+    """음악 재생 상태 (프론트 폴링 → 시크바·시간·재생버튼 + eof=다음곡)."""
+    with _audio_lock:
+        a = _audio
+        if not a:
+            return {"ok": False}
+        try:
+            return {
+                "ok": True,
+                "time": float(a.time_pos) if a.time_pos is not None else 0.0,
+                "duration": float(a.duration) if a.duration is not None else 0.0,
+                "pause": bool(a.pause),
+                "volume": float(a.volume) if a.volume is not None else 100.0,
+                "eof": bool(getattr(a, "eof_reached", False)),
+            }
+        except Exception:
+            return {"ok": True, "time": 0, "duration": 0, "pause": False,
+                    "volume": 100, "eof": False}
+
+
+def audio_stop():
+    with _audio_lock:
+        try:
+            if _audio:
+                _audio.command("stop")
+        except Exception:
+            pass
+
+
+def probe_audio_meta(path: str, timeout: float = 8.0) -> dict:
+    """음악 파일 태그 추출 → {title, artist, album, date, duration}. 별개 probe 인스턴스."""
+    if not is_available():
+        return {}
+    import time as _t
+    try:
+        import mpv as _mpv
+    except Exception:
+        return {}
+    out = {"title": None, "artist": None, "album": None, "date": None, "duration": None}
+    m = None
+    try:
+        m = _mpv.MPV(vid="no", ao="null", ytdl=False, idle="yes", pause="yes")
+        m.play(str(path))
+        deadline = _t.monotonic() + timeout
+        while _t.monotonic() < deadline:
+            try:
+                if m.duration is not None and m.metadata:
+                    break
+            except Exception:
+                pass
+            _t.sleep(0.05)
+        meta = {}
+        try:
+            meta = dict(m.metadata or {})
+        except Exception:
+            pass
+        out["title"] = _meta_get(meta, "title")
+        out["artist"] = _meta_get(meta, "artist", "album_artist", "composer")
+        out["album"] = _meta_get(meta, "album")
+        out["date"] = _meta_get(meta, "date", "year")
+        try:
+            out["duration"] = float(m.duration) if m.duration else None
+        except Exception:
+            pass
+    except Exception:
+        logger.debug("[mpv] probe_audio_meta 실패: %s", path, exc_info=True)
+        return {}
+    finally:
+        if m is not None:
+            try:
+                m.terminate()
+            except Exception:
+                pass
+    return out
+
+
 def _meta_get(meta: dict, *keys):
     """metadata dict 에서 대소문자 무시 키 조회."""
     if not isinstance(meta, dict):
@@ -606,7 +756,7 @@ def hide():
 
 def shutdown():
     """종료 시 정리."""
-    global _player
+    global _player, _audio
     with _lock:
         try:
             if _player:
@@ -614,3 +764,10 @@ def shutdown():
         except Exception:
             pass
         _player = None
+    with _audio_lock:
+        try:
+            if _audio:
+                _audio.terminate()
+        except Exception:
+            pass
+        _audio = None

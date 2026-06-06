@@ -170,6 +170,22 @@ def extract_video_meta(path: Path) -> dict:
     return out
 
 
+def extract_audio_meta(path: Path) -> dict:
+    """음악 메타 → {duration, mtitle, martist}. mpv 태그 추출(표시·총시간용)."""
+    out = {"duration": None, "mtitle": None, "martist": None}
+    try:
+        from backend import native_player
+        pm = native_player.probe_audio_meta(str(path))
+    except Exception as e:
+        pm = {}
+        logger.debug("[exif] audio probe skip %s (%s)", path.name, e)
+    if pm:
+        out["duration"] = pm.get("duration")
+        out["mtitle"] = pm.get("title")
+        out["martist"] = pm.get("artist")
+    return out
+
+
 def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
                       batch_pause: float = 0.4) -> int:
     """exif_scanned=0 사진을 배치로 처리. 파일당 1회 EXIF → set_exif(DB 캐시).
@@ -200,8 +216,11 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
                 logger.info("[exif] backfill stopped (processed=%d)", total)
                 return total
             try:
-                if it.get("type") == "video":
+                t = it.get("type")
+                if t == "video":
                     m = extract_video_meta(Path(it["path"]))
+                elif t == "audio":
+                    m = extract_audio_meta(Path(it["path"]))
                 else:
                     m = extract_meta(Path(it["path"]))
                 hub_index.set_exif(it["id"], **m)

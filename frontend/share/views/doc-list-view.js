@@ -241,6 +241,7 @@ function _bind() {
 // 행 기본 동작: 문서=기본앱 / 음악=인라인 스트림 재생
 async function _activate(item, type) {
   if (!item) return;
+  // 음악: 로컬 hub 는 🎵 음악 메뉴 → 별도 창(여기 안 옴). 게스트/문서뷰 = HTML5 인라인 미리듣기.
   if (type === "audio") { _toggleAudio(item); return; }
   // PDF·텍스트 = 브라우저가 직접 열 수 있음 → _인앱 미리보기_ (무거운 외부앱 회피, 게스트도 됨).
   const e = _ext(item.filename);

@@ -975,6 +975,152 @@ async def main_player_state(request: Request):
         return {"ok": False}
 
 
+# ── 🎵 음악(오디오) 재생 — libmpv 오디오 전용 (창 없음). 영상과 별개. ──────────
+@router.post("/main/audio-play")
+async def main_audio_play(request: Request, id: int = Body(..., embed=True),
+                          normalize: bool = Body(False, embed=True)):
+    """음악 파일 재생 (앱 내). normalize=안정적인 볼륨. played=False → libmpv 없음."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    try:
+        from backend import native_player
+        ok = await asyncio.to_thread(native_player.audio_play, str(src), bool(normalize))
+    except Exception:
+        logger.debug("[mpv] audio-play error", exc_info=True)
+        ok = False
+    return {"ok": True, "played": bool(ok)}
+
+
+@router.post("/main/audio-cmd")
+async def main_audio_cmd(request: Request, action: str = Body(..., embed=True),
+                         value: float = Body(None, embed=True)):
+    """음악 컨트롤. pause_toggle/play/pause/seek/seek_to/volume/normalize/stop."""
+    try:
+        from backend import native_player
+        if action == "stop":
+            native_player.audio_stop()
+        else:
+            native_player.audio_cmd(action, value)
+    except Exception:
+        logger.debug("[mpv] audio-cmd error", exc_info=True)
+    return {"ok": True}
+
+
+@router.get("/main/audio-state")
+async def main_audio_state(request: Request):
+    """음악 재생 상태 폴링 (시크바·시간·재생버튼 + eof=다음곡)."""
+    try:
+        from backend import native_player
+        return native_player.audio_state()
+    except Exception:
+        return {"ok": False}
+
+
+_AUDIO_PLAYREQ = {"seq": 0, "id": None, "folderKey": None, "shuffle": False}
+
+
+@router.post("/main/audio-playreq")
+async def main_audio_playreq_set(request: Request, id: int = Body(None, embed=True),
+                                 folderKey: str = Body(None, embed=True),
+                                 shuffle: bool = Body(False, embed=True)):
+    """hub 음악 라이브러리 → 플레이어 창에 '이 폴더/곡 재생' 명령 전달(창이 폴링)."""
+    _AUDIO_PLAYREQ["seq"] += 1
+    _AUDIO_PLAYREQ["id"] = id
+    _AUDIO_PLAYREQ["folderKey"] = folderKey
+    _AUDIO_PLAYREQ["shuffle"] = bool(shuffle)
+    return {"ok": True, "seq": _AUDIO_PLAYREQ["seq"]}
+
+
+@router.get("/main/audio-playreq")
+async def main_audio_playreq_get(request: Request):
+    return {"ok": True, **_AUDIO_PLAYREQ}
+
+
+@router.get("/main/audio-list")
+async def main_audio_list(request: Request):
+    """음악 창용 전체 오디오 목록 — 폴더(상위 디렉터리)별 그룹 키 포함. (숨김 제외)"""
+    idx = _get_index(request)
+    try:
+        rows = idx.query_items(types=["audio"], limit=5000, order="added")
+    except Exception:
+        rows = []
+    items = []
+    for it in rows:
+        p = str(it.get("path") or "")
+        i = max(p.rfind("\\"), p.rfind("/"))
+        parent = p[:i] if i >= 0 else ""
+        j = max(parent.rfind("\\"), parent.rfind("/"))
+        folder = (parent[j + 1:] if j >= 0 else parent) or "음악"
+        items.append({
+            "id": it["id"], "filename": it.get("filename"),
+            "folder": folder, "folderKey": parent,
+            "duration": it.get("duration"), "size": it.get("size"),
+            "title": it.get("mtitle"), "artist": it.get("martist"),
+        })
+    return {"ok": True, "items": items}
+
+
+@router.get("/main/audio-meta")
+async def main_audio_meta(request: Request, id: int = Query(...)):
+    """음악 태그(제목·아티스트·앨범·연도·길이) — 미니바/now-playing 표시용."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    try:
+        from backend import native_player
+        m = await asyncio.to_thread(native_player.probe_audio_meta, str(src))
+    except Exception:
+        m = {}
+    return {"ok": True, "filename": it.get("filename"), **(m or {})}
+
+
+@router.get("/main/albumart")
+async def main_albumart(request: Request, id: int = Query(...)):
+    """음악 임베드 앨범아트 추출·캐시·서빙 (ffmpeg copy). 없으면 404 → 프론트가 기본 아이콘."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    src = Path(it["path"])
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    cache_dir = _hub_cache_dir(request)
+    art = cache_dir / f"{id}.art.jpg"
+    miss = cache_dir / f"{id}.art.none"     # 아트 없음 마커(재시도 방지)
+    if miss.exists():
+        return JSONResponse({"ok": False, "error": "no_art"}, status_code=404)
+    if not (art.is_file() and art.stat().st_size > 0):
+        try:
+            from backend.api_share_video import _ffmpeg_paths, _creation_flags
+            ffmpeg, _ = _ffmpeg_paths()
+            if ffmpeg:
+                import subprocess
+                await asyncio.to_thread(
+                    subprocess.run,
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                     "-i", str(src), "-an", "-vcodec", "copy", str(art)],
+                    capture_output=True, creationflags=_creation_flags())
+        except Exception:
+            logger.debug("[albumart] extract fail %s", src.name, exc_info=True)
+    if art.is_file() and art.stat().st_size > 0:
+        return FileResponse(str(art), media_type="image/jpeg",
+                            headers={"Cache-Control": "max-age=86400"})
+    try:
+        miss.write_text("1", encoding="utf-8")   # 다음부터 추출 재시도 안 함
+    except Exception:
+        pass
+    return JSONResponse({"ok": False, "error": "no_art"}, status_code=404)
+
+
 # ── 캐시 용량 조회 / 비우기 (설정) ─────────────────────────────────────────
 #   재생성 가능한 캐시만: 썸네일 + 영상 미리보기클립/변환. 원본·DB·설정은 절대 안 건드림.
 _CACHE_SUBDIRS = ("hub_cache", "share_cache", "catchbox_thumbs", "catchlink_thumbs")

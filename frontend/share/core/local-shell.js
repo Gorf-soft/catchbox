@@ -600,6 +600,14 @@ export function installLocalShell() {
 
   const _onItem = (it) => async () => {
     if (it.soon) { _toast("‘" + it.label + "’ 은(는) 다음 단계에서 연결돼요"); return; }
+    // 🎵 음악 = hub 내부 라이브러리(폴더=재생목록). 재생은 별도 플레이어 창(라이브러리에서 염).
+    if (it.id === "audio") {
+      _setActive(it.id);
+      document.body.dataset.hubView = "";
+      await viewRouter.switch("musiclib");
+      window.scrollTo({ top: 0 });
+      return;
+    }
     if (it.view) {                       // 채팅 등 별도 라우터 뷰 (필터 아님)
       _setActive(it.id);
       await viewRouter.switch(it.view);

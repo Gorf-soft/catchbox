@@ -874,6 +874,53 @@ class _V4WindowBridge:
             logger.exception("toggle_fullscreen failed")
         return False
 
+    def open_music_window(self):
+        """🎵 음악 전용 창 — 화면 _우측 하단_ 에 별도 윈도우(이미 있으면 show/restore).
+        독립 창: 자유 이동/리사이즈. 창 닫으면 _재생 정지_ + 참조 해제(재오픈 가능). (2026-06-07)"""
+        try:
+            global _music_window
+            port = getattr(app_state, "port", None) or 8000
+            if _music_window is not None:
+                try:
+                    _music_window.show(); _music_window.restore()
+                    return True
+                except Exception:
+                    _music_window = None
+            W, H = 440, 760
+            x = y = None
+            try:   # 생성 시점에 우측 하단 좌표 지정(논리 픽셀 — workarea/DPI scale).
+                _sc = _get_dpi_scale() or 1.0
+                _wx, _wy, _ww, _wh = _get_primary_workarea()
+                x = int((_wx + _ww) / _sc - W - 12)
+                y = int((_wy + _wh) / _sc - H - 12)
+            except Exception:
+                x = y = None
+            win = webview.create_window(
+                title="CatchBox 음악",
+                url=f"http://127.0.0.1:{port}/music",
+                width=W, height=H, x=x, y=y,
+                min_size=(360, 480),
+                frameless=False, resizable=True, on_top=False,
+            )
+            _music_window = win
+            # 창 닫힘 → 재생 정지 + 참조 해제(다음에 다시 열 수 있게).
+            def _on_music_closed():
+                global _music_window
+                _music_window = None
+                try:
+                    from backend import native_player
+                    native_player.audio_stop()
+                except Exception:
+                    pass
+            try:
+                win.events.closed += _on_music_closed
+            except Exception:
+                logger.debug("[music] closed-event hook failed", exc_info=True)
+            return True
+        except Exception:
+            logger.exception("open_music_window failed")
+            return False
+
     # STAGE 3-C: 네이티브 폴더 선택기 — CatchBox "폴더 추가" 에서 호출.
     # 반환: 선택된 폴더 절대경로 (문자열) 또는 취소 시 None.
     def pick_folder(self, title: str = "폴더 선택"):
@@ -1923,6 +1970,14 @@ def create_app():
             headers=_NO_STORE_HEADERS,
         )
 
+    # ── 🎵 음악 전용 창 (2026-06-07): hub 우측 별도 윈도우. /api/main/audio-* 사용. ──
+    @app.get("/music")
+    async def serve_music_window(request: Request):
+        return FileResponse(
+            str(FRONTEND_DIR / "share" / "music.html"),
+            headers=_NO_STORE_HEADERS,
+        )
+
     # ── 칸4 (2026-06-02): 공유박스 게스트 진입 — /box/{key} ──
     #   같은 share/index.html SPA 재사용 (bootstrap 이 /box/{key} 감지 → box-adapter).
     #   LAN 게스트는 middleware 통과 → LAN 자동. 외부는 allowlist 미등록=차단(칸5).
@@ -2087,6 +2142,7 @@ def run_server(port: int):
 #   - tray-view 윈도우에 _bind_pywebview_dom_drop_handlers(split_mode=True) 등록.
 # ---------------------------------------------------------------------------
 _tray_view_window = None  # webview.Window | None
+_music_window = None      # 🎵 음악 전용 창 (webview.Window | None)
 # Phase 5-8 (2026-05-23): 디바운스 윈도우 (ms) — sliding window 방식 (마지막 path 도착 기준).
 # 실측: 사용자가 4개 파일 우클릭 → Windows 가 1.7초 동안 4번 호출. 콜드 스타트면 더 길어질 수도.
 # 너무 길면 1개 파일 우클릭도 X 초 대기. 1200ms = burst 안전 + 단일 우클릭 체감 OK.
@@ -3187,15 +3243,20 @@ def start():
     #   480×820 프레임리스 우하단 트레이 → 1280×800 OS테두리 중앙(닫기/이동/리사이즈).
     #   사용자 결정: "프레임리스=커스텀이라 범용성↓, OS테두리=안정. 표준창." 트레이뷰에서
     #   가져올 자산은 채팅 하나뿐(hub 에 앨범 붙인 방식으로 추후 이식).
-    _HUB_WIN_W, _HUB_WIN_H = 1280, 800
-    # 화면 _정중앙_ 배치 (논리 픽셀). _get_primary_workarea = physical → DPI scale 로 나눔.
-    #   _compute_safe_position 은 세로가 위쪽(40~100px)이라 정중앙 아님 → 직접 계산.
-    #   작업영역(taskbar 제외) 기준이라 작업표시줄을 안 가림.
+    # 🔴 유튜브 PC 앱 표준 크기(~1500x920)로 _크게_. 화면 작업영역에 맞춰 적응(작은 화면은 축소).
+    #   create_window width/height = 논리 픽셀. workarea(physical) / DPI scale = 논리.
+    #   사진·영상·음악을 무난히 소화하려면 넓은 표준이 보기 좋음 (2026-06-07 사용자 요청).
+    _HUB_WIN_W, _HUB_WIN_H = 1280, 800   # 폴백 기본값
+    # 화면 _정중앙_ 배치. 작업영역(taskbar 제외) 기준이라 작업표시줄을 안 가림.
     try:
         _hub_scale = _get_dpi_scale() or 1.0
         _wa_x, _wa_y, _wa_w, _wa_h = _get_primary_workarea()
-        _hub_x = int(_wa_x / _hub_scale + (_wa_w / _hub_scale - _HUB_WIN_W) / 2)
-        _hub_y = int(_wa_y / _hub_scale + (_wa_h / _hub_scale - _HUB_WIN_H) / 2)
+        _lw = _wa_w / _hub_scale            # 논리 작업영역 폭
+        _lh = _wa_h / _hub_scale            # 논리 작업영역 높이
+        _HUB_WIN_W = int(max(1100, min(1500, _lw * 0.92)))
+        _HUB_WIN_H = int(max(720, min(940, _lh * 0.94)))
+        _hub_x = int(_wa_x / _hub_scale + (_lw - _HUB_WIN_W) / 2)
+        _hub_y = int(_wa_y / _hub_scale + (_lh - _HUB_WIN_H) / 2)
     except Exception:
         _hub_x, _hub_y = None, None  # 실패 시 pywebview 기본 위치
     logger.debug(
