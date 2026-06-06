@@ -380,6 +380,134 @@ def cmd(action: str, value=None):
             logger.debug("[mpv] cmd 실패: %s", action, exc_info=True)
 
 
+def _meta_get(meta: dict, *keys):
+    """metadata dict 에서 대소문자 무시 키 조회."""
+    if not isinstance(meta, dict):
+        return None
+    low = {}
+    for k, v in meta.items():
+        try:
+            low[str(k).lower()] = v
+        except Exception:
+            pass
+    for k in keys:
+        v = low.get(str(k).lower())
+        if v not in (None, ""):
+            return v
+    return None
+
+
+def _parse_iso6709(s):
+    """ISO6709 위치('+35.6248+139.7751+009.892/') → (lat, lon). 실패 시 (None, None).
+    아이폰 영상 com.apple.quicktime.location.ISO6709 형식."""
+    if not s:
+        return None, None
+    import re
+    nums = re.findall(r"[+-]\d+(?:\.\d+)?", str(s))
+    if len(nums) >= 2:
+        try:
+            lat, lon = float(nums[0]), float(nums[1])
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                return round(lat, 6), round(lon, 6)
+        except (TypeError, ValueError):
+            pass
+    return None, None
+
+
+def probe_meta(path: str, timeout: float = 12.0) -> dict:
+    """libmpv 로 영상 메타 추출 (재생/창 없이, 소프트 디코드 1프레임).
+    → {width, height, duration, vcodec, fps, creation, gps_lat, gps_lon, cam_make, cam_model}.
+       회전은 width/height 에 자동 보정. creation = 촬영일 원문(ISO 문자열) — 호출부가 파싱.
+       🔴 촬영일은 com.apple.quicktime.creationdate(진짜 촬영시각) 우선, creation_time(복사/재인코딩
+       시각)은 차선. 불가/실패 시 {} (ffmpeg 폴백). per-call timeout 으로 손상 파일 행 방지."""
+    if not is_available():
+        return {}
+    import time as _t
+    try:
+        import mpv as _mpv
+    except Exception:
+        return {}
+    out = {"width": None, "height": None, "duration": None,
+           "vcodec": None, "fps": None, "creation": None,
+           "gps_lat": None, "gps_lon": None, "cam_make": None, "cam_model": None}
+    m = None
+    try:
+        # vo=null = 창 없이 디코드만(첫 프레임 → width/height 회전보정). hwdec=no = GPU 경합 회피.
+        m = _mpv.MPV(vo="null", ao="null", mute=True, pause=True,
+                     idle=True, hwdec="no", ytdl=False)
+        m.play(str(path))
+        deadline = _t.monotonic() + timeout
+        while _t.monotonic() < deadline:
+            try:
+                w = m.dwidth
+                dur = m.duration
+            except Exception:
+                w = dur = None
+            if w and dur is not None:
+                break
+            _t.sleep(0.05)
+
+        def _g(attr):
+            try:
+                return getattr(m, attr)
+            except Exception:
+                return None
+
+        # 🔴 dwidth/dheight = 표시 크기(회전·종횡비 보정됨). width/height 는 원본(회전 전).
+        w, h = _g("dwidth"), _g("dheight")
+        if not (w and h):                      # 폴백: 원본 + rotate 직접 보정
+            w, h = _g("width"), _g("height")
+            vp = _g("video_params") or {}
+            try:
+                if w and h and int(vp.get("rotate") or 0) % 180 == 90:
+                    w, h = h, w
+            except (TypeError, ValueError):
+                pass
+        if w and h:
+            out["width"], out["height"] = int(w), int(h)
+        dur = _g("duration")
+        if dur:
+            try:
+                out["duration"] = float(dur) if float(dur) > 0 else None
+            except (TypeError, ValueError):
+                pass
+        vf = _g("video_format")            # 'hevc' / 'h264' / 'vp9' …
+        if vf:
+            out["vcodec"] = str(vf).lower()
+        fps = _g("container_fps") or _g("estimated_vf_fps")
+        if fps:
+            try:
+                out["fps"] = round(float(fps), 3)
+            except (TypeError, ValueError):
+                pass
+        meta = _g("metadata") or {}
+        # 🔴 촬영일 = quicktime.creationdate(진짜 촬영시각) 우선 → creation_time(복사시각)은 차선.
+        out["creation"] = _meta_get(
+            meta, "com.apple.quicktime.creationdate", "creation_time", "date")
+        # GPS — ISO6709 파싱. 아이폰(quicktime.iso6709) + 표준 ©xyz(location) 둘 다 지원.
+        #   (GPS 가 박힌 파일이면 기기 무관 자동 추출. 단 전송 중 제거된 파일은 읽을 게 없음.)
+        lat, lon = _parse_iso6709(_meta_get(
+            meta, "com.apple.quicktime.location.iso6709", "location", "location-eng"))
+        out["gps_lat"], out["gps_lon"] = lat, lon
+        # 촬영장비
+        mk = _meta_get(meta, "com.apple.quicktime.make", "make")
+        md = _meta_get(meta, "com.apple.quicktime.model", "model")
+        if mk:
+            out["cam_make"] = str(mk).strip()[:80]
+        if md:
+            out["cam_model"] = str(md).strip()[:80]
+    except Exception:
+        logger.debug("[mpv] probe_meta 실패: %s", path, exc_info=True)
+        return {}
+    finally:
+        if m is not None:
+            try:
+                m.terminate()
+            except Exception:
+                pass
+    return out
+
+
 def state() -> dict:
     """현재 재생 상태 (프론트 폴링 → 휠/화살표 네비 + ESC 닫기 신호). 컨트롤바는 mpv OSC 가 담당."""
     global _nav_request, _close_request

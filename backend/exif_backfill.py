@@ -116,125 +116,52 @@ def extract_meta(path: Path) -> dict:
 
 
 def _parse_iso_ts(s) -> Optional[float]:
-    """ffprobe creation_time(ISO8601, UTC 'Z') → unix ts. 실패 시 None."""
+    """ISO8601 → unix ts. 'Z'(UTC) 와 '+0900'(콜론 없는 오프셋, 아이폰 creationdate) 모두 처리.
+    실패 시 None."""
     if not s:
         return None
+    import re
     txt = str(s).strip().replace("Z", "+00:00")
+    txt = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", txt)   # +0900 → +09:00 (fromisoformat 호환)
     try:
         return datetime.fromisoformat(txt).timestamp()
     except Exception:
         pass
-    try:
-        return datetime.strptime(txt[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
-    except Exception:
-        return None
-
-
-def _rotation_of(stream: dict) -> int:
-    """ffprobe 스트림의 회전각(0/90/180/270). tags.rotate 또는 side_data displaymatrix."""
-    try:
-        r = abs(int((stream.get("tags") or {}).get("rotate") or 0)) % 360
-        if r:
-            return r
-    except (TypeError, ValueError):
-        pass
-    for sd in (stream.get("side_data_list") or []):
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S"):
         try:
-            r = abs(int(round(float(sd.get("rotation") or 0)))) % 360
-            if r:
-                return r
-        except (TypeError, ValueError):
+            return datetime.strptime(str(s).strip()[:25], fmt).timestamp()
+        except Exception:
             pass
-    return 0
-
-
-def _video_via_ffprobe(ffprobe, path: Path, out: dict, flags: int) -> None:
-    import json
-    import subprocess
-    r = subprocess.run(
-        [ffprobe, "-v", "error", "-print_format", "json",
-         "-show_format", "-show_streams", str(path)],
-        capture_output=True, text=True, encoding="utf-8", errors="ignore",
-        timeout=15, creationflags=flags,
-    )
-    if r.returncode != 0:
-        return
-    data = json.loads(r.stdout or "{}")
-    fmt = data.get("format") or {}
-    if out["taken_at"] is None:
-        out["taken_at"] = _parse_iso_ts((fmt.get("tags") or {}).get("creation_time"))
-    if out["duration"] is None:
-        try:
-            d = float(fmt.get("duration") or 0)
-            out["duration"] = d if d > 0 else None
-        except (TypeError, ValueError):
-            pass
-    for s in (data.get("streams") or []):
-        if s.get("codec_type") == "video":
-            if out.get("vcodec") is None:
-                out["vcodec"] = (s.get("codec_name") or "").lower() or None
-            if out["width"] is None:
-                w = int(s.get("width") or 0); h = int(s.get("height") or 0)
-                if _rotation_of(s) in (90, 270):
-                    w, h = h, w
-                if w and h:
-                    out["width"], out["height"] = w, h
-            break
-
-
-def _video_via_ffmpeg_stderr(ffmpeg, path: Path, out: dict, flags: int) -> None:
-    """ffprobe.exe 미번들 시 폴백 — ffmpeg -i stderr 에 creation_time·Duration·해상도 출력."""
-    import re
-    import subprocess
-    r = subprocess.run(
-        [ffmpeg, "-hide_banner", "-i", str(path)],
-        capture_output=True, text=True, encoding="utf-8", errors="ignore",
-        timeout=15, creationflags=flags,
-    )
-    err = r.stderr or ""   # ffmpeg -i (출력 없음) = exit 1 + stderr 에 메타 = 정상
-    if out["taken_at"] is None:
-        m = re.search(r"creation_time\s*:\s*(\S+)", err)   # 첫 매칭 = 컨테이너 레벨
-        if m:
-            out["taken_at"] = _parse_iso_ts(m.group(1))
-    if out["duration"] is None:
-        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", err)
-        if m:
-            out["duration"] = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
-    if out.get("vcodec") is None:
-        mc = re.search(r"Video:\s*(\w+)", err)
-        if mc:
-            out["vcodec"] = mc.group(1).lower()
-    if out["width"] is None:
-        m = re.search(r"Stream #\d+:\d+.*?:\s*Video:.*?(\d{2,5})x(\d{2,5})", err)
-        if m:
-            w, h = int(m.group(1)), int(m.group(2))
-            mr = re.search(r"rotation of (-?\d+(?:\.\d+)?) degrees", err)
-            if mr and abs(int(float(mr.group(1)))) % 360 in (90, 270):
-                w, h = h, w
-            out["width"], out["height"] = w, h
+    return None
 
 
 def extract_video_meta(path: Path) -> dict:
-    """영상 메타 → {taken_at, width, height, duration}. taken_at = creation_time (촬영일).
-    ffprobe.exe 있으면 우선(JSON, 정확), 없거나 부족하면 ffmpeg -i stderr 폴백.
-    (영상은 EXIF 가 없어 creation_time 이 유일한 날짜원.)"""
-    out = {"taken_at": None, "width": None, "height": None, "duration": None, "vcodec": None}
+    """영상 메타 → {taken_at, width, height, duration, vcodec, fps}. taken_at = creation_time(촬영일).
+    🔴 추출 = mpv(libmpv) 전담. ffmpeg 내장이라 ffprobe 가 읽는 건 다 읽고 더 빠름 — 회전보정
+    width/height + fps + GPS + 장비 + 진짜 촬영일(quicktime.creationdate). (2026-06-06 ffmpeg 제거)
+    (영상은 EXIF 없어 creation_time/quicktime.creationdate 가 유일 날짜원.)"""
+    out = {"taken_at": None, "width": None, "height": None,
+           "duration": None, "vcodec": None, "fps": None,
+           "gps_lat": None, "gps_lon": None, "cam_make": None, "cam_model": None}
+
     try:
-        from backend.api_share_video import _ffmpeg_paths, _creation_flags
-        ffmpeg, ffprobe = _ffmpeg_paths()
-        flags = _creation_flags()
-        if ffprobe:
-            try:
-                _video_via_ffprobe(ffprobe, path, out, flags)
-            except Exception as e:
-                logger.debug("[exif] ffprobe failed %s (%s)", path.name, e)
-        if (out["taken_at"] is None or out["width"] is None) and ffmpeg:
-            try:
-                _video_via_ffmpeg_stderr(ffmpeg, path, out, flags)
-            except Exception as e:
-                logger.debug("[exif] ffmpeg meta failed %s (%s)", path.name, e)
+        from backend import native_player
+        pm = native_player.probe_meta(str(path))
     except Exception as e:
-        logger.debug("[exif] video probe skip %s (%s)", path.name, e)
+        pm = {}
+        logger.debug("[exif] mpv probe skip %s (%s)", path.name, e)
+    if pm:
+        out["width"] = pm.get("width")
+        out["height"] = pm.get("height")
+        out["duration"] = pm.get("duration")
+        out["vcodec"] = pm.get("vcodec")
+        out["fps"] = pm.get("fps")
+        out["gps_lat"] = pm.get("gps_lat")
+        out["gps_lon"] = pm.get("gps_lon")
+        out["cam_make"] = pm.get("cam_make")
+        out["cam_model"] = pm.get("cam_model")
+        out["taken_at"] = _parse_iso_ts(pm.get("creation"))
+
     # 🔴 다운받은 영상 = creation_time 없음 → mtime(다운로드시각)이 "오늘"로 오인됨.
     #   추출은 됐는데(width 있음) 촬영일이 없으면 taken_at=0(날짜 미상) 으로 _명시_ →
     #   타임라인 '오늘'이 아니라 '날짜 미상'(맨 아래)으로. (mtime fallback 차단.)

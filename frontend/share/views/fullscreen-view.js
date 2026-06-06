@@ -557,6 +557,7 @@ async function _mpvPost(url, body) {
 
 // 영상 영역 rect (물리px) — 상단 헤더 아래 ~ 하단 고정 재생바 위 (그 사이 꽉 참, 변동 없음).
 //   헤더 자리를 늘 비워둠 → 헤더가 영상 위에 보임(사진과 동일 정책, mpv airspace 회피).
+//   🔴 정보 패널 열리면 그 폭만큼 우측을 비워 영상이 패널을 안 덮게(사이드바식).
 function _mpvRect() {
   const stage = _container?.querySelector("#fs-stage");
   if (!stage) return null;
@@ -564,8 +565,14 @@ function _mpvRect() {
   const dpr = window.devicePixelRatio || 1;
   const top = r.top + _MPV_HEADER;
   const h = r.height - _MPV_HEADER - _MPV_BAR;
+  let w = r.width;
+  const panel = document.getElementById("fs-info-panel");
+  if (panel && panel.classList.contains("is-open")) {
+    const pw = panel.getBoundingClientRect().width || 320;
+    w = Math.max(1, r.width - pw - 10);   // 우측 패널 폭 + 10px 여백(패널 그림자/DPI 반올림 침범 방지)
+  }
   return [Math.round(r.left * dpr), Math.round(top * dpr),
-          Math.round(r.width * dpr), Math.round(Math.max(1, h) * dpr)];
+          Math.round(w * dpr), Math.round(Math.max(1, h) * dpr)];
 }
 
 function _mpvFmt(t) {
@@ -927,6 +934,8 @@ function _goTo(newIdx) {
   _updateLocalActs(p);     // ⭐/🗑 상태 (로컬 전용, 게스트 no-op)
   _updateArrows();
   _updatePreloadWindow();
+  // 정보 패널이 열려 있으면 새 항목 메타로 갱신(슬라이드 재생 없이 내용만)
+  if (document.getElementById("fs-info-panel")) _openInfoPanel(p);
 
   // 4K 원본 버튼 — 영상이면 숨김, 사진이면 표시 + loading 상태 reset
   const origBtn = document.getElementById("fs-act-original");
@@ -1293,17 +1302,28 @@ function _fmtDate(epoch) {
   } catch { return "—"; }
 }
 async function _openInfoPanel(p) {
-  document.getElementById("fs-info-panel")?.remove();
   let data = { info: {}, exif: {} };
   try {
     if (apiClient.getItemInfo) data = await apiClient.getItemInfo(p.id);
   } catch (e) { console.warn("[fullscreen] info fetch failed", e); }
+  if (_photos[_idx]?.id !== p.id) return;   // 탐색이 더 진행됐으면 무시(레이스 방지)
   const info = data.info || {};
   const exif = data.exif || {};
 
   const row = (k, v) => v ? `<div class="fs-info-row"><div class="fs-info-k">${k}</div><div class="fs-info-v">${_esc(String(v))}</div></div>` : "";
   const dims = (info.width && info.height) ? `${info.width} × ${info.height}` : "";
   const typeLabel = { photo: "사진", video: "영상", audio: "음악", doc: "문서", other: "기타" }[info.type] || info.type || "";
+  // 영상 메타 (mpv 추출 — DB 캐시)
+  const _fmtDur = (s) => {
+    s = Math.max(0, Math.floor(Number(s) || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    const p = (n) => String(n).padStart(2, "0");
+    return h ? `${h}:${p(m)}:${p(x)}` : `${m}:${p(x)}`;
+  };
+  const isVid = info.type === "video";
+  const durStr = (isVid && info.duration) ? _fmtDur(info.duration) : "";
+  const fpsStr = (isVid && info.fps) ? `${Math.round(Number(info.fps) * 100) / 100} fps` : "";
+  const codecStr = (isVid && info.vcodec) ? String(info.vcodec).toUpperCase() : "";
 
   let exifRows = "";
   if (exif.camera || exif.datetime || exif.fnumber || exif.iso) {
@@ -1314,6 +1334,28 @@ async function _openInfoPanel(p) {
       row("ISO", exif.iso);
   }
 
+  const bodyHtml = `
+      ${row("파일명", info.filename)}
+      ${row("종류", typeLabel)}
+      ${row("해상도", dims)}
+      ${row("길이", durStr)}
+      ${row("프레임레이트", fpsStr)}
+      ${row("코덱", codecStr)}
+      ${row("크기", _fmtBytes(info.size))}
+      ${row("날짜", _fmtDate(info.takenAt))}
+      ${info.exists === false ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f87171">원본 파일을 찾을 수 없어요</div></div>` : ""}
+      ${exifRows}`;
+
+  // 이미 열려 있으면 내용만 교체(슬라이드 재생 X) — 탐색 중 갱신.
+  const existing = document.getElementById("fs-info-panel");
+  if (existing) {
+    const body = existing.querySelector(".fs-info-body");
+    if (body) body.innerHTML = bodyHtml;
+    existing.classList.add("is-open");
+    if (_mpvActive) _mpvSyncRect(true);
+    return;
+  }
+
   const panel = document.createElement("div");
   panel.id = "fs-info-panel";
   panel.className = "fs-info-panel";
@@ -1322,18 +1364,17 @@ async function _openInfoPanel(p) {
       <div class="fs-info-title">파일 정보</div>
       <button class="fs-info-close" type="button" aria-label="닫기">×</button>
     </div>
-    <div class="fs-info-body">
-      ${row("파일명", info.filename)}
-      ${row("종류", typeLabel)}
-      ${row("해상도", dims)}
-      ${row("크기", _fmtBytes(info.size))}
-      ${row("날짜", _fmtDate(info.takenAt))}
-      ${info.exists === false ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f87171">원본 파일을 찾을 수 없어요</div></div>` : ""}
-      ${exifRows}
-    </div>`;
+    <div class="fs-info-body">${bodyHtml}</div>`;
   document.body.appendChild(panel);
-  requestAnimationFrame(() => panel.classList.add("is-open"));
-  const _close = () => { panel.classList.remove("is-open"); setTimeout(() => panel.remove(), 200); };
+  requestAnimationFrame(() => {
+    panel.classList.add("is-open");
+    if (_mpvActive) _mpvSyncRect(true);   // 영상 우측 폭 줄여 패널 자리 확보(안 가림)
+  });
+  const _close = () => {
+    panel.classList.remove("is-open");
+    setTimeout(() => panel.remove(), 200);
+    if (_mpvActive) _mpvSyncRect(true);   // 영상 다시 꽉 차게
+  };
   panel.querySelector(".fs-info-close").addEventListener("click", _close);
 }
 

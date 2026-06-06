@@ -74,7 +74,7 @@ ON CONFLICT(path) DO UPDATE SET
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 8
+    SCHEMA_VERSION = 9
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -135,7 +135,8 @@ class HubIndex:
                     gps_lon     REAL,                     -- EXIF GPS 경도
                     cam_make    TEXT,                     -- 촬영장비 제조사 (예: Apple/samsung)
                     cam_model   TEXT,                     -- 촬영장비 모델 (예: iPhone 15 Pro)
-                    vcodec      TEXT                      -- 영상 코덱 (h264/hevc…) — 재생 시 변환 필요 판단 캐시
+                    vcodec      TEXT,                     -- 영상 코덱 (h264/hevc…) — 재생 시 변환 필요 판단 캐시
+                    fps         REAL                      -- 영상 프레임레이트(컨테이너 fps) — mpv 메타 추출
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -274,6 +275,18 @@ class HubIndex:
                 logger.info("hub_index v8: reset %s videos for no-date handling", n)
             except Exception as e:
                 logger.debug("hub_index migrate v8 reset skip: %s", e)
+        if from_version < 9:
+            # 2026-06-06: 영상 메타데이터 추출을 mpv(libmpv)로 전환 — fps 컬럼 추가 +
+            #   영상 재리셋 → 백필이 mpv 로 다시 읽어 fps 포함 채움(ffmpeg 메타 추출 대체).
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN fps REAL")
+            except Exception as e:
+                logger.debug("hub_index migrate v9 add fps skip: %s", e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='video'").rowcount
+                logger.info("hub_index v9: reset %s videos for mpv meta + fps", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v9 reset skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -538,7 +551,7 @@ class HubIndex:
 
     def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
                  width=None, height=None, cam_make=None, cam_model=None, duration=None,
-                 vcodec=None) -> None:
+                 vcodec=None, fps=None) -> None:
         """메타 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비·영상길이). _값 있을 때만_ 갱신,
         exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
         width/height = justified 그리드 가로/세로 구분 근거."""
@@ -554,10 +567,11 @@ class HubIndex:
                     cam_model = COALESCE(?, cam_model),
                     duration = COALESCE(?, duration),
                     vcodec   = COALESCE(?, vcodec),
+                    fps      = COALESCE(?, fps),
                     exif_scanned = 1
                 WHERE id=?
             """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model,
-                  duration, vcodec, item_id))
+                  duration, vcodec, fps, item_id))
 
     # ── 아이템 조회 ──────────────────────────────────────────
     def get_item(self, item_id: int) -> Optional[dict]:

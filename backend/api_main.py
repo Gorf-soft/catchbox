@@ -1262,6 +1262,9 @@ async def main_info(request: Request, id: int = Query(...)):
         "size": it.get("size"),
         "width": it.get("width"),
         "height": it.get("height"),
+        "duration": it.get("duration"),     # 영상/오디오 길이(초)
+        "vcodec": it.get("vcodec"),         # 영상 코덱 (h264/hevc…)
+        "fps": it.get("fps"),               # 영상 프레임레이트 (mpv 추출)
         "takenAt": it.get("taken_at"),
         "addedAt": it.get("added_at"),
         "exists": exists,
