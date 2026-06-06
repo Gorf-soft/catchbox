@@ -71,10 +71,22 @@ ON CONFLICT(path) DO UPDATE SET
 """
 
 
+def _place_key(lat, lon):
+    """GPS → ~1km 격자 버킷 키("37.50,127.03"). 같은 장소 사진 묶기(오프라인 분류용).
+    🔴 외부 전송 0(좌표가 PC 밖으로 안 나감), 화면 표시 0(내부 분류 메타). 소수 2자리≈1km.
+    SQL printf('%.2f,...') 와 동일 반올림(half-to-even)이라 마이그레이션 populate 와 일치."""
+    if lat is None or lon is None:
+        return None
+    try:
+        return f"{float(lat):.2f},{float(lon):.2f}"
+    except (TypeError, ValueError):
+        return None
+
+
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 12
+    SCHEMA_VERSION = 13
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -139,7 +151,8 @@ class HubIndex:
                     fps         REAL,                     -- 영상 프레임레이트(컨테이너 fps) — mpv 메타 추출
                     rotation    INTEGER NOT NULL DEFAULT 0, -- 사용자 회전 델타(0/90/180/270) — 재생 시 자동회전에 더함
                     mtitle      TEXT,                     -- 음악 메타 제목(태그) — 표시용
-                    martist     TEXT                      -- 음악 메타 아티스트(태그)
+                    martist     TEXT,                     -- 음악 메타 아티스트(태그)
+                    place_key   TEXT                      -- GPS ~1km 격자 버킷("37.50,127.03") — _오프라인_ 장소 분류용(전송·표시 X)
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -318,6 +331,27 @@ class HubIndex:
                 logger.info("hub_index v12: reset %s videos for GPS/cam/creation re-scan", n)
             except Exception as e:
                 logger.debug("hub_index migrate v12 reset video skip: %s", e)
+        if from_version < 13:
+            # 2026-06-07: GPS → ~1km 격자 place_key (오프라인 장소 분류용). 외부 전송·화면표시 0.
+            #   기존 GPS 항목은 좌표에서 바로 계산(재스캔 불필요). 이후 scan 은 set_exif 가 채움.
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN place_key TEXT")
+            except Exception as e:
+                logger.debug("hub_index migrate v13 add place_key skip: %s", e)
+            try:
+                rows = c.execute(
+                    "SELECT id, gps_lat, gps_lon FROM items "
+                    "WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL"
+                ).fetchall()
+                n = 0
+                for r in rows:   # _place_key(Python) 로 통일 → set_exif 와 동일 반올림
+                    pk = _place_key(r[1], r[2])
+                    if pk:
+                        c.execute("UPDATE items SET place_key=? WHERE id=?", (pk, r[0]))
+                        n += 1
+                logger.info("hub_index v13: place_key set for %s GPS items", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v13 populate place_key skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -586,12 +620,14 @@ class HubIndex:
         """메타 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비·영상길이). _값 있을 때만_ 갱신,
         exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
         width/height = justified 그리드 가로/세로 구분 근거."""
+        pk = _place_key(gps_lat, gps_lon)   # GPS 있으면 ~1km 격자 키(오프라인 장소 분류용)
         with self._conn() as c:
             c.execute("""
                 UPDATE items SET
                     taken_at = COALESCE(?, taken_at),
                     gps_lat  = COALESCE(?, gps_lat),
                     gps_lon  = COALESCE(?, gps_lon),
+                    place_key = COALESCE(?, place_key),
                     width    = COALESCE(?, width),
                     height   = COALESCE(?, height),
                     cam_make = COALESCE(?, cam_make),
@@ -603,7 +639,7 @@ class HubIndex:
                     martist  = COALESCE(?, martist),
                     exif_scanned = 1
                 WHERE id=?
-            """, (taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model,
+            """, (taken_at, gps_lat, gps_lon, pk, width, height, cam_make, cam_model,
                   duration, vcodec, fps, mtitle, martist, item_id))
 
     def set_rotation(self, item_id: int, deg: int) -> None:
