@@ -327,11 +327,19 @@ def play(path: str, rect=None, rotation: int = 0) -> bool:
                 _fit_to_parent()
             _u32.ShowWindow(_child_hwnd, SW_SHOW)
             p.play(path)
+            # 🔴 매 재생 자동재생 강제 — 이전 영상에서 일시정지했던 pause 상태가 인스턴스에
+            #   남아 다음 영상이 멈춘 채 로드되던 버그 방지(유튜브식 자동재생 기본).
+            try:
+                p.pause = False
+            except Exception:
+                pass
             # 🔴 회전 델타 적용(이전 영상 회전 잔류 방지 — 매 재생 명시 설정). 0=자동회전 그대로.
             try:
                 p.video_rotate = int(rotation) % 360
             except Exception:
                 pass
+            # 🔴 영상 시작 = 재생 중이던 음악 자동 일시정지(나가면 자동 재개).
+            _duck_audio_for_video()
             return True
         except Exception:
             logger.warning("[mpv] play 실패 → transcode 폴백", exc_info=True)
@@ -442,6 +450,39 @@ def cmd(action: str, value=None):
 _audio = None
 _audio_lock = threading.Lock()
 _AUDIO_LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"   # 안정적인 볼륨(영상과 동일)
+_audio_ducked_by_video = False   # 영상 때문에 음악을 자동 일시정지했는지(나가면 자동 재개)
+
+
+def _duck_audio_for_video():
+    """영상 재생 시작 → 음악이 재생 중이면 일시정지(영상 나가면 자동 재개하도록 표시).
+    이미 사용자가 멈춘 음악은 건드리지 않음."""
+    global _audio_ducked_by_video
+    with _audio_lock:
+        a = _audio
+        if a is None:
+            return
+        try:
+            if (not bool(a.pause)) and (a.time_pos is not None):
+                a.pause = True
+                _audio_ducked_by_video = True
+        except Exception:
+            pass
+
+
+def _unduck_audio_after_video():
+    """영상 종료 → 영상 때문에 멈췄던 음악이면 다시 재생."""
+    global _audio_ducked_by_video
+    with _audio_lock:
+        if not _audio_ducked_by_video:
+            return
+        _audio_ducked_by_video = False
+        a = _audio
+        if a is None:
+            return
+        try:
+            a.pause = False
+        except Exception:
+            pass
 
 
 def _ensure_audio():
@@ -752,6 +793,8 @@ def hide():
                 _player.command("stop")
         except Exception:
             logger.debug("[mpv] hide 실패", exc_info=True)
+    # 🔴 영상 종료 = 영상 때문에 멈췄던 음악 자동 재개.
+    _unduck_audio_after_video()
 
 
 def shutdown():
