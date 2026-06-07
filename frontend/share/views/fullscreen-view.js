@@ -107,21 +107,14 @@ function _photoUrl(p) { return _photoPreviewUrl(p); }
 function _renderShell(folderName) {
   // Phase D-2b: 로컬 hub 전용 ⭐즐겨찾기/🗑삭제 버튼 (게스트엔 미렌더).
   const isLocal = document.body.classList.contains("cbx-local");
+  // 🔵 2026-06-07: 우상단 1차 축소 — 즐겨찾기·확대·전체화면만 노출.
+  //   선택·정보·삭제·다운로드·원본위치 = 더보기(⋯)로 이동(삭제 오클릭 방지). 게스트 버튼은 CSS로 숨김.
   const localActs = isLocal ? `
-          <button class="fs-act fs-act-cart" data-act="cart" aria-label="선택" id="fs-act-cart" title="선택 (공유·다운로드·삭제)">
-            <span class="fs-act-icon">${SELECT_SVG}</span>
-          </button>
           <button class="fs-act fs-act-fav" data-act="favorite" aria-label="즐겨찾기" id="fs-act-fav">
             <span class="fs-act-icon">☆</span>
           </button>
-          <button class="fs-act fs-act-trash" data-act="trash" aria-label="삭제함으로 이동" id="fs-act-trash">
-            <span class="fs-act-icon">🗑</span>
-          </button>
           <button class="fs-act fs-act-zoom" data-act="zoom" aria-label="확대/축소">
             <span class="fs-act-icon">🔍</span>
-          </button>
-          <button class="fs-act fs-act-info" data-act="info" aria-label="파일 정보">
-            <span class="fs-act-icon">ⓘ</span>
           </button>
           <button class="fs-act fs-act-fullscreen" data-act="fullscreen" aria-label="전체화면" id="fs-act-fullscreen" title="전체화면 (Enter)">
             <span class="fs-act-icon"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></span>
@@ -129,7 +122,7 @@ function _renderShell(folderName) {
   return `
     <div class="fs-root">
       <header class="fs-header">
-        <button class="fs-close" data-act="close" aria-label="닫기">←</button>
+        <button class="fs-close" data-act="close" aria-label="뒤로"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
         <div class="fs-title">${_esc(folderName || "캐치박스 4K 원본앨범")}</div>
         <div class="fs-meta" id="fs-meta"></div>
         <div class="fs-toolbar">
@@ -1308,20 +1301,22 @@ async function _onAction(act) {
 function _toggleMoreMenu() {
   const existing = document.getElementById("fs-more-menu");
   if (existing) { existing.remove(); return; }
+  const p = _photos[_idx];
+  const inCart = !!(p && shareCart.has(p.id));
+  const inTrash = document.body.dataset.hubView === "trash";
   const menu = document.createElement("div");
   menu.id = "fs-more-menu";
   menu.className = "fs-more-menu";
   menu.innerHTML = `
-    <button class="fs-more-item" type="button" data-more="download">⬇&nbsp; 다운로드 폴더에 저장</button>
-    <button class="fs-more-item" type="button" data-more="reveal">📂&nbsp; 원본 위치 열기</button>`;
+    <button class="fs-more-item" type="button" data-more="cart">${inCart ? "선택 해제" : "선택"}</button>
+    <button class="fs-more-item" type="button" data-more="info">파일 정보</button>
+    <button class="fs-more-item" type="button" data-more="download">다운로드 폴더에 저장</button>
+    <button class="fs-more-item" type="button" data-more="reveal">원본 위치 열기</button>
+    <button class="fs-more-item fs-more-danger" type="button" data-more="trash">${inTrash ? "삭제함에서 복구" : "삭제함으로 이동"}</button>`;
   document.body.appendChild(menu);
-  menu.querySelector('[data-more="download"]').addEventListener("click", () => {
-    menu.remove();
-    _onAction("download");
-  });
-  menu.querySelector('[data-more="reveal"]').addEventListener("click", () => {
-    menu.remove();
-    _onAction("reveal");
+  ["cart", "info", "download", "reveal", "trash"].forEach((act) => {
+    const el = menu.querySelector(`[data-more="${act}"]`);
+    if (el) el.addEventListener("click", () => { menu.remove(); _onAction(act); });
   });
   setTimeout(() => {
     const close = (e) => {

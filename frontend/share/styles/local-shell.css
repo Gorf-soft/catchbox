@@ -881,13 +881,20 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 
 /* ── 풀스크린 로컬 툴바 정리 (Phase D-2b) ── */
 /* 3024×4032 치수 배지 · 4K원본 배지 · ⬇다운로드(→더보기로 이동) 숨김 */
+/* 🔵 2026-06-07: 우상단 1차 축소 — 게스트 전용(원본·좋아요·댓글·다운로드·사진추가)은
+   로컬에서 숨김. 선택·정보·삭제·다운로드·원본위치는 더보기(⋯)로 이동. */
 body.cbx-local .fs-meta,
+body.cbx-local .fs-title,
 body.cbx-local .fs-act-original,
-body.cbx-local .fs-toolbar .fs-act[data-act="download"] { display: none !important; }
-/* 아이콘 간격 촘촘하게 + 이모지 회색조(무채색 톤) */
-/* ★ 기본 .fs-act 의 min-width:52px 가 버튼을 넓게 벌림 → 로컬에선 아이콘에 딱 맞게 */
-body.cbx-local .fs-toolbar { gap: 0; }
-body.cbx-local .fs-toolbar .fs-act { min-width: 0; padding: 6px 7px; }
+body.cbx-local .fs-act-fsguest,
+body.cbx-local .fs-act-landscape,
+body.cbx-local .fs-toolbar .fs-act[data-act="download"],
+body.cbx-local .fs-toolbar .fs-act[data-act="like"],
+body.cbx-local .fs-toolbar .fs-act[data-act="comment"],
+body.cbx-local .fs-toolbar .fs-act[data-act="upload"] { display: none !important; }
+/* 이모지 회색조(무채색 톤) + 아이콘 간격 (버튼 수 줄어 여유 확보) */
+body.cbx-local .fs-toolbar { gap: 4px; margin-left: auto; }  /* 제목 숨김 → 툴바 우측 고정 */
+body.cbx-local .fs-toolbar .fs-act { min-width: 0; padding: 6px 9px; }
 body.cbx-local .fs-toolbar .fs-act-icon { filter: grayscale(1); }
 body.cbx-local .fs-toolbar .fs-act-icon svg { display: block; }  /* 공유 SVG 세로 정렬 */
 body.cbx-local .fs-act-fav.is-on .fs-act-icon { filter: none; }  /* 채운 ★ 은 또렷 */
@@ -906,6 +913,8 @@ body.cbx-local .fs-act-fav.is-on .fs-act-icon { filter: none; }  /* 채운 ★ �
   color: #f0f0f2; font-size: 13.5px; border-radius: 7px; text-align: left;
 }
 .fs-more-item:hover { background: rgba(255, 255, 255, 0.08); }
+/* 삭제 = 위 구분선만 (색 없음 — 일반 항목과 동일 톤, 메뉴 맨 아래 위치로만 구분) */
+.fs-more-item.fs-more-danger { margin-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.10); border-radius: 0 0 7px 7px; }
 
 /* 파일 정보 패널 (우측 슬라이드) */
 .fs-info-panel {
