@@ -640,7 +640,11 @@ async function _mpvPlay(p) {
   if (!bar) return false;
   _mpvWireBar();
   bar.classList.add("show");            // 하단 고정 바 표시 (상단 헤더는 사진과 동일하게 자동숨김)
-  const r = await _mpvPost("/api/main/play-native", { id: Number(p.id), rect: _mpvRect() });
+  // 🔵 2026-06-07: 채팅 영상은 nativePath(절대경로) 로 재생 — 인덱스 id 없이 mpv 직접.
+  const _playBody = p.nativePath
+    ? { path: p.nativePath, rect: _mpvRect() }
+    : { id: Number(p.id), rect: _mpvRect() };
+  const r = await _mpvPost("/api/main/play-native", _playBody);
   if (!r || !r.played) {                // 폴백 시 바 숨김
     bar.classList.remove("show");
     return false;
@@ -691,6 +695,7 @@ function _mpvSyncRect(force) {
 async function _mpvCapture() {
   const p = _photos[_idx];
   if (!p || p.type !== "video") return;
+  if (p.nativePath || p.id == null) { _fsToast("이 영상은 캡처할 수 없어요"); return; }
   const r = await _mpvPost("/api/main/player-capture", { id: Number(p.id) });
   if (r && r.ok) _fsToast("사진으로 저장됨 📷");
   else _fsToast("저장 실패");
@@ -921,7 +926,9 @@ function _goTo(newIdx) {
     if (_imgEl) _imgEl.hidden = true;
     // 🔴 영상 = libmpv 임베드(HEVC 부드러움, 변환 0). 선택모드여도 그대로 재생(토스트는 바닥에 붙어 안 가려짐).
     _mpvPlay(p).then(ok => {
-      if (!ok && _photos[_idx]?.id === p.id) _loadVideoWithStatus(p);
+      // 채팅 영상(nativePath)은 HTML <video> URL 폴백이 없음 → mpv 실패 시 토스트만.
+      if (!ok && p.nativePath) _fsToast("재생할 수 없는 영상입니다");
+      else if (!ok && _photos[_idx]?.id === p.id) _loadVideoWithStatus(p);
     });
   } else {
     _mpvStop();   // 영상→사진 전환 = mpv 정지

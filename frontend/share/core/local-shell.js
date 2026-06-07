@@ -400,6 +400,17 @@ try {
   };
 } catch (_) {}
 
+// 🔵 2026-06-07: PC 채팅 영상(인덱스에 없음) = 절대경로로 mpv 풀스크린 재생.
+//   인덱싱/HEVC 판별 불필요 — hub 영상과 동일하게 libmpv 가 전부 처리. 닫으면 채팅 복귀.
+try {
+  window.cbxPlayChatVideo = (path) => {
+    if (!path) return;
+    const name = String(path).split(/[\\/]/).pop() || "영상";
+    const item = { id: null, type: "video", nativePath: String(path), filename: name, name };
+    viewRouter.switch("fullscreen", { items: [item], startIdx: 0, returnView: "chat" });
+  };
+} catch (_) {}
+
 // OS 타이틀바 다크/라이트 동기화 (Win32 DWM — Python 브릿지).
 //   pywebview 창에서만 작동, 브라우저(?local=1)는 무시. api 준비 전이면 ready 대기.
 function _applyTitlebar(isDark) {

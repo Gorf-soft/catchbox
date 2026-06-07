@@ -63,17 +63,17 @@
       gap: 0;
       height: 30px;
       padding: 0 12px 0 4px;
-      background: rgba(56, 189, 248, 0.08);
+      background: rgba(85, 88, 217, 0.08);
       border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 999px;
-      color: #38BDF8;
+      color: #7C83FF;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
       transition: opacity 0.12s, border-color 0.12s, background 0.12s;
     }
     .brand:active {
       opacity: 0.85;
-      border-color: rgba(56, 189, 248, 0.45);
+      border-color: rgba(85, 88, 217, 0.45);
     }
     .brand-logo {
       width: 26px;                /* Phase 6-U113c: 24 → 26, 모바일 히어로(28)와 시각 통일 (옵션 D) */
@@ -89,7 +89,7 @@
       font-weight: 800;
       line-height: 1;
       letter-spacing: -0.3px;
-      color: #38BDF8;
+      color: #7C83FF;
     }
 
     /* ── chip 드롭다운 (Phase 6-U85 v7 — chip 자체가 트리거) ──
@@ -278,7 +278,7 @@
       font-size: 16px;
       font-weight: 800;
       letter-spacing: -0.025em;
-      background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+      background: #5558D9;
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
       background-clip: text;
@@ -453,7 +453,7 @@
       flex: 0 0 48px;
       width: 48px; height: 48px;
       border-radius: 12px;
-      background: linear-gradient(135deg, #38BDF8, #22D3EE);
+      background: #5558D9;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -681,13 +681,13 @@
       position: relative;       /* Phase 6-U109: 가짜 cursor ::after 기준 */
     }
     .ci-input-wrap:focus-within {
-      border-color: #38BDF8;
+      border-color: #7C83FF;
     }
     /* Phase 6-U110b (2026-05-27): 가짜 cursor _영구_ 깜빡 + cyan border 영구 강조 (사용자 요청 복원).
        wrap = cyan border 항상 (focus-within 과 같은 톤).
        ::after = native cursor 자리, focus 시 또는 텍스트 있을 때 자동 숨김 (native cursor 와 충돌 X). */
     .ci-input-wrap.is-cursor-hint {
-      border-color: #38BDF8;
+      border-color: #7C83FF;
     }
     .ci-input-wrap.is-cursor-hint::after {
       content: '';
@@ -728,8 +728,8 @@
       transition: background 0.12s, color 0.12s;
     }
     .plus-btn:active {
-      background: rgba(56, 189, 248, 0.12);
-      color: #38BDF8;
+      background: rgba(85, 88, 217, 0.12);
+      color: #7C83FF;
     }
     /* Phase 1C v3 revised: 📋 clipboard-btn 제거됨 (HTML/JS 에서 삭제). */
     /* Phase 1C revised: PC 클립보드 수신은 일반 채팅 버블로 표시 (특수 UI 폐기) */
@@ -755,8 +755,8 @@
        사진/썸네일 콘텐츠는 풀-블리드 — 버블 프레임 제거 (별도 규칙 아래).
        Phase 6-U87 v2 (2026-05-27): iMessage 식 좌하단 꼬리 + 시각적 강조 (2 → 4px). */
     .msg-row.tl-row .msg-card.tl-bubble {
-      background: #eff6ff; /* blue-50 */
-      border: 1px solid #bfdbfe; /* blue-200 */
+      background: #EEF0FF; /* 블루베리 tint light */
+      border: 1px solid #D4D7F5; /* 블루베리 border light */
       border-radius: 14px 14px 14px 4px;  /* TL TR BR BL — 좌하단 4 (꼬리) */
     }
     /* 썸네일/사진만 들어있는 버블 — 프레임 제거, 이미지가 버블 자체 */
@@ -905,7 +905,7 @@
       flex-shrink: 0;
       transition: background 0.15s, opacity 0.15s, transform 0.15s;
       margin: 0 2px 0 0;
-      background: #38BDF8;       /* PC --cb-accent 와 동일 cyan */
+      background: #5558D9;       /* PC --cb-accent 와 동일 cyan */
       color: #fff;
       line-height: 1;
       opacity: 0.4;              /* 비활성 (텍스트 없음) */
@@ -916,7 +916,7 @@
       pointer-events: auto;
     }
     .send-btn.active:active {
-      background: #0EA5E9;       /* accent-deep, 눌렀을 때 톤 강화 */
+      background: #4648C4;       /* accent-deep, 눌렀을 때 톤 강화 */
       transform: scale(0.96);
     }
 
@@ -982,7 +982,7 @@
     .chooser-item:active {
       background: #1E293B;
       transform: scale(0.99);
-      border-color: rgba(56, 189, 248, 0.45);
+      border-color: rgba(85, 88, 217, 0.45);
     }
     .chooser-item.disabled {
       opacity: 0.5;
@@ -990,7 +990,7 @@
       filter: grayscale(0.3);
     }
     /* SVG 아이콘 (hero 패턴) — Phase 6-U63: grid → inline-flex (iOS Safari SVG 거대화 회피).
-       다크 톤에서 #67E8F9 (cyan-ink) 가 #2563EB 보다 가독성 좋음. */
+       다크 톤에서 #7C83FF (cyan-ink) 가 #2563EB 보다 가독성 좋음. */
     .chi-icon {
       flex: 0 0 44px;
       width: 44px; height: 44px;
@@ -998,8 +998,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: rgba(56, 189, 248, 0.14);
-      color: #67E8F9;
+      background: rgba(85, 88, 217, 0.14);
+      color: #7C83FF;
       flex-shrink: 0;
       overflow: hidden;
     }
@@ -1032,8 +1032,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: rgba(56, 189, 248, 0.14);
-      color: #67E8F9;
+      background: rgba(85, 88, 217, 0.14);
+      color: #7C83FF;
       font-size: 0;
       overflow: hidden;
     }
@@ -1067,9 +1067,9 @@
     .chooser-folder-row .fr-change {
       flex-shrink: 0;
       padding: 8px 14px;
-      background: rgba(56, 189, 248, 0.08);
-      color: #67E8F9;
-      border: 1px solid rgba(56, 189, 248, 0.32);
+      background: rgba(85, 88, 217, 0.08);
+      color: #7C83FF;
+      border: 1px solid rgba(85, 88, 217, 0.32);
       border-radius: 999px;
       font-size: 13px;
       font-weight: 700;
@@ -1077,7 +1077,7 @@
       font-family: inherit;
     }
     .chooser-folder-row .fr-change:active {
-      background: rgba(56, 189, 248, 0.18);
+      background: rgba(85, 88, 217, 0.18);
     }
     .chi-body {
       flex: 1;
@@ -1170,8 +1170,8 @@
     }
     .fm-item:active { background: #1E293B; }
     .fm-item.selected {
-      background: rgba(56, 189, 248, 0.08);
-      border-color: #22D3EE;
+      background: rgba(85, 88, 217, 0.08);
+      border-color: #5558D9;
     }
     .fm-item-icon { font-size: 18px; padding-top: 2px; flex: 0 0 auto; }
     .fm-item-body {
@@ -1612,7 +1612,7 @@
 
     /* ════════════════════════════════════════════════════════════════
        Phase 6-U85 v2 (2026-05-27): 메시지 개별/다중 삭제 — 캐치박스 디자인 통합
-         디자인 토큰: 액센트 #38BDF8 (cyan-400 — 디자인 시스템 v2 다크 액센트),
+         디자인 토큰: 액센트 #7C83FF (cyan-400 — 디자인 시스템 v2 다크 액센트),
                      surface #0F172A (slate-900), line #334155 (slate-700),
                      ink #F1F5F9.
        ════════════════════════════════════════════════════════════════ */
@@ -1683,13 +1683,13 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      color: #38BDF8;
+      color: #7C83FF;
     }
     .msg-ctx-action.danger { color: #DC2626; }
     .msg-ctx-action.danger .msg-ctx-icon { color: #DC2626; }
     .msg-ctx-action.cancel {
       justify-content: center;
-      color: #38BDF8;
+      color: #7C83FF;
       font-weight: 600;
       background: #fff;
       border-radius: 14px;
@@ -1823,8 +1823,8 @@
     }
     /* specificity: body.msg-sel-mode 포함해야 unselected 룰을 이긴다 */
     body.msg-sel-mode .msg-row[data-mid].msg-selected::before {
-      background: #38BDF8;
-      border-color: #38BDF8;
+      background: #5558D9;
+      border-color: #7C83FF;
     }
     body.msg-sel-mode .msg-row[data-mid].msg-selected::after {
       border-color: #ffffff;
@@ -2049,14 +2049,14 @@
       display: flex; flex-direction: column; gap: 7px;
       padding: 11px 11px 9px;
       background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
-      border: 1px solid rgba(56, 189, 248, 0.22);
+      border: 1px solid rgba(85, 88, 217, 0.22);
       border-radius: 14px;
       color: #F1F5F9;
       min-width: 210px; max-width: 240px;
     }
     .up-rep-head {
       font-size: 13.5px; font-weight: 700;
-      color: #38BDF8; letter-spacing: -0.2px;
+      color: #7C83FF; letter-spacing: -0.2px;
       display: flex; align-items: center; gap: 4px;
     }
     .up-rep-speed {
@@ -2064,7 +2064,7 @@
       align-items: center; gap: 4px;
       padding: 6px 4px;
       background: #0B1322;
-      border: 1px solid rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(85, 88, 217, 0.18);
       border-radius: 10px;
     }
     .up-rep-speed-col {
@@ -2076,13 +2076,10 @@
       font-size: 22px; font-weight: 900; line-height: 1.0;
       font-variant-numeric: tabular-nums;
       letter-spacing: -0.03em;
-      background: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      filter: drop-shadow(0 0 5px rgba(34, 211, 238, 0.15));
+      color: #7C83FF;
+      filter: drop-shadow(0 0 5px rgba(85, 88, 217, 0.18));
     }
-    .up-rep-speed-unit { font-size: 10px; font-weight: 700; color: #38BDF8; line-height: 1.0; }
+    .up-rep-speed-unit { font-size: 10px; font-weight: 700; color: #7C83FF; line-height: 1.0; }
     .up-rep-speed-label { font-size: 9.5px; font-weight: 600; color: #94A3B8; line-height: 1.0; }
     .up-rep-speed-divider {
       width: 1px; height: 24px;
@@ -2488,8 +2485,8 @@
          ink         = #F1F5F9              본문
          sub         = #94A3B8              부속
          line        = #334155              보더
-         accent      = #38BDF8 (cyan-400)   시그니처
-         accent-soft = rgba(56,189,248,.14) wash
+         accent      = #7C83FF (cyan-400)   시그니처
+         accent-soft = rgba(85,88,217,.14) wash
        ════════════════════════════════════════════════════════════════ */
     /* Phase 6-U21 (2026-05-26): PC 트레이뷰와 배경색 통일.
        canvas = #070B14 (body / 채팅 영역), surface = #0F172A (헤더).
@@ -2511,7 +2508,7 @@
     .header-home {
       background: #1E293B !important;
       border-color: #334155 !important;
-      color: #38BDF8 !important;
+      color: #7C83FF !important;
     }
     .header-home:active {
       background: #334155 !important;
@@ -2560,7 +2557,7 @@
     .chat-bubble.right,
     .chat-bubble.tl-bubble {
       background: #0F172A !important;
-      border: 1px solid rgba(56, 189, 248, 0.22) !important;
+      border: 1px solid rgba(85, 88, 217, 0.22) !important;
       color: #F1F5F9 !important;
       box-shadow: none !important;
     }
@@ -2622,12 +2619,12 @@
       color: #94A3B8 !important;
     }
     .attach-btn:active, .ci-clip:active {
-      background: rgba(56, 189, 248, 0.12) !important;
-      color: #38BDF8 !important;
+      background: rgba(85, 88, 217, 0.12) !important;
+      color: #7C83FF !important;
     }
     /* 보내기 ↑ 버튼 */
     .send-btn, .composer-send, .ci-send {
-      background: #38BDF8 !important;
+      background: #5558D9 !important;
       color: #0F172A !important;
     }
     .send-btn:disabled, .composer-send:disabled {
@@ -2662,12 +2659,12 @@
     .msg-ctx-action { color: #F1F5F9 !important; }
     .msg-ctx-action + .msg-ctx-action { border-top-color: #334155 !important; }
     .msg-ctx-action:active { background: #334155 !important; }
-    .msg-ctx-action .msg-ctx-icon { color: #38BDF8 !important; }
+    .msg-ctx-action .msg-ctx-icon { color: #7C83FF !important; }
     .msg-ctx-action.danger { color: #F87171 !important; }
     .msg-ctx-action.danger .msg-ctx-icon { color: #F87171 !important; }
     .msg-ctx-action.cancel {
       background: #1E293B !important;
-      color: #38BDF8 !important;
+      color: #7C83FF !important;
       box-shadow: 0 8px 24px rgba(0,0,0,0.5) !important;
     }
     /* 선택 액션바 — 헤더 톤과 동일 #0F172A */
@@ -2693,21 +2690,21 @@
     }
     #msg-sel-bar .msg-sel-act.danger:active { background: rgba(248, 113, 113, 0.22) !important; }
     /* danger-strong (전체 지우기) 는 라이트와 동일 — 빨강 gradient */
-    /* Phase 6-U85 v7: 드롭다운 다크 — cyan accent (#38BDF8) 통일 */
+    /* Phase 6-U85 v7: 드롭다운 다크 — cyan accent (#7C83FF) 통일 */
     .header-menu-dropdown {
       background: #1E293B !important;
       border-color: #334155 !important;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
     }
-    .header-menu-item { color: #38BDF8 !important; }
-    .header-menu-item:active { background: rgba(56, 189, 248, 0.14) !important; }
+    .header-menu-item { color: #7C83FF !important; }
+    .header-menu-item:active { background: rgba(85, 88, 217, 0.14) !important; }
     .header-menu-item.danger { color: #F87171 !important; }
     .header-menu-item.danger:active { background: rgba(248, 113, 113, 0.14) !important; }
-    .header-menu-item .header-menu-icon { color: #38BDF8 !important; }
+    .header-menu-item .header-menu-icon { color: #7C83FF !important; }
     .header-menu-item.danger .header-menu-icon { color: #F87171 !important; }
     /* chip caret 다크 — cyan */
     .conn-indicator .conn-caret { color: #94A3B8 !important; }
-    .conn-indicator.ok .conn-caret { color: #38BDF8 !important; opacity: 0.85 !important; }
+    .conn-indicator.ok .conn-caret { color: #7C83FF !important; opacity: 0.85 !important; }
     /* 삭제 확인 모달 */
     #msg-del-confirm .msg-del-modal { background: #1E293B !important; box-shadow: 0 20px 48px rgba(0,0,0,0.6) !important; }
     #msg-del-confirm .msg-del-body { color: #F1F5F9 !important; }
@@ -2718,8 +2715,8 @@
       border-color: #334155 !important;
     }
     body.msg-sel-mode .msg-row[data-mid].msg-selected::before {
-      background: #38BDF8 !important;
-      border-color: #38BDF8 !important;
+      background: #5558D9 !important;
+      border-color: #7C83FF !important;
     }
     /* cyan 채움 위 흰 체크 마크 — 다크/라이트 동일 */
     /* Knock 카드 */

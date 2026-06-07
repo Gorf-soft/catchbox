@@ -1423,10 +1423,19 @@
           }
         }
 
-        // 일반 파일 stack — 항상 표시 (사진 묶음 여부와 무관)
+        // 일반 파일 stack — 영상이면 인라인 <video>, 아니면 파일 카드. (2026-06-07)
+        //   단일 영상은 위 분기에서 처리되지만, 영상+포스터/다중 첨부면 여기로 옴 → 인라인 처리 누락 fix.
         for (var jf = 0; jf < nonImgsM.length; jf++) {
           var nf = nonImgsM[jf];
-          htmlMix += _fileCard(nf.name, nf.size, nf.url || '');
+          var nfMime = (nf.mime || '').toLowerCase();
+          var nfName = (nf.name || '').toLowerCase();
+          var nfIsVideo = nfMime.indexOf('video/') === 0
+            || /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i.test(nfName);
+          if (nfIsVideo && nf.url) {
+            htmlMix += _videoSingle(nf.url, nf.name, nf.size);
+          } else {
+            htmlMix += _fileCard(nf.name, nf.size, nf.url || '');
+          }
         }
 
         htmlMix += '</div>';

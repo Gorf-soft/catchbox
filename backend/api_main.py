@@ -481,16 +481,59 @@ async def main_chat_video_info(request: Request, rel: str = Query(""), path: str
             pass
         candidates.append(Path(rel))   # rel 이 이미 절대/완전경로인 경우
     it = None
+    matched_path = None
     for cand in candidates:
         try:
             it = idx.get_item_by_path(str(cand))
         except Exception:
             it = None
         if it:
+            matched_path = cand
             break
     if not it or it.get("type") != "video":
         return {"ok": False, "error": "not_found"}
-    return {"ok": True, "id": it["id"], "needsTranscode": _needs_transcode(it)}
+    nt = _needs_transcode(it)
+    # 🔴 2026-06-07: vcodec 미상(예: v12 vcodec 리셋 후 미스캔)이면 파일을 직접 probe 해
+    #   HEVC 여부를 즉시 판별 → PC 채팅 HEVC 영상이 mpv 로 승격 못 되고 <video>(소리만)로
+    #   남던 회귀 fix. vcodec 가 채워지면 다음부터는 probe 없이 바로 판별.
+    if nt is None and matched_path is not None:
+        try:
+            from backend.exif_backfill import extract_video_meta
+            vc = ((extract_video_meta(matched_path) or {}).get("vcodec") or "").lower()
+            if vc:
+                nt = vc not in _NATIVE_VIDEO_CODECS
+        except Exception:
+            pass
+    return {"ok": True, "id": it["id"], "needsTranscode": nt}
+
+
+@router.get("/main/chat-thumb")
+async def main_chat_thumb(request: Request, path: str = Query("")):
+    """🔵 2026-06-07: 채팅 영상(인덱스에 없는 절대경로) 첫 프레임 포스터 — 채팅 즉시성.
+    경로 해시로 캐시(한 번 만들면 다음부터 즉시). HEVC 포함 ffmpeg 가 디코드."""
+    if not path:
+        return JSONResponse({"ok": False, "error": "no_path"}, status_code=400)
+    src = Path(path)
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    try:
+        import hashlib
+        from backend.api_share_video import _ffmpeg_paths, _build_sprite
+        from backend.api_share import _serve_thumb_file
+        ffmpeg, _ = _ffmpeg_paths()
+        if not ffmpeg:
+            return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
+        cache_dir = _hub_cache_dir(request)
+        key = hashlib.sha1(str(src).encode("utf-8", "ignore")).hexdigest()[:16]
+        poster = cache_dir / f"chat_{key}.poster.webp"
+        if not poster.is_file():
+            built = await asyncio.to_thread(_build_sprite, ffmpeg, src, poster, 1.0)
+            if not built or not poster.is_file():
+                return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
+        return _serve_thumb_file(poster)
+    except Exception as e:
+        logger.debug("chat-thumb failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "error"}, status_code=404)
 
 
 async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True):
@@ -942,23 +985,30 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
 
 
 @router.post("/main/play-native")
-async def main_play_native(request: Request, id: int = Body(..., embed=True),
-                           rect: list = Body(None, embed=True)):
+async def main_play_native(request: Request, id: int = Body(None, embed=True),
+                           rect: list = Body(None, embed=True),
+                           path: str = Body("", embed=True)):
     """🔴 영상 클릭 → libmpv(인프로세스)로 캐치박스 창 _rect 영역_ 에 임베드 재생.
     rect=[x,y,w,h] 물리px (영상 영역 = 컨트롤바 위). mpv=GPU 하드웨어 디코드, 변환 0.
+    id = hub 아이템 / path = 인덱스에 없는 절대경로(채팅 영상 등) 직접 재생.
     played=False (libmpv 없음/실패) → 프론트가 기존 transcode 폴백."""
-    idx = _get_index(request)
-    it = idx.get_item(id)
-    if not it:
-        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
-    if it.get("type") != "video":
-        return JSONResponse({"ok": False, "error": "not_video"}, status_code=400)
-    src = Path(it["path"])
+    rot = 0
+    if path:
+        # 🔵 2026-06-07: 채팅 영상 등 인덱스에 없는 파일 — 절대경로 직접 재생(PC 채팅 전부 mpv).
+        src = Path(path)
+    else:
+        idx = _get_index(request)
+        it = idx.get_item(id) if id is not None else None
+        if not it:
+            return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+        if it.get("type") != "video":
+            return JSONResponse({"ok": False, "error": "not_video"}, status_code=400)
+        src = Path(it["path"])
+        rot = int(it.get("rotation") or 0)
     if not src.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
     try:
         from backend import native_player
-        rot = int(it.get("rotation") or 0)
         ok = await asyncio.to_thread(native_player.play, str(src), rect, rot)
     except Exception:
         logger.debug("[mpv] play-native error", exc_info=True)
