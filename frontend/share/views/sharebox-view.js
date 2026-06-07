@@ -9,6 +9,7 @@
 import { apiClient } from "../core/api-client.js";
 
 let _container = null;
+let _tab = "manual";   // manual=내 공유 / auto=자동 하이라이트(스토리 컬렉션)
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -36,7 +37,10 @@ async function _render() {
   let data = { shares: [] };
   try { data = await apiClient.listShares(); }
   catch (e) { console.warn("[sharebox] load failed", e); }
-  const shares = (data && data.shares) || [];
+  const all = (data && data.shares) || [];
+  const manual = all.filter(s => !s.isAuto);
+  const auto = all.filter(s => s.isAuto);
+  const shares = _tab === "auto" ? auto : manual;
 
   const cards = shares.map(s => {
     const pub = !!s.isPublic;
@@ -58,13 +62,22 @@ async function _render() {
     </div>`;
   }).join("");
 
+  const emptyMsg = _tab === "auto"
+    ? "자동 하이라이트가 아직 없어요.<br>사진 타임라인의 <b>추억 카드</b>를 열면 여기 모여요."
+    : "아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.";
   _container.innerHTML = `
     <div class="sb-view">
       <div class="sb-head"><h2 class="sb-title">🔗 공유박스</h2></div>
-      <div class="sb-list">${cards || `<div class="sb-empty">아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.</div>`}</div>
+      <div class="sb-tabs">
+        <button class="sb-tab${_tab === "manual" ? " on" : ""}" data-tab="manual" type="button">내 공유 ${manual.length}</button>
+        <button class="sb-tab${_tab === "auto" ? " on" : ""}" data-tab="auto" type="button">✨ 자동 하이라이트 ${auto.length}</button>
+      </div>
+      <div class="sb-list">${cards || `<div class="sb-empty">${emptyMsg}</div>`}</div>
       <div class="sb-foot">🔒 비공개 = 같은 Wi-Fi 에서만 · 🌐 공개 = 외부 인터넷에서도 열려요 · 삭제해도 원본은 그대로.</div>
     </div>`;
   _bind();
+  _container.querySelectorAll(".sb-tab").forEach(b =>
+    b.addEventListener("click", () => { _tab = b.dataset.tab; _render(); }));
 }
 
 function _openQr(key, name, opts) {

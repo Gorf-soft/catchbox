@@ -86,7 +86,7 @@ def _place_key(lat, lon):
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 13
+    SCHEMA_VERSION = 14
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -176,7 +176,8 @@ class HubIndex:
                     expires_at       INTEGER,                     -- Unix 만료시각, null=무제한
                     max_access_count INTEGER,                     -- 접근 횟수 제한, null=무제한
                     allow_upload     INTEGER NOT NULL DEFAULT 0,  -- 📤 게스트 올리기 허용
-                    require_otp      INTEGER NOT NULL DEFAULT 0   -- 🔔 접속 승인(노크)
+                    require_otp      INTEGER NOT NULL DEFAULT 0,  -- 🔔 접속 승인(노크)
+                    is_auto          INTEGER NOT NULL DEFAULT 0   -- 자동생성(하이라이트) — 관리목록에서 '자동' 탭으로 분리
                 )
             """)
             c.execute("""
@@ -352,6 +353,21 @@ class HubIndex:
                 logger.info("hub_index v13: place_key set for %s GPS items", n)
             except Exception as e:
                 logger.debug("hub_index migrate v13 populate place_key skip: %s", e)
+        if from_version < 14:
+            # 2026-06-07: 하이라이트 자동 공유 = is_auto 마커 → 관리목록서 '자동' 탭 분리(삭제 X).
+            try:
+                c.execute("ALTER TABLE shares ADD COLUMN is_auto INTEGER NOT NULL DEFAULT 0")
+            except Exception as e:
+                logger.debug("hub_index migrate v14 add is_auto skip: %s", e)
+            try:
+                # 기존에 무작위 키로 쌓인 하이라이트 공유들을 _이름 패턴_ 으로 마킹.
+                n = c.execute(
+                    "UPDATE shares SET is_auto=1 WHERE COALESCE(is_auto,0)=0 AND "
+                    "(name LIKE '%월%일의 추억' OR name LIKE '%년%월 최고의 사진')"
+                ).rowcount
+                logger.info("hub_index v14: marked %s legacy highlight shares as auto", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v14 mark highlight skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -393,18 +409,26 @@ class HubIndex:
             cur = c.execute("DELETE FROM sources WHERE id=?", (source_id,))
             return cur.rowcount
 
+    def rename_source(self, source_id: int, label: str) -> int:
+        """소스 라벨만 변경(항목·캐시·공유박스 보존). 기본 폴더를 옮길 때 옛 폴더를
+        _일반 소스로 강등_(삭제 X)하는 데 사용 — C:\\ 항목 보존."""
+        with self._conn() as c:
+            cur = c.execute("UPDATE sources SET label=? WHERE id=?",
+                            (str(label or "폴더"), source_id))
+            return cur.rowcount
+
     def touch_source_scanned(self, source_id: int) -> None:
         with self._conn() as c:
             c.execute("UPDATE sources SET last_scanned_at=? WHERE id=?",
                       (int(time.time()), source_id))
 
     # ── 공유박스 (2026-06-02) — 담기로 모은 가상 묶음 = 공유 단위 ──
-    def create_share(self, key: str, name: str, item_ids: list) -> int:
+    def create_share(self, key: str, name: str, item_ids: list, is_auto: bool = False) -> int:
         now = int(time.time())
         nm = (name or "").strip() or "공유박스"
         with self._conn() as c:
-            cur = c.execute("INSERT INTO shares (key, name, created_at) VALUES (?,?,?)",
-                            (key, nm, now))
+            cur = c.execute("INSERT INTO shares (key, name, created_at, is_auto) VALUES (?,?,?,?)",
+                            (key, nm, now, 1 if is_auto else 0))
             sid = int(cur.lastrowid)
             if item_ids:
                 c.executemany(

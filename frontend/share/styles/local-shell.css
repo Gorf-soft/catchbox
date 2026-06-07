@@ -691,8 +691,11 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
   min-height: 100vh; background: var(--rail-bg); color: var(--rail-text);
   padding: 28px clamp(16px, 4vw, 48px) 48px; box-sizing: border-box;
 }
-.sb-head { margin-bottom: 20px; }
+.sb-head { margin-bottom: 14px; }
 .sb-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; color: var(--rail-active-text); }
+.sb-tabs { display: flex; gap: 6px; margin-bottom: 16px; }
+.sb-tab { border: 0; background: rgba(127,127,127,.12); color: var(--rail-sub, #999); font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
+.sb-tab.on { background: rgba(127,127,127,.26); color: inherit; }
 .sb-list { display: flex; flex-direction: column; gap: 8px; max-width: 880px; }
 .sb-card {
   display: flex; align-items: center; gap: 14px;

@@ -1030,8 +1030,12 @@ async function _hlOpen(storyId) {
   if (!st) return;
   let key = _hlShareKeys[storyId];
   if (!key) {
+    // 🔴 자동 공유박스 — 스토리당 고정 키(hl_)로 1개만 재사용(무한 중복 방지). 관리목록 '자동' 탭.
     try {
-      const r = await apiClient.createShare(st.title, st.itemIds);
+      const r = await (await fetch("/api/main/highlight-share", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storyId, name: st.title, ids: st.itemIds }),
+      })).json();
       if (r && r.ok && r.key) { key = r.key; _hlShareKeys[storyId] = key; }
     } catch (e) {}
   }

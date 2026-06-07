@@ -45,22 +45,35 @@ def register_default_sources(index) -> list[dict]:
     valid_paths = {p for p, _ in pairs}
     default_labels = {DEFAULT_INBOX_FOLDER_NAME, DEFAULT_CHAT_FOLDER_NAME}
 
-    # 🔴 칸5-S-3 (싱글톤 이동, 사용자 결정): 받은파일함/채팅 = _하나의 역할_.
-    #   경로를 바꾸면 옛 경로의 기본 소스를 _제거_(이동) → 항상 현재 저장경로 하나씩.
-    #   🔴 원본 파일은 디스크에 그대로 (인덱스에서만 내림 — 갤러리에서 빠짐).
+    # 🔴 기본 폴더(받은파일함/채팅)를 옮겼을 때 옛 경로 소스 처리 (2026-06-07 사용자 결정 개정):
+    #   - 옛 폴더가 _아직 존재_(C:\ 등 연결됨) → 삭제 X, _일반 폴더로 강등_(라벨만 변경).
+    #     → 항목·썸네일/클립 캐시·EXIF·즐겨찾기·_공유박스 참조_ 전부 보존. id 안 바뀜.
+    #     (기본 폴더 변경 = '새 파일 저장 위치만' 바뀜. 옛 사진은 갤러리에 그대로 남음.)
+    #   - 옛 폴더가 _사라짐_(외장하드 분리/폴더 삭제) → 기존처럼 제거(정리).
+    #   ⚠️ 옛 동작(무조건 remove_source)은 한 번의 폴더 변경으로 캐시·공유박스를 통째로
+    #      날려 재생성/파손을 유발 → 폐기.
     try:
         for s in index.get_sources():
             if s.get("label") in default_labels and s.get("path") not in valid_paths:
-                index.remove_source(s["id"])
-                logger.info("[hub] 기본 소스 이동 — 옛 경로 인덱스 제거: %s (%s)",
-                            s.get("path"), s.get("label"))
+                old_path = s.get("path") or ""
+                if old_path and Path(old_path).is_dir():
+                    index.rename_source(s["id"], Path(old_path).name)
+                    logger.info("[hub] 기본 폴더 이동 — 옛 경로 _보존(강등)_: %s (%s→일반)",
+                                old_path, s.get("label"))
+                else:
+                    index.remove_source(s["id"])
+                    logger.info("[hub] 기본 폴더 이동 — 옛 경로 _사라짐_ 정리: %s (%s)",
+                                old_path, s.get("label"))
     except Exception as e:
-        logger.warning("[hub] 기본 소스 싱글톤 정리 실패: %s", e)
+        logger.warning("[hub] 기본 소스 이동 처리 실패: %s", e)
 
     registered = []
     for folder, label in pairs:
         try:
             sid = index.add_source(folder, label)
+            # 예전에 강등됐던 폴더를 다시 기본으로 지정한 경우 라벨 복원(add_source=INSERT OR IGNORE).
+            try: index.rename_source(sid, label)
+            except Exception: pass
             registered.append({"id": sid, "label": label, "path": folder})
             logger.info("[hub] default source #%s %s: %s", sid, label, folder)
         except Exception as e:

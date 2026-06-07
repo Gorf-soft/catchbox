@@ -1874,6 +1874,24 @@ async def main_share_create(request: Request, name: str = Body(""), ids: list = 
     return {"ok": True, "id": sid, "key": key, "count": len(ids or [])}
 
 
+@router.post("/main/highlight-share")
+async def main_highlight_share(request: Request, storyId: str = Body(...),
+                               name: str = Body(""), ids: list = Body(default=[])):
+    """하이라이트 카드 → _자동_ 공유박스. 스토리당 고정 키(hl_)로 1개만 재사용(무한 중복 방지).
+    is_auto=1 로 표시 → 공유박스 관리목록에서 '자동' 탭으로 분리(삭제 X, 컬렉션 보존)."""
+    idx = _get_index(request)
+    safe = "".join(ch for ch in str(storyId) if ch.isalnum() or ch in "_-")[:48]
+    if not safe:
+        import secrets
+        safe = secrets.token_hex(4)
+    key = "hl_" + safe
+    existing = idx.get_share_by_key(key)
+    if existing:
+        return {"ok": True, "key": key, "id": existing["id"], "reused": True}
+    sid = idx.create_share(key, name, [int(i) for i in (ids or [])], is_auto=True)
+    return {"ok": True, "key": key, "id": sid}
+
+
 @router.get("/main/share/list")
 async def main_share_list(request: Request):
     """공유박스 목록 (이름·항목수·표지·생성시각)."""
@@ -1890,6 +1908,7 @@ async def main_share_list(request: Request):
             "isPublic": bool(s.get("is_public")),   # 칸5-B: 공개/비공개
             "hasPassword": bool(s.get("password")),   # 칸5-D
             "allowUpload": bool(s.get("allow_upload")),
+            "isAuto": bool(s.get("is_auto")),   # 자동생성(하이라이트) — 관리 탭 분리
         })
     return {"ok": True, "shares": out}
 
