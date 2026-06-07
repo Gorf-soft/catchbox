@@ -58,73 +58,45 @@ async function _pickFolder() {
 
 export const importView = {
   async mount(container, state, params = {}) {
-    let empty = !!params.empty;
-    // 칸5-S-4: 가져오기 메뉴로 들어와도 허브가 전역 0개면 히어로 노출 (첫인상 일관).
-    if (!empty) {
-      try { const m = await apiClient.getMeta(); if ((m.total || 0) === 0) empty = true; }
-      catch (_) {}
-    }
     _navActive("import");
-    // 🔴 칸5-S-4 (2026-06-04): 첫 인상 = 히어로/튜토리얼 (보여줄 사진 0개일 때).
-    const heroHtml = empty ? `
-        <div class="ivh-hero">
-          <div class="ivh-badge">CatchBox</div>
-          <h1 class="ivh-headline">내 PC가,<br>우리 가족의 클라우드</h1>
-          <p class="ivh-tagline">사진·영상·파일을 폰과 PC 사이로 1초 만에.<br>무제한 · 무압축 · 무광고 — 내 컴퓨터가 곧 서버.</p>
-          <div class="ivh-features">
-            <div class="ivh-feat"><span class="ivh-feat-ico">📱</span><div class="ivh-feat-t">폰↔PC 1초 전송</div><div class="ivh-feat-d">10코어 가속, 원본 그대로</div></div>
-            <div class="ivh-feat"><span class="ivh-feat-ico">🔗</span><div class="ivh-feat-t">공유박스</div><div class="ivh-feat-d">링크로 가족·친구와 · 비번·올리기</div></div>
-            <div class="ivh-feat"><span class="ivh-feat-ico">💬</span><div class="ivh-feat-t">채팅</div><div class="ivh-feat-d">나에게 보내기처럼 빠른 메모·파일</div></div>
-          </div>
-        </div>` : "";
+    // 🔵 2026-06-07: 가져오기 메뉴 = 항상 텔레그램식 QR 화면. 첫 사용자 온보딩도 동일(옛 ivh- 히어로 폐기).
     container.innerHTML = `
-      <div class="iv-root${empty ? " iv-onboarding" : ""}">
-        ${heroHtml}
-        <div class="iv-head">
-          <div class="iv-title">${empty ? "지금 시작하기" : "캐치박스에 추가하기"}</div>
-          <div class="iv-sub">폰에서 보내거나 · 끌어다 놓거나 · 폴더를 연결하세요</div>
-        </div>
-        <div class="iv-cards">
-          <div class="iv-card iv-qr">
-            <div class="iv-card-title">📱 폰에서 가져오기</div>
-            <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
-            <div class="iv-card-sub">같은 Wi-Fi 에서 폰 카메라로 스캔</div>
-            <div class="iv-qr-url"></div>
-            <button class="iv-copy-btn" type="button">URL 복사</button>
-          </div>
-          <div class="iv-card iv-drop" id="iv-drop">
-            <div class="iv-drop-ico">📂</div>
-            <div class="iv-card-title">끌어다 놓기 · 폴더 선택</div>
-            <div class="iv-card-sub">사진·파일·폴더를 창에 끌어다 놓거나<br>아래 버튼으로 폴더를 연결하세요</div>
-            <button class="iv-folder-btn" type="button">폴더 선택</button>
+      <div class="iv-root">
+        <div class="iv-tg">
+          <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
+          <h2 class="iv-tg-title">QR 코드로 가져오기</h2>
+          <ol class="iv-steps">
+            <li><span class="iv-step-n">1</span><span class="iv-step-t">폰에서 카메라를 열어주세요</span></li>
+            <li><span class="iv-step-n">2</span><span class="iv-step-t">같은 Wi-Fi에서 위 QR 코드를 스캔하세요</span></li>
+            <li><span class="iv-step-n">3</span><span class="iv-step-t">폰에서 가져올 사진 폴더를 선택하세요</span></li>
+          </ol>
+          <div class="iv-folder-links" role="button" tabindex="0">
+            <span class="iv-folder-lead">내 컴퓨터에서 가져오기도 가능해요</span>
+            <span class="iv-folder-link">드래그 앤 드롭 또는 폴더 선택</span>
           </div>
         </div>
       </div>`;
 
-    // QR 로드 + URL 복사
-    let _qrUrl = "";
+    // QR 이미지만 로드 — raw IP/URL 텍스트·복사 버튼 없음(선택지 없이 QR 스캔만 유도).
     (async () => {
       try {
         const r = await fetch("/api/mobile/qrcode-info", { cache: "no-store" });
         const j = await r.json();
         const img = container.querySelector(".iv-qr-img");
         if (img) img.src = j.qr_image_url || "/api/mobile/qrcode";
-        _qrUrl = j.url || "";
-        const u = container.querySelector(".iv-qr-url");
-        if (u) u.textContent = _qrUrl;
       } catch (e) {
         const img = container.querySelector(".iv-qr-img");
         if (img) img.src = "/api/mobile/qrcode";
       }
     })();
-    const copyBtn = container.querySelector(".iv-copy-btn");
-    if (copyBtn) copyBtn.addEventListener("click", async () => {
-      if (!_qrUrl) { _toast("주소를 불러오는 중…"); return; }
-      try { await navigator.clipboard.writeText(_qrUrl); _toast("주소를 복사했어요"); }
-      catch (e) { _toast("복사 실패 — 주소를 길게 눌러 복사하세요"); }
-    });
 
-    container.querySelector(".iv-folder-btn").addEventListener("click", _pickFolder);
+    const folderLinks = container.querySelector(".iv-folder-links");
+    if (folderLinks) {
+      folderLinks.addEventListener("click", _pickFolder);
+      folderLinks.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); _pickFolder(); }
+      });
+    }
     // 🔴 드래그앤드롭은 _창 전체_ 에서 pywebview(Python)가 실제 OS 경로로 처리(path-only).
     //   여기 브라우저 File 기반 드롭은 경로를 못 얻어 폐기 — local-shell 오버레이 + main.py 핸들러.
   },
