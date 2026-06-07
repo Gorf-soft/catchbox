@@ -64,7 +64,8 @@ export const importView = {
       <div class="iv-root">
         <div class="iv-tg">
           <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
-          <h2 class="iv-tg-title">QR 코드로 가져오기</h2>
+          <h2 class="iv-tg-title">폰 사진을 PC로 가져오기</h2>
+          <p class="iv-tg-sub">같은 Wi-Fi에서 원본 그대로 빠르게 · 앱·로그인 없음</p>
           <ol class="iv-steps">
             <li><span class="iv-step-n">1</span><span class="iv-step-t">폰에서 카메라를 열어주세요</span></li>
             <li><span class="iv-step-n">2</span><span class="iv-step-t">같은 Wi-Fi에서 위 QR 코드를 스캔하세요</span></li>

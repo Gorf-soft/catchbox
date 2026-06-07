@@ -83,7 +83,10 @@ async function _renderRoot() {
     <div class="bx-view">
       <div class="bx-head">
         <h2 class="bx-title">📦 내 박스</h2>
-        <button class="bx-add" id="bx-add" type="button">＋ 폴더 추가</button>
+        <div class="bx-head-acts">
+          <button class="bx-import" id="bx-import" type="button">⬆ 폰에서 가져오기</button>
+          <button class="bx-add" id="bx-add" type="button">＋ 폴더 추가</button>
+        </div>
       </div>
       <div class="bx-list">${rows || `<div class="bx-empty">등록된 폴더가 없어요.<br>＋ 폴더 추가로 시작해 보세요.</div>`}</div>
       <div class="bx-foot">폴더는 경로만 연결돼요 (복사 0, 원본 그대로). 연결 해제해도 원본 파일은 안 지워져요.</div>
@@ -93,6 +96,10 @@ async function _renderRoot() {
 
 function _bindRoot() {
   _container.querySelector("#bx-add")?.addEventListener("click", _pickFolder);
+  // 폰에서 가져오기 → 가져오기 메뉴로 이동 (사이드바 nav 클릭 = active + 뷰 전환)
+  _container.querySelector("#bx-import")?.addEventListener("click", () => {
+    document.querySelector('.cbx-nav-item[data-id="import"]')?.click();
+  });
   _container.querySelectorAll(".bx-folder").forEach(row => {
     row.addEventListener("click", (e) => {
       if (e.target.closest(".bx-rm") || e.target.closest(".bx-share")) return;

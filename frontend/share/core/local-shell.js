@@ -29,7 +29,7 @@ const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 const NAV_TOP = [
   { id: "recent", ico: "🕘", label: "최근",   filter: { type: "media", view: "recent" } },
   { id: "import", ico: "⬆", label: "가져오기", view: "import" },   // 온보딩/가져오기 페이지
-  { id: "chat",   ico: "💬", label: "채팅",    view: "chat" },
+  { id: "chat",   ico: "💬", label: "나에게 보내기", view: "chat" },
 ];
 const NAV_GALLERY = [
   { id: "photo", ico: "📷", label: "사진", filter: { type: "media", view: "taken" } },   // 사진+영상, 촬영일 타임라인 (구글포토식, 2026-06-05)
@@ -40,11 +40,11 @@ const NAV_GALLERY = [
 const NAV_COLLECT = [
   { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true, type: "media" } },
   { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
-  { id: "box",      ico: "📦", label: "내 박스",   view: "box" },
 ];
-// 하단 한 줄(설정/삭제함)
+// 하단 한 줄(설정/내박스/삭제함 — 네이버 마이박스식 3버튼, 2026-06-08)
 const BOTTOM_ROW = [
   { id: "settings", ico: "⚙", label: "설정" },
+  { id: "box",      ico: "📦", label: "내박스", view: "box" },
   { id: "trash",    ico: "🗑", label: "삭제함", filter: { view: "trash" } },
 ];
 // 전체 메뉴(이벤트 배선용 — import/settings 는 팝오버라 별도)
@@ -589,8 +589,9 @@ export function installLocalShell() {
   const row = document.createElement("div");
   row.className = "cbx-bottom-row";
   const settingsBtn = _navItem({ id: "settings", ico: "⚙", label: "설정" });
+  const boxBtn = _navItem(BOTTOM_ROW.find(x => x.id === "box"));
   const trashBtn = _navItem(BOTTOM_ROW.find(x => x.id === "trash"));
-  row.append(settingsBtn, trashBtn);
+  row.append(settingsBtn, boxBtn, trashBtn);
 
   bottom.append(storage, row);
 

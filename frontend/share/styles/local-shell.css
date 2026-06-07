@@ -177,9 +177,54 @@ body.cbx-local ::-webkit-scrollbar-thumb { background: #2c2c30; border-radius: 6
 body.cbx-local ::-webkit-scrollbar-thumb:hover { background: #3c3c42; }
 body.cbx-local ::-webkit-scrollbar-corner { background: #000; }
 body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
-#cbx-chat-host.show { display: block; }
-#cbx-chat-host > .cv-iframe { width: 100%; height: 100%; }
+/* 🔵 2026-06-07: 채팅 2단 — 좌측 대화(iframe) + 우측 상시 연결 패널(cv-rail). */
+#cbx-chat-host.show { display: flex; }
+#cbx-chat-host > .cv-iframe { flex: 1 1 auto; min-width: 0; width: auto; height: 100%; }
 .cv-iframe { display: block; width: 100%; height: 100vh; border: 0; }
+
+/* 우측 상시 패널 — 좌측 사이드바와 같은 톤(의도된 패널 구분). 폰 연결 QR 영구 노출. */
+.cv-rail {
+  flex: 0 0 300px; height: 100%; box-sizing: border-box;
+  background: transparent;                       /* 🔵 채팅(host) 배경과 동일 → 경계 이질감 제거 */
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--rail-text);
+  padding: 18px 22px; overflow-y: auto;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+}
+body.cbx-local[data-hub-theme="light"] .cv-rail { border-left-color: rgba(0, 0, 0, 0.08); }
+/* 상태바 — 모바일 히어로식 원형 배지 + 같은 레벨 무채색 휴지통 */
+.cvr-statusbar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 14px; }
+.cvr-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border-radius: 999px; background: rgba(127, 127, 127, 0.10); border: 1px solid var(--rail-border);
+  font-size: 12px; font-weight: 700; color: var(--rail-sub); white-space: nowrap;
+}
+.cvr-wifi { width: 14px; height: 14px; color: var(--rail-sub); flex: 0 0 auto; }
+.cvr-dot { width: 8px; height: 8px; border-radius: 999px; background: #6B7280; flex: 0 0 auto; transition: background .2s; }
+.cvr-dot.on { background: #22C55E; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16); }
+.cvr-chip.on .cvr-status-txt { color: var(--rail-text); }
+.cvr-trash {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 999px; padding: 0; flex: 0 0 auto;
+  background: rgba(127, 127, 127, 0.10); border: 1px solid var(--rail-border);
+  color: var(--rail-sub); cursor: pointer;   /* 무채색 — 삭제 빨강 금지 */
+}
+.cvr-trash:hover { color: var(--rail-text); background: rgba(127, 127, 127, 0.18); }
+.cvr-trash svg { width: 15px; height: 15px; display: block; }
+
+/* QR — 항상 노출(접기 없음). 흰 배경 최소화(눈부심 ↓). */
+.cvr-qrwrap { margin-top: 4px; background: #fff; border-radius: 10px; padding: 5px; width: 158px; height: 158px; display: flex; align-items: center; justify-content: center; }
+.cvr-qr { width: 100%; height: 100%; object-fit: contain; }
+
+/* 이용방법 카드(글씨 포함 일러스트) — 하단 모음 */
+.cvr-cards { margin-top: auto; padding-top: 20px; width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.cvr-card { width: 100%; border-radius: 12px; display: block; }
+/* 테마별 카드 — 다크=흰글씨 이미지 / 라이트=검정글씨 이미지(*2) */
+.cvr-card-light { display: none; }
+body.cbx-local[data-hub-theme="light"] .cvr-card-dark { display: none; }
+body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
+/* 좁은 창에서는 레일 숨김(대화 우선) */
+@media (max-width: 900px) { .cv-rail { display: none; } }
 
 /* ── 📦 내 박스 (출처 목록, 평면 — 2026-06-02) ── */
 .cbx-box-view {
@@ -512,6 +557,7 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 .iv-qrbox { background: #fff; border-radius: 24px; padding: 16px; width: 280px; height: 280px; display: flex; align-items: center; justify-content: center; }
 .iv-qrbox img { width: 100%; height: 100%; object-fit: contain; }
 .iv-tg-title { margin: 28px 0 0; font-size: 20px; font-weight: 600; color: var(--rail-text); }
+.iv-tg-sub { margin: 8px 0 0; font-size: 12.5px; color: var(--rail-sub); line-height: 1.5; }
 .iv-steps {
   list-style: none; margin: 24px 0 0; padding: 0;
   display: flex; flex-direction: column; gap: 20px;
@@ -558,8 +604,11 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 .cbx-drop-inner { display: none; }   /* 점선 박스/문구 제거 */
 
 /* 하단 한 줄: [설정][삭제함] 나란히 (마이박스식) */
-.cbx-bottom-row { display: flex; gap: 4px; }
-.cbx-bottom-row .cbx-nav-item { flex: 1 1 0; min-width: 0; }
+.cbx-bottom-row { display: flex; gap: 2px; }
+/* 🔵 2026-06-08: 3버튼(설정/내박스/삭제함) 라벨 안 잘리게 컴팩트 (네이버 마이박스 톤). */
+.cbx-bottom-row .cbx-nav-item { flex: 1 1 0; min-width: 0; justify-content: center; gap: 5px; padding: 8px 2px; font-size: 12px; }
+.cbx-bottom-row .cbx-nav-ico { width: auto; font-size: 15px; }
+.cbx-bottom-row .cbx-nav-label { flex: 0 0 auto; overflow: visible; white-space: nowrap; }
 body.cbx-rail-collapsed .cbx-bottom-row { flex-direction: column; gap: 0; }
 
 /* 패널 */
@@ -725,9 +774,13 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 .sb-set-err { min-height: 16px; font-size: 12px; color: #e06666; margin: 8px 0 0; }
 
 /* 칸5-S-5: 내 박스 = 탐색기 드릴다운 (네이버 마이박스식) */
-.bx-view { padding: 20px 24px 90px; max-width: 980px; }
-.bx-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.bx-view { padding: 20px 24px 90px; }   /* 🔵 2026-06-08: max-width 제거 → 본문 전체 폭 채움 */
+.bx-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; }
 .bx-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; color: var(--rail-active-text); }
+.bx-head-acts { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.bx-import { height: 34px; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--rail-border); background: transparent; color: var(--rail-text); transition: background .12s ease; }
+.bx-import:hover { background: var(--rail-hover-bg); }
 .bx-add { height: 34px; padding: 0 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
   border: 1px solid var(--rail-active-text); background: var(--rail-active-text); color: var(--rail-bg); transition: filter .12s ease; }
 .bx-add:hover { filter: brightness(1.08); }

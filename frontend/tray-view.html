@@ -55,11 +55,11 @@
     --cb-line-soft:     rgba(148, 163, 184, 0.14);
     --cb-line-strong:   rgba(148, 163, 184, 0.35);
     /* 액센트 (Cyan) */
-    --cb-accent:        #38BDF8;
-    --cb-accent-deep:   #22D3EE;
-    --cb-accent-ink:    #67E8F9;
-    --cb-accent-soft:   rgba(56, 189, 248, 0.18);
-    --cb-accent-wash:   rgba(56, 189, 248, 0.08);
+    --cb-accent:        #5558D9;
+    --cb-accent-deep:   #4648C4;
+    --cb-accent-ink:    #7C83FF;
+    --cb-accent-soft:   rgba(85, 88, 217, 0.18);
+    --cb-accent-wash:   rgba(85, 88, 217, 0.08);
     /* 상태 */
     --cb-success:       #22C55E;
     --cb-success-deep:  #16A34A;
@@ -92,11 +92,11 @@
     --cb-line:          #DDE3EA;
     --cb-line-soft:     #E5E7EB;
     --cb-line-strong:   #C5CDD9;
-    --cb-accent:        #2563EB;
-    --cb-accent-deep:   #1E40AF;
-    --cb-accent-ink:    #1D4ED8;
-    --cb-accent-soft:   #DBEAFE;
-    --cb-accent-wash:   #EFF6FF;
+    --cb-accent:        #5558D9;
+    --cb-accent-deep:   #4648C4;
+    --cb-accent-ink:    #4648C4;
+    --cb-accent-soft:   #EEF0FF;
+    --cb-accent-wash:   #EEF0FF;
     --cb-success:       #16A34A;
     --cb-success-deep:  #15803D;
     --cb-warn:          #D97706;
@@ -832,8 +832,9 @@
   .tl-thumb-grid.single .tl-thumb-cell img { max-height: 40vh; }
   /* 발신 카드 배경 — 라이트웜톤(#fff7e0) → System Blue wash */
   .chat-bubble.tl-bubble {
-    background: #eff6ff;
-    border-color: #bfdbfe;
+    background: #EEF0FF;
+    border-color: #D4D7F5;
+    color: #1a1d21;
     position: relative;  /* Phase 6-U86 v3: .msg-time-overlay absolute 컨텍스트 */
   }
   /* Phase 6-U87 v4 (2026-05-27): 모바일과 _완전 통일_ — 좌하단 꼬리.
@@ -2553,9 +2554,9 @@
   :root[data-theme="dark"] .chat-row.right .chat-bubble,
   :root[data-theme="dark"] .chat-bubble.user,
   :root[data-theme="dark"] .tl-bubble {
-    background: #0F172A !important;
-    border: 1px solid rgba(56, 189, 248, 0.22) !important;
-    color: var(--cb-ink) !important;
+    background: rgba(85, 88, 217, 0.18) !important;
+    border: 1px solid rgba(124, 131, 255, 0.32) !important;
+    color: #F1F5F9 !important;
   }
   /* tl-body / tl-file-card — 파일 카드 변형 (exe/svg/pdf 등 메시지) */
   :root[data-theme="dark"] .tl-body,

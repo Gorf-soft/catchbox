@@ -79,8 +79,8 @@ def _timeline_path() -> Path:
 _THUMB_DIR_NAME = "catchlink_thumbs"
 # 2026-05-23: JPEG 240px → WebP 400px (share_files 와 동일 사양).
 # 400px 는 모바일 retina 그리드/앨범 모달 모두에서 선명. WebP q78 ≈ JPEG q85 화질 + 30% 절약.
-_THUMB_MAX_DIM = 400
-_THUMB_QUALITY = 78
+_THUMB_MAX_DIM = 1280   # 🔵 2026-06-08: 무손실 고해상 — 스크린샷/글씨 선명(LAN이라 용량 무관)
+_THUMB_QUALITY = 78     # (lossless 사용 시 무시됨, 폴백용 유지)
 _THUMB_TOKEN_RE = _re_thumb.compile(r'^[A-Za-z0-9_\-]{1,64}$')
 
 
@@ -122,7 +122,8 @@ def _encode_thumb(img) -> Optional[bytes]:
         elif img.mode != "RGB":
             img = img.convert("RGB")
         out = io.BytesIO()
-        img.save(out, "WEBP", quality=_THUMB_QUALITY, method=4)
+        # 🔵 2026-06-08: 무손실 WebP — 스크린샷·글씨가 손실 압축에서 뭉개지던 것 해결.
+        img.save(out, "WEBP", lossless=True, quality=100, method=4)
         return out.getvalue()
     except Exception:
         logger.debug("thumb encode failed", exc_info=True)
@@ -242,27 +243,8 @@ async def catchlink_thumb_by_msg(msg_id: str, idx: int):
         from PIL import Image, ImageOps, ImageFile
         ImageFile.LOAD_TRUNCATED_IMAGES = True
 
-        # Strategy 1: EXIF 내장 썸네일 (DSLR/폰 사진 대부분 보유, 매우 빠름).
-        try:
-            with Image.open(lp) as img:
-                exif = img.getexif()
-                thumbdata = exif.get_thumbnail() if exif else None
-                if thumbdata and len(thumbdata) > 1000:
-                    thumb_img = Image.open(io.BytesIO(thumbdata))
-                    if thumb_img.size[0] >= 160:
-                        try:
-                            thumb_img = ImageOps.exif_transpose(thumb_img)
-                        except Exception:
-                            pass
-                        thumb = _encode_thumb(thumb_img)
-                        if thumb:
-                            cached.write_bytes(thumb)
-                            return FileResponse(str(cached), media_type="image/webp",
-                                                headers=cache_headers)
-        except Exception:
-            pass
-
-        # Strategy 2: 풀 디코딩 (EXIF 썸네일 없거나 너무 작음).
+        # 🔵 2026-06-08: EXIF 내장 썸네일(작은 손실 jpg ~160px)은 건너뜀 —
+        #   무손실 고해상 우선(스크린샷·글씨 선명). 풀 디코딩 → 무손실 WebP.
         with Image.open(lp) as img:
             try:
                 img = ImageOps.exif_transpose(img)
