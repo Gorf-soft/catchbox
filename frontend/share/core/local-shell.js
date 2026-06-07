@@ -678,7 +678,12 @@ export function installLocalShell() {
     _lastRescan = now;
     try {
       const r = await apiClient.rescan();
-      if (r && r.changed && !document.querySelector(".fs-root")) {
+      // 🔵 2026-06-08: 채팅 뷰면 격자(최근)로 끊지 않음 — 채팅 첨부 사진이 채팅 폴더에
+      //   인덱싱돼도 '나에게 보내기'를 벗어나 최근으로 튀던 버그 fix. (채팅 첨부 = 라이브러리 도착 아님)
+      //   nav active(동기 설정) + stateStore.view(비동기) 둘 다 확인 → 포커스 레이스 방지.
+      const _chatActive = !!aside.querySelector('.cbx-nav-item[data-id="chat"]')?.classList.contains("is-active");
+      if (r && r.changed && !document.querySelector(".fs-root")
+          && !_chatActive && stateStore.get("view") !== "chat") {
         await viewRouter.switch("grid");
       }
     } catch (e) { /* 무시 */ }
