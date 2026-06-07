@@ -8,10 +8,10 @@
       --cm-sub:         #94A3B8;
       --cm-line:        rgba(148, 163, 184, 0.22);
       --cm-line-soft:   rgba(148, 163, 184, 0.14);
-      --cm-amber:       #38BDF8;
-      --cm-amber-deep:  #22D3EE;
-      --cm-amber-ink:   #67E8F9;
-      --cm-amber-wash:  rgba(56, 189, 248, 0.08);
+      --cm-amber:       #5558D9;
+      --cm-amber-deep:  #4648C4;
+      --cm-amber-ink:   #7C83FF;
+      --cm-amber-wash:  rgba(85, 88, 217, 0.08);
       --cm-success:     #22C55E;
       --cm-danger:      #F87171;
       --cm-ease:        cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -109,7 +109,7 @@
     }
     .card-receive:active {
       transform: scale(0.99);
-      background: rgba(56, 189, 248, 0.14);
+      background: rgba(85, 88, 217, 0.14);
     }
     .card-receive .icon {
       font-size: 42px;
@@ -332,7 +332,7 @@
       cursor: pointer; margin-bottom: 10px; text-align: left;
       transition: background 120ms var(--cm-ease), transform 120ms var(--cm-ease);
     }
-    .chooser-item:active { background: #1E293B; transform: scale(0.99); border-color: rgba(56,189,248,.38); }
+    .chooser-item:active { background: #1E293B; transform: scale(0.99); border-color: rgba(85,88,217,.45); }
     .chooser-item .chi-icon {
       flex: 0 0 44px; width: 44px; height: 44px; border-radius: 14px;
       display: grid; place-items: center;
@@ -416,7 +416,7 @@
       height: 100%;
       width: 0%;
       background: linear-gradient(90deg, var(--cm-amber), var(--cm-amber-deep));
-      box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+      box-shadow: 0 0 6px rgba(85, 88, 217, 0.35);
       border-radius: 3px;
       transition: width 80ms linear;
     }
@@ -438,7 +438,7 @@
     }
     .cm-upload-bar {
       height: 100%; width: 0%;
-      background: linear-gradient(90deg, #38BDF8, #22D3EE, #22C55E);
+      background: #5558D9;
       border-radius: 999px;
       transition: width 160ms var(--cm-ease);
     }
@@ -579,11 +579,11 @@
     }
     .folder-modal .fm-action-btn:active { transform: scale(0.98); }
     .folder-modal .fm-action-btn.primary {
-      background: rgba(56, 189, 248, 0.14);
+      background: rgba(85, 88, 217, 0.14);
       border-color: var(--cm-amber);
       color: var(--cm-amber);
     }
-    .folder-modal .fm-action-btn.primary:active { background: rgba(56, 189, 248, 0.22); }
+    .folder-modal .fm-action-btn.primary:active { background: rgba(85, 88, 217, 0.22); }
     .folder-modal .fm-action-btn[disabled] {
       opacity: 0.4; cursor: not-allowed; pointer-events: none;
     }
