@@ -749,7 +749,7 @@ class HubIndex:
         else:
             label_col, sort_col = "taken_at", "COALESCE(taken_at, mtime)"
         sql = (f"SELECT id, type, width, height, duration, vcodec, "
-               f"is_favorite, {label_col} AS ts "
+               f"is_favorite, place_key, {label_col} AS ts "
                f"FROM items{wsql} ORDER BY {sort_col} DESC, id DESC")
         with self._conn() as c:
             return [dict(r) for r in c.execute(sql, params).fetchall()]

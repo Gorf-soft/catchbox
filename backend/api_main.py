@@ -430,6 +430,7 @@ async def main_photo_skeleton(
         "t": r["ts"] or 0, "duration": r["duration"],
         "fav": bool(r["is_favorite"]),
         "nt": _needs_transcode({"type": r["type"], "vcodec": r["vcodec"]}),
+        "pk": r["place_key"],
     } for r in rows]
     return {"ok": True, "items": items, "total": len(items)}
 

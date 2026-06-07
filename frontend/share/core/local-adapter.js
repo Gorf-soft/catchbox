@@ -150,6 +150,7 @@ export function installLocalAdapter() {
       addedAt: taken ? undefined : it.t,
       isFavorite: !!it.fav,
       needsTranscode: it.nt,
+      placeKey: it.pk || null,   // GPS ~1km 격자(내부 그룹핑용). null=위치없음.
     }));
   };
 

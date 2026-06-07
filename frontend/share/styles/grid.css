@@ -408,3 +408,27 @@
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .gv-hl-sub { font-size: 12px; opacity: 0.92; margin-top: 2px; text-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+
+/* ── 구글식 패킹 (촬영일 타임라인 전용, .gv-packed) ────────────────
+   적은 날(1줄)은 콘텐츠 너비로 줄어 한 줄에 여러 날 나란히, 많은 날은 풀폭=자기 줄.
+   월 divider 는 full-width(flex-basis:100%) → 5월/6월 절대 안 섞임. 최근(added) 모드엔 미적용. */
+.gv-grid.gv-packed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  gap: 16px 26px;   /* 줄간격 / 🔴 블록(=다른 날) 사이 가로 간격 넓게 → 날짜 경계 구분 */
+}
+.gv-grid.gv-packed > .gv-month {
+  flex: 0 0 100%;
+  width: 100%;
+  padding: 22px 2px 0;
+}
+.gv-grid.gv-packed > .gv-month:first-child { padding-top: 4px; }
+.gv-grid.gv-packed > .gv-hl { flex: 0 0 100%; width: 100%; }   /* 하이라이트 카드 줄 = 자기 줄 */
+.gv-grid.gv-packed > .gv-sec { width: auto; }
+.gv-grid.gv-packed .gv-sec-head {
+  font-size: 12px; font-weight: 600;
+  padding: 0 2px 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}

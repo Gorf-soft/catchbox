@@ -78,6 +78,7 @@ let _onResize = null;
 let _virtual = false;          // 이번 mount 가 가상 모드인지
 let _io = null;                // 섹션 가시성 감시 (지연 렌더/언렌더)
 let _sections = [];            // [{sec, grid, items, boxes, rendered}]
+let _packed = false;           // 🔴 구글식 패킹(촬영일 모드만) — 블록을 콘텐츠 너비로 flex-wrap
 let _sectionByEl = null;       // sec element → 섹션 객체
 let _scroller = null;          // 스크롤 컨테이너(null=뷰포트)
 let _scrubberEl = null;        // 연도/월 스크러버 레일
@@ -637,22 +638,32 @@ function _buildSkeletonSections(container, list) {
   _sections = [];
   const mode = _groupMode();
   const monthDividers = (mode === "taken");
+  // 🔴 구글식 패킹 = 촬영일 모드만. 최근(added)은 같은날 빡빡해서 제외(사용자 결정).
+  _packed = (mode === "taken");
+  gridEl.classList.toggle("gv-packed", _packed);
   const opts = _layoutOpts(_getStableGridWidth(gridEl));
 
-  let lastMonthKey = null, curSec = null, curItems = null, curLabel = null, curStart = 0;
+  let lastMonthKey = null, curSec = null, curItems = null, curLabel = null, curStart = 0, curPlace = null;
   const flush = () => {
     if (!curSec) return;
     const result = justifiedLayout(curItems.map(_dimsOf), opts);
     const grid = curSec.querySelector(".gv-sec-grid");
     grid.style.height = result.containerHeight + "px";
+    if (_packed) {   // 블록을 _콘텐츠 너비_ 로 → 적은 날은 좁아져 한 줄에 여러 날 패킹.
+      let w = 0;
+      for (const b of result.boxes) { const e = b.x + b.w; if (e > w) w = e; }
+      w = Math.ceil(w);
+      grid.style.width = w + "px";
+      curSec.style.width = w + "px";
+    }
     _sections.push({ sec: curSec, grid, items: curItems, boxes: result.boxes, rendered: false, startIndex: curStart });
   };
   list.forEach((p, i) => {
     const ts = _tsOf(p, mode);
     if (monthDividers) {
       const mk = _monthKey(ts);
-      if (mk !== lastMonthKey) {
-        flush(); curSec = null; curLabel = null;
+      if (mk !== lastMonthKey) {   // 월 경계 = full-width divider → 5월/6월 절대 안 섞임.
+        flush(); curSec = null; curLabel = null; curPlace = null;
         const md = document.createElement("div");
         md.className = "gv-month";
         md.dataset.mk = mk;
@@ -662,7 +673,10 @@ function _buildSkeletonSections(container, list) {
       }
     }
     const label = _dateLabel(ts, mode);
-    if (!curSec || curLabel !== label) {
+    // 장소 경계: _둘 다 위치값이 있고 다를 때만_ 분리(위치 없는 사진은 가르지 않음).
+    const place = _packed ? (p.placeKey || null) : null;
+    const placeBreak = _packed && curPlace && place && place !== curPlace;
+    if (!curSec || curLabel !== label || placeBreak) {
       flush();
       curSec = document.createElement("div");
       curSec.className = "gv-sec";
@@ -670,8 +684,9 @@ function _buildSkeletonSections(container, list) {
       curSec.innerHTML = `<div class="gv-sec-head"><span class="gv-sec-day">${_esc(label)}</span>` +
         `<span class="gv-sec-loc"></span></div><div class="gv-sec-grid"></div>`;
       gridEl.appendChild(curSec);
-      curLabel = label; curItems = []; curStart = i;
+      curLabel = label; curItems = []; curStart = i; curPlace = place;
     }
+    if (place) curPlace = place;   // 블록의 '알려진 장소' 갱신(다음 장소 경계 판정용)
     curItems.push(p);
   });
   flush();
@@ -726,6 +741,13 @@ function _relayoutVirtual() {
     const result = justifiedLayout(s.items.map(_dimsOf), opts);
     s.boxes = result.boxes;
     s.grid.style.height = result.containerHeight + "px";
+    if (_packed) {
+      let w = 0;
+      for (const b of result.boxes) { const e = b.x + b.w; if (e > w) w = e; }
+      w = Math.ceil(w);
+      s.grid.style.width = w + "px";
+      s.sec.style.width = w + "px";
+    }
     if (s.rendered) {
       const cells = s.grid.children;
       for (let i = 0; i < cells.length; i++) {
