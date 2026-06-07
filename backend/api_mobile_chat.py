@@ -699,6 +699,9 @@ async def mobile_chat_upload(request: Request):
     files = form.getlist("files")
     if not files:
         return {"success": False, "error": "파일이 없습니다."}
+    # 🔴 원본 파일 날짜 (2026-06-08) — files 와 _같은 순서_ 의 평행 리스트.
+    #   저장 후 mtime 을 되돌려 '오늘'/연속촬영 오인 버그 해결.
+    lm_list = form.getlist("last_modified")
 
     session_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -737,7 +740,7 @@ async def mobile_chat_upload(request: Request):
     client_names = []  # Phase 6-U80: 원본 client 이름 보존 (frontend 매칭용)
     CHUNK_SIZE = 16 * 1024 * 1024  # 16MB
 
-    for f in files:
+    for i, f in enumerate(files):
         if not hasattr(f, "filename") or not f.filename:
             continue
         orig_client_name = f.filename  # _safe_filename 변환 전 원본 보존
@@ -761,6 +764,13 @@ async def mobile_chat_upload(request: Request):
             except Exception:
                 pass
             continue
+        # 🔴 원본 날짜 복원 (2026-06-08): 저장 직후, rescan 전에 mtime 되돌림.
+        try:
+            from backend.uploader import apply_original_mtime
+            lm = lm_list[i] if i < len(lm_list) else None
+            apply_original_mtime(target, lm)
+        except Exception:
+            logger.debug("[mobile-chat] mtime restore skip", exc_info=True)
         saved_count += 1
         total_size += fsize
         mime = _guess_mime(target.name)

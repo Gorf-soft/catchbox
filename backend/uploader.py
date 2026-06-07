@@ -40,6 +40,30 @@ logger = logging.getLogger("catchbox.uploader")
 
 
 # ---------------------------------------------------------------------------
+# 원본 파일 날짜 보존 (2026-06-08) — 전송 시 mtime 이 "지금"으로 찍혀 사진이 전부
+#   '오늘'로 뜨고, 같은 시각이라 연속촬영(버스트)으로 오인되던 버그 해결.
+#   클라이언트가 보낸 File.lastModified(ms)로 저장본 mtime 을 되돌린다.
+#   → hub_scan 의 taken_at=mtime 이 _원본 날짜_(메신저 저장 사진=다운로드 시각,
+#     카메라 사진=EXIF 백필이 다시 촬영일로 정밀화) 가 되어 타임라인 위치가 맞아진다.
+# ---------------------------------------------------------------------------
+def apply_original_mtime(path, last_modified_ms) -> bool:
+    """저장된 파일의 mtime/atime 을 클라이언트 원본 lastModified(ms)로 설정.
+    값이 없거나 비합리적(2001년 이전 / 미래)이면 건드리지 않음. 성공 시 True."""
+    try:
+        if last_modified_ms in (None, "", 0, "0"):
+            return False
+        ts = float(last_modified_ms) / 1000.0
+        # sanity: 2001-01-01 ~ 지금+1일 사이만 (잘못된 0/음수/먼 미래 차단)
+        if ts < 978_307_200 or ts > time.time() + 86_400:
+            return False
+        os.utime(str(path), (ts, ts))
+        return True
+    except Exception:
+        logger.debug("[uploader] apply_original_mtime skip: %s", path, exc_info=True)
+        return False
+
+
+# ---------------------------------------------------------------------------
 # 파일명 / 폴더명 sanitize — 기존 api_mobile_chat.py 에서 이식 (동일 동작 보장)
 # ---------------------------------------------------------------------------
 
@@ -215,6 +239,7 @@ class _FileSlot:
     received_chunks: set = field(default_factory=set)  # {chunk_index}
     total_chunks: int = 0
     chunk_size: int = DEFAULT_STREAM_CHUNK
+    last_modified: float = 0   # client File.lastModified(ms) — 저장 후 원본 날짜 복원용
 
 
 class UploadSession:
@@ -242,7 +267,8 @@ class UploadSession:
         self._lock = asyncio.Lock()
 
     def register_file(self, file_id: str, filename: str, expected_size: int,
-                      total_chunks: int, chunk_size: int = DEFAULT_STREAM_CHUNK) -> None:
+                      total_chunks: int, chunk_size: int = DEFAULT_STREAM_CHUNK,
+                      last_modified: float = 0) -> None:
         """upload start 시 한 파일을 슬롯에 등록."""
         self.files[file_id] = _FileSlot(
             file_id=file_id,
@@ -250,6 +276,7 @@ class UploadSession:
             expected_size=expected_size,
             total_chunks=total_chunks,
             chunk_size=chunk_size,
+            last_modified=last_modified or 0,
         )
         self.last_activity = time.time()
 
@@ -368,6 +395,10 @@ class UploadSession:
                 pass
             return {"ok": False, "error": "size_mismatch",
                     "expected": slot.expected_size, "got": total_written}
+
+        # 🔴 원본 파일 날짜 복원 (2026-06-08) — concat 으로 새로 쓴 파일 mtime=지금 이므로
+        #   클라이언트 lastModified 로 되돌림. 이후 rescan 의 taken_at=mtime 이 원본 날짜가 됨.
+        apply_original_mtime(final_path, slot.last_modified)
 
         # 임시 chunk 파일 cleanup (해당 파일만 — 다른 file_id 는 그대로)
         for idx in range(slot.total_chunks):

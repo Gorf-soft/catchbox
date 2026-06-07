@@ -377,6 +377,9 @@
         this.onFileDone({ file, ok: false, error: e });
         return;
       }
+      // 원본 파일 날짜 (2026-06-08) — 어떤 빌더를 쓰든 중앙에서 1개 부착.
+      //   서버가 저장 후 mtime 을 되돌려 '오늘'/연속촬영 오인 버그 해결.
+      try { formData.append('last_modified', String(file.lastModified || 0)); } catch (_) {}
 
       const total = file.size || 0;
       // 워커 활동 시각화 — 새 task 시작 알림 (slot 점유)
@@ -480,6 +483,8 @@
         }
         return;
       }
+      // 원본 파일 날짜 (2026-06-08) — files 와 _같은 순서_ 로 평행 부착(서버가 인덱스로 매칭).
+      try { for (const f of files) formData.append('last_modified', String(f.lastModified || 0)); } catch (_) {}
 
       // 묶음 총 bytes
       let totalBytes = 0;
@@ -598,6 +603,7 @@
           size: file.size,
           total_chunks,
           chunk_size: initChunkSize,
+          last_modified: file.lastModified || 0,   // 원본 날짜 보존 (2026-06-08)
         }],
       };
       let json;

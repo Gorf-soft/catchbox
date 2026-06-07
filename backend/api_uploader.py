@@ -58,6 +58,7 @@ class StartFileInfo(BaseModel):
     size: int          # 클라이언트 측 전체 파일 크기 (검증용)
     total_chunks: int  # 클라이언트가 쪼갠 chunk 개수
     chunk_size: int = 16 * 1024 * 1024  # 기본 16MB
+    last_modified: float = 0  # File.lastModified(ms) — 저장 후 원본 날짜 복원용 (2026-06-08)
 
 
 class StartRequest(BaseModel):
@@ -343,6 +344,7 @@ async def upload_start(req: StartRequest, request: Request):
             expected_size=fi.size,
             total_chunks=fi.total_chunks,
             chunk_size=fi.chunk_size,
+            last_modified=getattr(fi, "last_modified", 0) or 0,
         )
         file_ids[fi.filename] = file_id
 
