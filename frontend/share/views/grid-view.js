@@ -146,12 +146,47 @@ function _monthLabel(tsSec) {
   if (isNaN(d.getTime())) return "날짜 미상";
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
 }
+// ── 연속촬영(버스트) 그룹핑 ──────────────────────────────────────
+//   촬영시각(takenAt, 초 해상도)이 거의 붙어있는 사진 run 을 1개 커버로 접음.
+//   백엔드 0변경 — 스켈레톤 리스트를 클라에서 묶기만. 촬영일(taken) 모드 전용
+//   (최근=추가순이라 연속 프레임이 리스트상 인접하지 않음 → 묶지 않음).
+const _BURST_GAP_SEC = 1.2;   // 인접 프레임 촬영시각 간격 임계(초). EXIF=초 해상도라 보통 0~1.
+const _BURST_MIN = 4;         // 최소 묶음 장수(이하면 그냥 개별 표시).
+function _groupBursts(list, mode) {
+  if (mode !== "taken" || !Array.isArray(list) || list.length < _BURST_MIN) return list;
+  const out = [];
+  let i = 0;
+  while (i < list.length) {
+    const a = list[i];
+    if (a && a.type !== "video" && Number(a.takenAt) > 0) {
+      let j = i + 1;
+      while (j < list.length) {
+        const prev = list[j - 1], cur = list[j];
+        if (!cur || cur.type === "video" || !(Number(cur.takenAt) > 0)) break;
+        if (Math.abs(Number(cur.takenAt) - Number(prev.takenAt)) > _BURST_GAP_SEC) break;
+        j++;
+      }
+      const runLen = j - i;
+      if (runLen >= _BURST_MIN) {
+        const members = list.slice(i, j);
+        // 커버 = run 의 첫 프레임(표시 순). _burst 에 전체 멤버 보존(뷰어 스코프용).
+        out.push({ ...members[0], _burst: members, _burstCount: runLen });
+        i = j;
+        continue;
+      }
+    }
+    out.push(a);
+    i++;
+  }
+  return out;
+}
+
 // 한 셀 HTML — _appendCells / prependItems 공용.
 function _cellHtml(p, token, key, selected, selectMode) {
   const thumbUrl = p.type === "video"
     ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
     : apiClient.getThumbUrl(token, key, p.path, 800);
-  return thumbGridCell.render({ photo: p, thumbUrl, selected, selectMode });
+  return thumbGridCell.render({ photo: p, thumbUrl, selected, selectMode, burstCount: (p._burst ? p._burst.length : 0) });
 }
 // 컨테이너(.gv-grid) 안의 모든 날짜 섹션 격자 재배치 (리사이즈/복원).
 function _relayoutAll(gridEl) {
@@ -516,8 +551,6 @@ function _bindCells(gridEl, state) {
       }
       // 영상도 사진처럼 _풀스크린 뷰어_ 로 진입 (뷰어가 영상이면 mpv 임베드 재생).
       //   → 사진·영상 통합 네비게이션(다음/이전) + 좌상단 ← 로 닫기.
-      const all = (window._gridState || []).map(p => p.id);
-      const idx = all.indexOf(photoId);
       // 풀스크린 닫고 돌아올 때 현재 위치로 복귀하도록 스냅샷 저장.
       _savedSnapshot = {
         photos: (window._gridState || []).slice(),
@@ -526,6 +559,14 @@ function _bindCells(gridEl, state) {
         scroll: window.scrollY || window.pageYOffset || 0,
       };
       const { viewRouter } = await import("../core/view-router.js");
+      // 연속촬영 커버 클릭 = 그 묶음만 뷰어로 스코프(params.items) → 격자 목록 안 건드림.
+      const cover = (window._gridState || []).find(x => String(x.id) === String(photoId));
+      if (cover && Array.isArray(cover._burst) && cover._burst.length > 1) {
+        viewRouter.switch("fullscreen", { items: cover._burst, startIdx: 0, returnView: "grid" });
+        return;
+      }
+      const all = (window._gridState || []).map(p => p.id);
+      const idx = all.indexOf(photoId);
       viewRouter.switch("fullscreen", { startIdx: Math.max(0, idx) });
     });
   });
@@ -913,9 +954,11 @@ async function _mountLocal(container, state, params = {}) {
     </div>`;
 
   // 스켈레톤(전체 목록) 1회 로드 → 페이징 없음. 풀스크린도 이 전체 목록으로 네비.
-  let list = [];
-  try { list = await apiClient.getSkeleton(); }
+  let raw = [];
+  try { raw = await apiClient.getSkeleton(); }
   catch (e) { console.warn("[grid] skeleton load failed", e); }
+  // 연속촬영 묶음 = 커버 1장으로 접어서 격자/네비/스크럽 모두 동일 목록 사용(인덱스 정합).
+  const list = _groupBursts(raw, _groupMode());
   window._gridState = list;
   state.set({ photos: list, hasMore: false, scrollDirection: "idle" });
 

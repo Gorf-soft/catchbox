@@ -247,6 +247,39 @@
   text-shadow: 0 1px 2px rgba(0,0,0,0.5);
 }
 
+/* 연속촬영(버스트) 묶음 — 커버 우상단 스택 배지(장수). 구글 포토식. */
+.gv-burst-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px 2px 5px;
+  border-radius: 10px;
+  z-index: 2;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+}
+.gv-burst-badge svg { display: block; opacity: 0.95; }
+/* 묶음 힌트 — 우상단에 살짝 쌓인 종이 느낌(셀 안쪽이라 clip 안전). */
+.gv-cell.is-burst::before {
+  content: "";
+  position: absolute;
+  top: 0; right: 0;
+  width: 0; height: 0;
+  border-style: solid;
+  border-width: 0 22px 22px 0;
+  border-color: transparent rgba(0,0,0,0.28) transparent transparent;
+  z-index: 1;
+  pointer-events: none;
+}
+
 /* 선택 모드 체크박스 */
 .gv-check {
   position: absolute;

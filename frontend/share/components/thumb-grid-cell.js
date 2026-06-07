@@ -29,7 +29,7 @@ export const thumbGridCell = {
    * }} props
    * @returns {string} HTML
    */
-  render({ photo, thumbUrl, selected = false, selectMode = false }) {
+  render({ photo, thumbUrl, selected = false, selectMode = false, burstCount = 0 }) {
     const p = photo;
     const isVideo = p.type === "video";
     // 2026-05-30 (라이트 회귀): thumbUrl=null 이면 img 생략 — 영상 sprite 폐기 케이스.
@@ -38,11 +38,19 @@ export const thumbGridCell = {
       ? `<img loading="lazy" src="${_esc(thumbUrl)}" alt="" onerror="this.style.display='none';">`
       : '';
     const videoFailClass = (isVideo && !thumbUrl) ? 'is-sprite-fail' : '';
+    // 연속촬영(버스트) 묶음 = 스택 카드 + N 배지(구글 포토식). 클릭 시 멤버만 뷰어로.
+    const isBurst = burstCount > 1;
+    const burstBadge = isBurst
+      ? `<div class="gv-burst-badge" aria-hidden="true">` +
+        `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M4 8h12v12H4z" opacity=".55"/><path fill="currentColor" d="M8 4h12v12H8V4zm2 2v8h8V6h-8z"/></svg>` +
+        `<span>${burstCount}</span></div>`
+      : '';
     return `
-      <div class="gv-cell ${isVideo ? 'is-video' : ''} ${videoFailClass} ${selected ? 'is-selected' : ''}"
+      <div class="gv-cell ${isVideo ? 'is-video' : ''} ${videoFailClass} ${isBurst ? 'is-burst' : ''} ${selected ? 'is-selected' : ''}"
            data-photo-id="${_esc(p.id)}"
            data-path="${_esc(p.path)}">
         ${imgTag}
+        ${burstBadge}
         ${isVideo ? `<div class="gv-duration">${p.duration ? _fmtDuration(p.duration) + ' ' : ''}▶</div>` : ''}
         ${selectMode ? `<div class="gv-check" aria-hidden="true">${selected ? '✓' : ''}</div>` : ''}
       </div>
