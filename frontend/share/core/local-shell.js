@@ -304,6 +304,7 @@ function _bulkTrash() {
         const n = (r && r.count) || 0;
         shareCart.clear();
         _toast(`삭제함으로 옮겼어요 · ${n}개 (30일 보관)`);
+        try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 인덱스 변함 → 뷰 캐시 무효
         // 현재 뷰 새로고침 → 삭제된 항목 사라짐 (fullscreen 이면 격자로).
         const cur = stateStore.get("view");
         viewRouter.switch(cur && cur !== "fullscreen" ? cur : "grid");
@@ -682,6 +683,7 @@ export function installLocalShell() {
       //   인덱싱돼도 '나에게 보내기'를 벗어나 최근으로 튀던 버그 fix. (채팅 첨부 = 라이브러리 도착 아님)
       //   nav active(동기 설정) + stateStore.view(비동기) 둘 다 확인 → 포커스 레이스 방지.
       const _chatActive = !!aside.querySelector('.cbx-nav-item[data-id="chat"]')?.classList.contains("is-active");
+      if (r && r.changed) { try { window.cbxInvalidateGridCache?.(); } catch (_) {} }  // 인덱스 변함 → 뷰 캐시 무효
       if (r && r.changed && !document.querySelector(".fs-root")
           && !_chatActive && stateStore.get("view") !== "chat") {
         await viewRouter.switch("grid");
@@ -702,6 +704,7 @@ export function installLocalShell() {
   //   (창 숨김 시 프론트 setTimeout 이 throttle 돼 불안정 → 백엔드 디바운스로 옮김).
   window.cbxArrivalFlush = async () => {
     try { await apiClient.rescan(); } catch (e) { /* 무시 */ }
+    try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
     const f = getLocalFilter() || {};
     // 🔴 도착 후엔 '최근'(올린 순)으로 — 타임라인(촬영일순) 도입 후에도 새 사진이 _항상 위_ 에 떠서
     //   업로드 확인이 보장됨 (과거 사진 올려도 사라진 듯 보이지 않게).

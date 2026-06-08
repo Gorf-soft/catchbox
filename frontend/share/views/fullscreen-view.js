@@ -1259,6 +1259,7 @@ async function _onAction(act) {
     const inTrash = document.body.dataset.hubView === "trash";
     try {
       await apiClient.setHidden(p.id, !inTrash);   // 일반→숨김 / 삭제함→복구
+      try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 인덱스 변함 → 격자 캐시 무효(복귀 시 최신)
       _fsToast(inTrash ? "복구했어요" : "삭제함으로 옮겼어요 (30일 보관)");
       _removeCurrentAndAdvance();
     } catch (e) { console.warn("[fullscreen] trash failed", e); }
