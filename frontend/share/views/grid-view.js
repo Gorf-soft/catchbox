@@ -1079,6 +1079,11 @@ function _resumeLocal(container, state, sig, cached) {
   _savedSnapshot = null;
   container.innerHTML = "";
   container.appendChild(cached.root);   // detach 해 뒀던 .gv-root 통째 재부착(셀·리스너 유지)
+  // 🔄 img src 복원 — suspend 시 비워둔 src 를 다시 세팅. 브라우저 HTTP 캐시(max-age=86400)
+  //   히트 시 서버 요청 0 = 즉시 표시. DOM 구조·스크롤은 이미 보존돼 있어 레이아웃 렉 없음.
+  cached.root.querySelectorAll("img").forEach(img => {
+    if (img._cbxSrc !== undefined) { img.setAttribute("src", img._cbxSrc); delete img._cbxSrc; }
+  });
   // 글로벌 상태 복원
   window._gridState = cached.gridState;
   state.set({ photos: cached.gridState, hasMore: false, scrollDirection: "idle" });
@@ -1113,6 +1118,13 @@ function _suspendCurrentView() {
   let gridWidth = 0;
   try { const g = root.querySelector(".gv-grid"); if (g) gridWidth = _getStableGridWidth(g); } catch (_) {}
   const scroll = _scroller ? _scroller.scrollTop : (window.scrollY || 0);
+  // 🧹 GPU 텍스처 해제: detach 전 img.src 공백 처리 → Chromium 이 디코딩 비트맵 즉시 반환.
+  //   재개 시 로컬서버(localhost) 캐시 히트로 즉시 복원 — 체감 지연 없음.
+  //   사진 메뉴 300MB / 영상 메뉴 500MB 가 다른 메뉴 이동 후 회수 안 되던 문제 해결.
+  root.querySelectorAll("img").forEach(img => {
+    const s = img.getAttribute("src");
+    if (s) { img._cbxSrc = s; img.removeAttribute("src"); }
+  });
   root.remove();   // container 에서 분리 — DOM·이벤트리스너·렌더된 셀 모두 보존
   _viewCache.set(_curSig, {
     // 🔴 _curBuiltRev(빌드 시점) 사용 — 무효화 후 stale DOM 을 suspend 해도 옛 rev 로 저장
