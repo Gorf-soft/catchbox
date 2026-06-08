@@ -278,6 +278,17 @@
           var h = Math.floor(m / 60), mm = m % 60;
           return "남은 시간 " + h + "시간 " + mm + "분";
         }
+        // 2026-06-08: 완료 카드 소요시간 포맷 — 소수점 제거 + 분초 표기.
+        //   246초 → "4분 6초", 90초 → "1분 30초", 45초 → "45초", 60분 초과 → "61분"(시간단위 X).
+        function _fmtDuration(sec) {
+          sec = Math.round(sec || 0);
+          if (sec < 60) return sec + "초";
+          if (sec < 3600) {
+            var m = Math.floor(sec / 60), s = sec % 60;
+            return s ? (m + "분 " + s + "초") : (m + "분");
+          }
+          return Math.floor(sec / 60) + "분";
+        }
         // Phase 6-P3 fix (2026-05-25): share_files.js _showDoneReport 패턴 정확 답습.
         //   chunk 전송 끝 → finalizing=true 로 _이 화면 즉시 표시_ + "파일을 합치는 중"
         //   server concat 끝 → finalizing=false 로 _같은 화면_ 재호출 + "전송 완료"
@@ -329,7 +340,7 @@
             '<div class="sf-rep-stats" style="grid-template-columns: repeat(3, 1fr);">' +
               '<div class="sf-rep-stat"><span class="sf-rep-stat-label">📦 파일</span><span class="sf-rep-stat-value">' + savedCount + '개</span></div>' +
               '<div class="sf-rep-stat"><span class="sf-rep-stat-label">💾 용량</span><span class="sf-rep-stat-value">' + _fmtBytesInt(totalBytes) + '</span></div>' +
-              '<div class="sf-rep-stat"><span class="sf-rep-stat-label">⏱️ 시간</span><span class="sf-rep-stat-value">' + stats.elapsed.toFixed(1) + '초</span></div>' +
+              '<div class="sf-rep-stat"><span class="sf-rep-stat-label">⏱️ 시간</span><span class="sf-rep-stat-value">' + _fmtDuration(stats.elapsed) + '</span></div>' +
               skipCard +
             '</div>';
           upReport.classList.add("active");
@@ -602,6 +613,28 @@
             upMeta.textContent = pct + "% · " + _fmtEta(remaining, speed);
           }
 
+          // 2026-06-08: 모든 _바이트_ 전송 완료(네트워크 끝)인데 아직 안 끝난 파일이 있으면
+          //   = 50MB+ 청크 영상 concat(합치기) 진행 중 → "파일 합치는 중" 모달로 전환.
+          //   최종 "전송 완료" 카드/개수/시간은 onComplete(모든 concat 끝) 에서 확정.
+          //   🔴 옛 버그: onFileFinalizing(첫 청크 1개) 에서 완료 다이얼로그를 띄워 ~70%에
+          //      전송완료로 튀고, 시간이 청크 전송분 빠진 채 짧게(246초) 표시되던 문제.
+          function maybeShowMerging() {
+            if (finalizingShown) return;
+            if (totalBytes <= 0) return;
+            if (getLoaded() < totalBytes) return;        // 아직 전송 중
+            if ((completed + failed) >= n) return;        // 이미 다 끝남 → onComplete 가 최종 처리
+            finalizingShown = true;
+            if (sampler) { clearInterval(sampler); sampler = null; }
+            if (!transferEndedAt) transferEndedAt = Date.now();
+            var transferElapsed = (transferEndedAt - startTime) / 1000;
+            var avgSpeed = transferElapsed > 0 ? totalBytes / transferElapsed : 0;
+            var fixedMaxSpeed = (maxSpeed && maxSpeed > 0) ? maxSpeed : avgSpeed;
+            showDoneReport(n, totalBytes, {        // 모든 바이트 올라감 = n개 전송 완료, 합치는 중
+              elapsed: transferElapsed, maxSpeed: fixedMaxSpeed, avgSpeed: avgSpeed,
+              speedHistory: speedHistory, skippedCount: skippedCount || 0,
+            }, true);  // finalizing=true → "파일을 합치는 중입니다..."
+          }
+
           // 1초 속도 샘플링 (스파크라인용)
           var sampler = setInterval(function () {
             if (!uploadCtx || uploadCtx.aborted) return;
@@ -626,7 +659,8 @@
             uploadSessionId: uploadSessionId,
             singleFormBuilder: function (file, meta) {
               var fd = new FormData();
-              fd.append("files", file);
+              // 폴더 보내기 = webkitRelativePath 를 파일명으로 명시 → 서버가 하위폴더 복원.
+              fd.append("files", file, file.webkitRelativePath || file.name);
               if (meta.subfolder) fd.append("subfolder", meta.subfolder);
               fd.append("from_send", "1");
               fd.append("upload_session_id", uploadSessionId);
@@ -639,7 +673,10 @@
               var fd = new FormData();
               fd.append("from_send", "1");
               fd.append("upload_session_id", uploadSessionId);
-              for (var i = 0; i < files.length; i++) fd.append("files", files[i]);
+              // 폴더 보내기 = webkitRelativePath 를 파일명으로 명시 → 서버가 하위폴더 복원.
+              for (var i = 0; i < files.length; i++) {
+                fd.append("files", files[i], files[i].webkitRelativePath || files[i].name);
+              }
               return fd;
             },
             onProgress: function (info) {
@@ -660,6 +697,7 @@
                 transferEndedAt = Date.now();
               }
               updateUI(false);
+              maybeShowMerging();
             },
             onFileDone: function (info) {
               if (_sendCancelled || (uploadCtx && uploadCtx.aborted)) return;
@@ -681,41 +719,21 @@
                 transferEndedAt = Date.now();
               }
               updateUI(true);
+              maybeShowMerging();
             },
             // Phase 6-P3 fix (2026-05-25): share_files.js onFileFinalizing 패턴 정확 답습.
             //   chunk 전송 끝 → _완료 다이얼로그 자체_ 즉시 표시 (finalizing=true).
             //   _전송 중 화면에 메시지만 변경_ 옛 P3 폐기 — 사용자 의도와 다름.
             //   사용자: "업로드 완료 즉시 전송완료 팝업 + 속도 보이고, 초록 전송완료
             //   배지 자리에 '파일을 합치는 중' 표시되다가 _완료 배지_ 로 바뀌어야 한다"
+            // 2026-06-08 재설계: 청크 _1개_ 의 concat 진입(onFileFinalizing)에서 완료 화면을
+            //   띄우던 옛 로직 제거 — 여러 영상이 있으면 첫 영상에서 조기 완료로 튐.
+            //   "파일 합치는 중"은 _모든 바이트_ 전송 후(maybeShowMerging) 한 번만. 여기선
+            //   이 파일 바이트 완료만 확정하고 전체 완료 여부를 다시 점검.
             onFileFinalizing: function (info) {
               if (_sendCancelled || (uploadCtx && uploadCtx.aborted)) return;
-              if (finalizingShown) return;
-              finalizingShown = true;
-              if (sampler) { clearInterval(sampler); sampler = null; }
-              // Phase 6-U19 (2026-05-25): 네트워크 전송 종료 시점 고정. concat 시간 제외.
-              if (!transferEndedAt) transferEndedAt = Date.now();
-              var transferElapsed = (transferEndedAt - startTime) / 1000;
-              var avgSpeed = transferElapsed > 0 ? totalBytes / transferElapsed : 0;
-              // Phase 6-U52 (2026-05-26): 0.2초 이하 빠른 전송 시 maxSpeed 가
-              //   _한 번도 샘플링 안 됨_ (updateUI 가드: `elapsed > 0.2`) → 0 표시 버그.
-              //   작은 파일은 _전체가 한 순간_ 이므로 avg = max 로 보정.
-              var fixedMaxSpeed = (maxSpeed && maxSpeed > 0) ? maxSpeed : avgSpeed;
-              var stats = {
-                elapsed: transferElapsed,
-                maxSpeed: fixedMaxSpeed,
-                avgSpeed: avgSpeed,
-                speedHistory: speedHistory,
-                skippedCount: skippedCount || 0,
-              };
-              // 완료 다이얼로그 _즉시 표시_ + 상태 = "파일을 합치는 중입니다..."
-              //   chunk 전송 끝났으므로 _이 시점 success 카운트 +1_ 로 가정.
-              //   onFileDone 에서 concat 실패 시 정정.
-              showDoneReport(
-                (savedTotal + 1) || (completed + 1),
-                totalBytes,
-                stats,
-                true  // finalizing=true
-              );
+              if (info && info.file) fileSent.set(info.file, info.file.size || 0);
+              maybeShowMerging();
             },
             onComplete: function () {
               if (sampler) { clearInterval(sampler); sampler = null; }
@@ -726,18 +744,15 @@
               uploadCtx = null;
               if (ctxLocal && ctxLocal.aborted) return;
 
-              // Phase 6-U19 (2026-05-25): _네트워크 전송_ elapsed 만 사용 (concat 제외).
-              //   사용자 보고: 32초 전송 / concat 후 42.3초로 누적 / 평균 114→86.1 MB/s.
-              //   transferEndedAt 가 onFileFinalizing/onFileDone 에서 고정됨 → 그 값 사용.
-              if (!transferEndedAt) transferEndedAt = Date.now();
-              var transferElapsed = (transferEndedAt - startTime) / 1000;
-              var avgSpeed = transferElapsed > 0 ? totalBytes / transferElapsed : 0;
-              // Phase 6-U52 (2026-05-26): 0.2초 이하 빠른 전송 시 maxSpeed 가
-              //   _한 번도 샘플링 안 됨_ (updateUI 가드: `elapsed > 0.2`) → 0 표시 버그.
-              //   작은 파일은 _전체가 한 순간_ 이므로 avg = max 로 보정.
+              // 2026-06-08: 사용자 의도 = 화면에 보이는 _실제 총 소요시간_ (청크 전송 + concat
+              //   합치기까지 포함). 옛 U19 는 concat 제외라 27GB 전송이 6분인데 4분으로 짧게
+              //   나오던 문제 → 시작~완전완료(onComplete) 벽시계로 통일.
+              var realElapsed = (Date.now() - startTime) / 1000;
+              var avgSpeed = realElapsed > 0 ? totalBytes / realElapsed : 0;
+              // 0.2초 이하 빠른 전송 시 maxSpeed 미샘플링(0) → avg 로 보정.
               var fixedMaxSpeed = (maxSpeed && maxSpeed > 0) ? maxSpeed : avgSpeed;
               var stats = {
-                elapsed: transferElapsed,
+                elapsed: realElapsed,
                 maxSpeed: fixedMaxSpeed,
                 avgSpeed: avgSpeed,
                 speedHistory: speedHistory,

@@ -342,9 +342,21 @@ class UploadSession:
         # Phase 6-C10 Fix 1: subfolder 가 _다단계 경로_ (예: "엄마/제주여행") 일 수 있음.
         #   safe_folder_name 은 단일 레벨만 → safe_relative_dir 로 단계별 sanitize.
         #   share root escape 차단을 위해 resolve 후 relative_to 검증.
-        safe_name = safe_filename(slot.filename)
+        # 🔴 폴더 보내기(webkitdirectory): slot.filename 이 상대경로("폴더/파일")일 수 있음
+        #   → _하위 폴더_ 로 복원 (멀티파트 _resolve_rel_target 과 동일 정책). 2026-06-08.
+        #   이전엔 safe_filename 이 슬래시를 평면화 → 청크 영상이 폴더 무시하고 root 에 저장되던 버그.
+        _rel = (slot.filename or "").replace("\\", "/")
+        _parts = [p for p in _rel.split("/") if p not in ("", ".", "..")]
+        _base = _parts[-1] if _parts else slot.filename
+        _file_dirs = _parts[:-1]
+        safe_name = safe_filename(_base)
         safe_sub_path = safe_relative_dir(subfolder)
         save_dir = (self.target.root / safe_sub_path).resolve() if str(safe_sub_path) else self.target.root.resolve()
+        for _d in _file_dirs:
+            _sd = safe_folder_name(_d)
+            if _sd:
+                save_dir = save_dir / _sd
+        save_dir = save_dir.resolve()
         # share root escape 차단 (보안)
         try:
             save_dir.relative_to(self.target.root.resolve())

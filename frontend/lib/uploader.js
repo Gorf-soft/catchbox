@@ -599,7 +599,9 @@
         from_send: this.fromSend,
         upload_session_id: this.uploadSessionId || '',
         files: [{
-          filename: file.name,
+          // 폴더 보내기 = webkitRelativePath("폴더/파일") 를 파일명으로 → 서버가 하위폴더 복원.
+          //   (2026-06-08: 청크 영상이 폴더 무시하고 받은파일함 root 에 저장되던 버그 수정)
+          filename: file.webkitRelativePath || file.name,
           size: file.size,
           total_chunks,
           chunk_size: initChunkSize,
