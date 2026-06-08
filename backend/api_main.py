@@ -1713,6 +1713,16 @@ async def main_rescan(request: Request):
                 kwargs={"arrival_check": lambda: arrival_in_progress(_ast)},
                 name="preview-pregen-rescan", daemon=True,
             ).start()
+            # 🔴 새 도착분 그리드 썸네일 경량 prewarm (2026-06-08) — 최근 메뉴 즉시 캐시 히트.
+            #   단일 실행 락이라 중복 호출은 즉시 skip, 캐시된 항목은 빠르게 건너뜀(새 것만 생성).
+            from backend.thumb_prewarm import run_thumb_prewarm
+            threading.Thread(
+                target=run_thumb_prewarm,
+                args=(idx, _ast.data_dir),
+                kwargs={"stop_check": lambda: _ast.shutdown_event.is_set(),
+                        "arrival_check": lambda: arrival_in_progress(_ast)},
+                name="thumb-prewarm-rescan", daemon=True,
+            ).start()
     except Exception:
         logger.debug("[rescan] exif/pregen skipped", exc_info=True)
     return {

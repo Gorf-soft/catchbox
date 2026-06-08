@@ -1,0 +1,107 @@
+"""thumb_prewarm.py — 그리드 썸네일 _경량_ 사전 캐싱 (로컬 중심 속도 고도화, 2026-06-08).
+
+배경(사용자 결정):
+- 옛 prewarm(폐기) = 공유 게스트용 _eager 전체 처리_ + 영상 25프레임 hover 스프라이트 +
+  풀스크린 원본 캐싱 + _상시 감시_ → PC 버벅임·전송속도 절감. 공유 중심일 때 폐기.
+- 지금은 _로컬 중심_(로컬 80% / 공유 20%). 최근/사진/영상 메뉴가 매번 느리면 갤러리로서 실격.
+- 그래서 _그리드 썸네일만_ (작은 webp 1장/항목, 영상=포스터 1장) _1회_ 미리 만든다.
+
+설계(옛 실패 모드 회피):
+- 🔴 그리드 캐시 파일명 = `{id}.webp`(사진)/`{id}.poster.webp`(영상) = _메뉴·정렬 무관 동일_.
+  → added 순으로 _한 번만_ 돌면 사진·최근·영상 _전부_ 커버 (메뉴별 중복 0).
+- 단일 실행 락(중복 호출 즉시 skip), 이미 있으면 skip(빠른 stat), _생성했을 때만_ 디스크 양보,
+  전송 중이면 대기, 종료(stop_check) 시 즉시 중단. 1회 끝나면 멈춤(상시 감시 아님).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from pathlib import Path
+
+logger = logging.getLogger("catchbox.thumb")
+
+# 단일 실행 — 부팅/rescan/도착 후 여러 번 호출돼도 _하나만_ 돌게.
+_THUMB_PREWARM_LOCK = threading.Lock()
+
+
+def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=None) -> int:
+    """그리드 썸네일/영상 포스터를 added 내림차순으로 1패스 사전 생성. 반환 = 새로 만든 수."""
+    if not _THUMB_PREWARM_LOCK.acquire(blocking=False):
+        logger.debug("[thumb] prewarm already running — skip duplicate")
+        return 0
+    try:
+        return _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check)
+    except Exception:
+        logger.debug("[thumb] prewarm error", exc_info=True)
+        return 0
+    finally:
+        _THUMB_PREWARM_LOCK.release()
+
+
+def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check) -> int:
+    cache_dir = Path(data_dir) / "hub_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    from backend.api_share import _generate_image_thumb, _thumb_webp_path, _IMAGE_THUMB_MAX_W
+
+    try:
+        # 🔴 최근(added desc) 우선 = 가장 많이 쓰는 메뉴의 첫 화면부터 캐시.
+        #   같은 캐시 파일이라 사진/영상 메뉴도 자동 커버. 경량 컬럼만 필요하나 query_items 재사용.
+        rows = hub_index.query_items(types=["photo", "video"], order="added",
+                                     limit=1_000_000, offset=0)
+    except Exception:
+        logger.debug("[thumb] prewarm query failed", exc_info=True)
+        return 0
+
+    _ffmpeg = None
+    made = 0
+    checked = 0
+    for it in rows:
+        if stop_check and stop_check():
+            break
+        # 전송 중이면 디스크 경합 회피 — 끝날 때까지 대기.
+        while arrival_check and arrival_check():
+            if stop_check and stop_check():
+                return made
+            time.sleep(1.0)
+        try:
+            iid = it["id"]
+            typ = it.get("type")
+            abs_path = Path(it["path"])
+            if not abs_path.is_file():
+                continue
+            if typ == "video":
+                poster = cache_dir / f"{iid}.poster.webp"
+                if poster.is_file() and poster.stat().st_size > 0:
+                    continue
+                if _ffmpeg is None:
+                    try:
+                        from backend.api_share_video import _ffmpeg_paths
+                        _ffmpeg = _ffmpeg_paths()[0] or ""
+                    except Exception:
+                        _ffmpeg = ""
+                if not _ffmpeg:
+                    continue
+                from backend.api_share_video import _build_sprite
+                if _build_sprite(_ffmpeg, abs_path, poster, 1.0):
+                    made += 1
+                    time.sleep(0.02)
+            elif typ == "photo":
+                ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
+                lossless = (ext == "png")   # _serve_thumb 와 동일 규칙 (PNG=무손실 .ll)
+                cache_path = _thumb_webp_path(cache_dir / f"{iid}.jpg")
+                if lossless:
+                    cache_path = cache_path.with_name(cache_path.stem + ".ll" + cache_path.suffix)
+                if cache_path.is_file() and cache_path.stat().st_size > 0:
+                    continue
+                if _generate_image_thumb(abs_path, cache_path, _IMAGE_THUMB_MAX_W, lossless):
+                    made += 1
+                    time.sleep(0.015)   # 생성했을 때만 양보 (캐시 히트는 빠르게 스킵)
+        except Exception:
+            logger.debug("[thumb] prewarm item skip", exc_info=True)
+        checked += 1
+        if made and made % 300 == 0:
+            logger.info("[thumb] prewarm progress: %d generated (%d checked)", made, checked)
+    if made:
+        logger.info("[thumb] prewarm done: %d generated / %d items", made, checked)
+    return made

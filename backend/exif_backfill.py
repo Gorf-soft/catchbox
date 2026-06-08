@@ -28,6 +28,11 @@ logger = logging.getLogger("catchbox.exif")
 #   (없으면 rescan 마다 새 스레드 → ffmpeg 수십개 동시 실행 → CPU 병목. 2026-06-06 버그.)
 _PREGEN_RUN_LOCK = threading.Lock()
 
+# 🔴 backfill 단일 실행 보장 (2026-06-08) — 부팅 시 _hub_boot_scan(main.py) 과
+#   /main/rescan(프론트 로드) 이 _동시에_ run_exif_backfill 을 호출 → 같은 1456장 EXIF 를
+#   2배로 디스크에서 읽어 첫 화면 검은 1분. 비차단 락으로 중복 호출은 즉시 skip.
+_BACKFILL_RUN_LOCK = threading.Lock()
+
 # EXIF 촬영일/GPS 가 들어있을 수 있는 확장자 (HEIC = pillow-heif 등록 시 지원).
 _EXIF_EXTS = {".jpg", ".jpeg", ".heic", ".heif", ".tif", ".tiff"}
 
@@ -198,6 +203,17 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
         pending = -1
     if pending == 0:
         return 0
+    # 비차단 단일 실행 — 이미 다른 호출(부팅 스레드 vs rescan)이 돌면 즉시 양보.
+    if not _BACKFILL_RUN_LOCK.acquire(blocking=False):
+        logger.info("[exif] backfill already running — skip duplicate (pending=%s)", pending)
+        return 0
+    try:
+        return _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending)
+    finally:
+        _BACKFILL_RUN_LOCK.release()
+
+
+def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending) -> int:
     logger.info("[exif] backfill start (pending=%s)", pending)
     total = 0
     while True:

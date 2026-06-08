@@ -1650,6 +1650,19 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[preview] pregen error", exc_info=True)
+                    # 🔴 그리드 썸네일 경량 prewarm (2026-06-08): 로컬 중심 속도 — 최근/사진/영상
+                    #   메뉴 첫 화면·스크롤을 즉시 캐시 히트로. added 순 1패스(같은 캐시라 3메뉴 커버),
+                    #   생성 시에만 양보, 전송 중 대기, 종료 시 중단. 1회 끝나면 멈춤(상시 감시 아님).
+                    try:
+                        from backend.thumb_prewarm import run_thumb_prewarm
+                        from backend.api_mobile_chat import arrival_in_progress
+                        run_thumb_prewarm(
+                            hi, app_state.data_dir,
+                            stop_check=lambda: app_state.shutdown_event.is_set(),
+                            arrival_check=lambda: arrival_in_progress(app_state),
+                        )
+                    except Exception:
+                        logger.debug("[thumb] prewarm error", exc_info=True)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th
