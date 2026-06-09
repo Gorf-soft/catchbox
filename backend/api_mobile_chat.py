@@ -609,26 +609,55 @@ async def mobile_chat_precheck(request: Request, body: PrecheckRequest):
 #   → 백엔드에서 배치마다 1.5초 디바운스 → 완료 시 window.show + 전면화 + 사진 렌더.
 _arrival_timer = None
 
+# 🔴 2026-06-09: 작은 사진 multipart 업로드(/mobile-chat/upload)는 chunked 세션
+#   매니저(active_count)에 안 잡힘 → 전송 중 active_count("mobile_chat")=0 →
+#   arrival_in_progress 가 1.5초 디바운스에만 의존 → 사진 배치 사이 공백마다
+#   조기 flush → 전송 _도중_ rescan+thumb_prewarm 발동(디스크 경합, 5초→7~8초).
+#   해결: in-flight multipart 업로드 수를 직접 카운트(진입 +1 / 종료 -1).
+#   멀티전송 10워커가 동시에 돌아도 _마지막_ 워커가 끝나야 0 → 정확한 "전송 중" 신호.
+#   (이벤트 루프 단일 스레드 + GIL: 정수 inc/dec 는 원자적, 별도 Lock 불필요.)
+_inflight_hero_uploads = 0
+
+
+def _hero_upload_inc() -> None:
+    global _inflight_hero_uploads
+    _inflight_hero_uploads += 1
+
+
+def _hero_upload_dec() -> None:
+    global _inflight_hero_uploads
+    _inflight_hero_uploads = max(0, _inflight_hero_uploads - 1)
+
 
 def arrival_in_progress(app_state=None) -> bool:
-    """전송 진행 중? — 🔴 정확한 신호 = _활성 업로드 세션_ 이 있거나 완료 settle 디바운스 대기 중.
-    (시간 추측 아님 — 영상처럼 파일 간격이 길어도 세션이 살아있으면 진행 중.)
-    main_rescan 이 _전송 중_ 무거운 scan/EXIF 를 보류하는 가드 (디스크 경합 방지, Phase D-final)."""
+    """전송 진행 중? — 🔴 정확한 신호 = _활성 업로드_ 가 있거나 완료 settle 디바운스 대기 중.
+    (시간 추측 아님 — 영상처럼 파일 간격이 길어도 업로드가 살아있으면 진행 중.)
+    main_rescan 이 _전송 중_ 무거운 scan/EXIF/썸네일을 보류하는 가드 (디스크 경합 방지, Phase D-final)."""
+    # ① 작은 사진 multipart 업로드 in-flight (chunked 와 달리 세션매니저에 안 잡힘)
+    if _inflight_hero_uploads > 0:
+        return True
     try:
         if app_state is not None:
             from backend.uploader import get_session_manager
+            # ② chunked(50MB+ 영상) 업로드 세션
             if get_session_manager(app_state).active_count("mobile_chat") > 0:
                 return True
     except Exception:
         pass
+    # ③ 완료 settle 디바운스 대기 중
     return _arrival_timer is not None
 
 
 def _do_arrival_flush(app_state):
     """전송 완료 → 창 소환(숨김/최소화 복원 + 전면화) + 사진 그리드 렌더."""
     global _arrival_timer
-    # 🔴 settle(1.5초) 대기 중 _새 전송_ 이 시작됐으면(세션>0) 아직 진행 중 → 다시 미룸.
-    #   (영상 업로드 등으로 세션이 다시 떠 있는 경우 조기 갱신 방지.)
+    # 🔴 settle(1.5초) 대기 중 _새 전송_ 이 진행 중이면 아직 진행 중 → 다시 미룸.
+    #   ① in-flight 사진 multipart 업로드(2026-06-09) — 디바운스 공백 동안 워커가 살아있으면
+    #      타이머 만료 순간에도 0 이 아님 → 조기 flush(전송 중 rescan/썸네일) 방지.
+    if _inflight_hero_uploads > 0:
+        _schedule_arrival_flush(app_state)
+        return
+    #   ② 영상 chunked 업로드 세션이 다시 떠 있는 경우(파일 간격이 길어도) 조기 갱신 방지.
     try:
         from backend.uploader import get_session_manager
         if get_session_manager(app_state).active_count("mobile_chat") > 0:
@@ -670,6 +699,18 @@ def _schedule_arrival_flush(app_state):
 
 @router.post("/mobile-chat/upload")
 async def mobile_chat_upload(request: Request):
+    """🔴 진행 카운터 래퍼 (2026-06-09) — in-flight multipart 업로드를 카운트해
+    전송 _내내_ arrival_in_progress=True 유지 → 전송 중 rescan/썸네일/인덱싱 보류
+    (디스크 경합 방지). 멀티전송 10워커가 동시에 와도 마지막이 끝나야 0 → 정확.
+    본체는 _mobile_chat_upload_impl (기존 로직 그대로)."""
+    _hero_upload_inc()
+    try:
+        return await _mobile_chat_upload_impl(request)
+    finally:
+        _hero_upload_dec()
+
+
+async def _mobile_chat_upload_impl(request: Request):
     """모바일 → PC 보내기 (강화판, 2026-05-20 catchbox/src 이식).
 
     이식된 보안·성능:
