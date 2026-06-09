@@ -21,13 +21,12 @@ import { shareCart }     from "./share-cart.js";
 const COLLAPSE_KEY = "cbx_hub_collapsed";
 const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 
-// 사이드바 4묶음 (2026-06-03 재구성):
-//   ① 워크플로우(최근/가져오기/채팅) — 추가→최신확인이 주 동선, 최상단
-//   ② 갤러리(사진/영상/음악/문서)
+// 사이드바 묶음 (2026-06-03 재구성, '최근' 메뉴 제거 2026-06-10):
+//   ① 워크플로우(가져오기/채팅)
+//   ② 갤러리(사진/영상/음악/문서) — 사진=촬영일 타임라인이 홈 격
 //   ③ 컬렉션(즐겨찾기/공유박스/내박스) — 공유박스가 내박스보다 위(중요도)
 //   ④ 하단: 여유공간(구름) 한 줄 + [설정][삭제함] 한 줄 (마이박스식)
 const NAV_TOP = [
-  { id: "recent", ico: "🕘", label: "최근",   filter: { type: "media", view: "recent" } },
   { id: "import", ico: "⬆", label: "가져오기", view: "import" },   // 온보딩/가져오기 페이지
   { id: "chat",   ico: "💬", label: "나에게 보내기", view: "chat" },
 ];
@@ -710,13 +709,13 @@ export function installLocalShell() {
     try { await apiClient.rescan(); } catch (e) { /* 무시 */ }
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
     const f = getLocalFilter() || {};
-    // 🔴 도착 후엔 '최근'(올린 순)으로 — 타임라인(촬영일순) 도입 후에도 새 사진이 _항상 위_ 에 떠서
-    //   업로드 확인이 보장됨 (과거 사진 올려도 사라진 듯 보이지 않게).
-    const onRecentGrid = stateStore.get("view") === "grid" && f.view === "recent";
-    if (!onRecentGrid) {
-      setLocalFilter({ type: "media", view: "recent" });
-      document.body.dataset.hubView = "recent";
-      _setActive("recent");
+    // 🔴 도착 후엔 사진(촬영일)으로 — '최근' 메뉴 제거(2026-06-10, 사용자 결정).
+    //   토글 없이 사진 타임라인으로 착지. (과거 사진 전송 시 촬영일 위치로 들어가 흩어질 수 있음 — 감수.)
+    const onPhotoGrid = stateStore.get("view") === "grid" && f.view === "taken";
+    if (!onPhotoGrid) {
+      setLocalFilter({ type: "media", view: "taken" });
+      document.body.dataset.hubView = "taken";
+      _setActive("photo");
     }
     try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }  // 재로드 → 새 사진 위(DB 최신)
     window.scrollTo({ top: 0 });

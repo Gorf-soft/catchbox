@@ -26,16 +26,16 @@ function _navActive(id) {
     b.classList.toggle("is-active", b.dataset.id === id));
 }
 
-// 추가 후 '최근'으로 이동 → 방금 넣은 게 맨 위에 보임.
-async function _goRecent() {
+// 추가 후 사진(촬영일)으로 이동 — '최근' 메뉴 제거(2026-06-10).
+async function _goPhotos() {
   try {
     const { setLocalFilter } = await import("../core/local-adapter.js");
-    setLocalFilter({ type: "media", view: "recent" });
-    document.body.dataset.hubView = "recent";
-    _navActive("recent");
+    setLocalFilter({ type: "media", view: "taken" });
+    document.body.dataset.hubView = "taken";
+    _navActive("photo");
     await viewRouter.switch("grid");
     window.scrollTo({ top: 0 });
-  } catch (e) { console.warn("[import] goRecent failed", e); }
+  } catch (e) { console.warn("[import] goPhotos failed", e); }
 }
 
 async function _pickFolder() {
@@ -49,7 +49,7 @@ async function _pickFolder() {
   _toast("폴더 추가 중…");
   try {
     const r = await apiClient.addSource(path);
-    if (r && r.ok) { _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`); _goRecent(); }
+    if (r && r.ok) { _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`); _goPhotos(); }
     else if (r && r.error === "inside_existing") _toast(`‘${r.label}’ 박스에 이미 포함된 폴더예요`);
     else if (r && r.error === "contains_existing") _toast(`이미 추가된 ‘${r.label}’ 를 포함하는 폴더예요`);
     else _toast(r && r.error === "not_a_dir" ? "폴더가 아니에요" : ("폴더 추가 실패: " + ((r && r.error) || "응답없음")));
