@@ -73,6 +73,7 @@ _VAULT_MIME_MAP = {
     "png":  "image/png",
     "gif":  "image/gif",
     "webp": "image/webp",
+    "avif": "image/avif",
 }
 
 

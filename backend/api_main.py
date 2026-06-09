@@ -536,7 +536,7 @@ async def main_chat_thumb(request: Request, path: str = Query("")):
         return JSONResponse({"ok": False, "error": "error"}, status_code=404)
 
 
-async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True):
+async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True, w: int = 0, q: int = 0):
     """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
     원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터.
     local=True(/main, PC 허브 디스크직결) → 큰 프리뷰 / False(/box 게스트·모바일) → 작은 프리뷰."""
@@ -563,8 +563,11 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
             ffmpeg, _ = _ffmpeg_paths()
             if not ffmpeg:
                 return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
-            # 🔴 to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
-            built = await asyncio.to_thread(_build_sprite, ffmpeg, abs_path, poster, 1.0)
+            # 🔴 포스터 시점 = 클립 시작과 동일(_clip_seek_sec) → 라이브포토 정렬.
+            #   3초 이하 짧은 영상도 클립(0초)과 포스터가 같은 프레임 (2026-06-10).
+            #   to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
+            built = await asyncio.to_thread(
+                _build_sprite, ffmpeg, abs_path, poster, _clip_seek_sec(it.get("duration")))
             if built and poster.is_file():
                 return _serve_thumb_file(poster)
             return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
@@ -586,34 +589,72 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
     lossless = (ext == "png")
     ll = ".ll" if lossless else ""
+    use_lossless = lossless   # 🔧 q 실험에서 photo 분기가 override (preview 는 기본값 유지)
+    force_quality = 0
     if is_preview:
         # 🔴 Phase 1-B (2026-06-05): 로컬/모바일 프리뷰 해상도 분리.
         #   로컬(PC 허브·디스크직결·대역폭0) = 큰 프리뷰(선명, 풀스크린서 원본 swap 의 placeholder).
         #   모바일/게스트(네트워크·데이터) = 작은 프리뷰(빠름·데이터 절약).
         #   캐시 파일명에 크기를 박아 둘이 _같은 파일 재사용_ 충돌 안 나게.
         target = 2048 if local else 1280
-        cache_path = cache_dir / f"{iid}.pv{target}{ll}.webp"
+        cache_path = cache_dir / f"{iid}.pv{target}{ll}.avif"
     else:
-        target = _IMAGE_THUMB_MAX_W
-        cache_path = _thumb_webp_path(base)
-        if lossless:
+        # 🔴 w(실험용 너비) 지정 시 그 크기로 — 미지정/범위밖이면 기본 400. 커스텀은 별도 캐시명.
+        #   상한 8000 = 원본 해상도까지 허용(업스케일 X → 원본보다 크면 원본 크기). 샘플 비교용.
+        if w and 200 <= w <= 8000:
+            target = w
+            cache_path = cache_dir / f"{iid}.w{target}.avif"
+        else:
+            target = _IMAGE_THUMB_MAX_W
+            cache_path = _thumb_webp_path(base)
+        # 🔧 q(실험용 품질) — q<0=무손실 강제, q>0=손실품질(1~100), 0=기본(ext 로 결정).
+        force_lossless = (q < 0)
+        force_quality = (q if (q and 1 <= q <= 100) else 0)
+        use_lossless = lossless or force_lossless
+        if use_lossless:
             cache_path = cache_path.with_name(cache_path.stem + ".ll" + cache_path.suffix)
+        elif force_quality:
+            cache_path = cache_path.with_name(cache_path.stem + f".q{force_quality}" + cache_path.suffix)
 
     # 🔴 to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프 막으면 전부 멈춤.
-    ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target, lossless)
+    ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target, use_lossless, force_quality)
     if not ok or not cache_path.is_file():
         return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
     return _serve_thumb_file(cache_path)
 
 
+@router.get("/thumb-sample")
+async def thumb_sample_page():
+    """🔧 임시 — 썸네일 크기(400/600/800/1200/원본) 비교 샘플. 크롬에서 직접 열기. 검증 후 제거."""
+    from fastapi.responses import FileResponse
+    from pathlib import Path as _P
+    p = _P(__file__).resolve().parent.parent / "homepage" / "thumb-sample.html"
+    if not p.is_file():
+        return JSONResponse({"ok": False, "error": "sample not found"}, status_code=404)
+    return FileResponse(str(p), media_type="text/html")
+
+
+@router.get("/thumb-quality")
+async def thumb_quality_page():
+    """🔧 임시 — 썸네일 품질(무손실/q90/q80) 비교. 크롬에서 직접 열기. 검증 후 제거."""
+    from fastapi.responses import FileResponse
+    from pathlib import Path as _P
+    p = _P(__file__).resolve().parent.parent / "homepage" / "thumb-quality.html"
+    if not p.is_file():
+        return JSONResponse({"ok": False, "error": "sample not found"}, status_code=404)
+    return FileResponse(str(p), media_type="text/html")
+
+
 @router.get("/main/thumb")
-async def main_thumb(request: Request, id: int = Query(...), size: str = Query("")):
+async def main_thumb(request: Request, id: int = Query(...), size: str = Query(""),
+                     w: int = Query(0, description="격자 썸네일 너비(px). 미지정=기본 400. 실험용(샘플)"),
+                     q: int = Query(0, description="품질 — q>0: 손실품질(1~100), q<0: 무손실, 0: 기본. 실험용")):
     """on-demand 썸네일 (PC 주인). 사진만 생성. 영상=포스터. 그 외 404."""
     idx = _get_index(request)
     it = idx.get_item(id)
     if not it:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
-    return await _serve_thumb(request, it, size)
+    return await _serve_thumb(request, it, size, w=w, q=q)
 
 
 @router.get("/main/stream")
@@ -653,11 +694,11 @@ async def _serve_stream(request: Request, it: dict, download: int):
             from backend.api_share import _generate_image_thumb, _serve_thumb_file
             cache_dir = _hub_cache_dir(request)
             # target 크게 → thumbnail() 은 _축소만_ → 원본 해상도 유지(업스케일 X).
-            full_path = cache_dir / f"{iid}.full.webp"
+            full_path = cache_dir / f"{iid}.full.avif"
             full_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, full_path, 100000)
             if full_ok and full_path.is_file():
                 return _serve_thumb_file(full_path)
-            prev_path = cache_dir / f"{iid}.preview.webp"
+            prev_path = cache_dir / f"{iid}.preview.avif"
             prev_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, prev_path, 1600)
             if prev_ok and prev_path.is_file():
                 return _serve_thumb_file(prev_path)

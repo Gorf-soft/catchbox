@@ -859,31 +859,35 @@ _IMAGE_PREVIEW_MAX_W = 2048
 # 옛 sprite 상수/함수/endpoint 모두 제거.
 
 
-def _thumb_webp_path(thumb_cache_path: Path) -> Path:
-    """Phase 5.5b (2026-05-22): thumb 캐시 경로를 WebP 로 변환.
-    사양: thumbFormat: webp, webpQuality: 70 (외부 AI 합의 Round 1.6).
-    예: .../abc123.jpg → .../abc123.webp
-    기존 .jpg 캐시 파일은 사용 안 됨 (prune 로 자연 정리)."""
+def _thumb_cache_path(thumb_cache_path: Path) -> Path:
+    """thumb 캐시 경로를 출력 포맷(AVIF)으로 변환.
+    2026-06-10: WebP → AVIF (동일 화질 더 작음 + ICC 색보존 + 글씨 선명).
+    예: .../abc123.jpg → .../abc123.avif
+    기존 .webp/.jpg 캐시 파일은 사용 안 됨 (prune 로 자연 정리)."""
     name = thumb_cache_path.name
     if name.lower().endswith(".jpg"):
-        return thumb_cache_path.with_name(name[:-4] + ".webp")
-    return thumb_cache_path.with_name(name + ".webp")
+        return thumb_cache_path.with_name(name[:-4] + ".avif")
+    return thumb_cache_path.with_name(name + ".avif")
+
+
+# 하위호환 alias (옛 호출부 보호) — 신규 코드는 _thumb_cache_path 사용.
+_thumb_webp_path = _thumb_cache_path
 
 
 def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE_THUMB_MAX_W,
-                          lossless: bool = False) -> bool:
-    """Pillow 로 이미지 썸네일 생성 (EXIF 우선 → 풀 디코딩). WebP 출력.
+                          lossless: bool = False, quality: int = 0) -> bool:
+    """Pillow 로 이미지 썸네일 생성 (EXIF 우선 → 풀 디코딩). AVIF 출력.
 
-    Phase 5.5b (2026-05-22): JPEG → WebP. 외부 AI 합의 사양 (thumbFormat: webp).
-    cache_path 는 _thumb_webp_path() 로 변환된 .webp 경로 전달 필수.
+    2026-06-10: WebP → AVIF (사용자 결정). 동일 화질 더 작음 + ICC 색보존 + 글씨 선명.
+        실측(800px): 카톡캡처 webp q90 24.7KB/126ms → avif q80 22.5KB/62ms.
+        speed=8 = 빠른 인코딩(품질 거의 동일, 디코딩 부담 상쇄). ICC 왕복 보존 확인.
+    cache_path 는 _thumb_cache_path() 로 변환된 .avif 경로 전달 필수.
 
-    target 파라미터로 최대 가로 px 지정 (기본 400, preview 는 1600).
-    WebP 는 JPEG 대비 30~40% 작음:
-        DSLR 8MB → 400px WebP q75 ~20KB, → 1600px WebP q80 ~150~250KB.
+    target 파라미터로 최대 가로 px 지정 (기본 400, preview 는 2048).
+    품질: grid(≤600) q78 / preview(>600) q85 / lossless(PNG·스크린샷) q90.
 
-    lossless=True (Phase 2, 2026-06-05): 스크린샷·그래픽(PNG) = WebP _무손실_ →
-        글자·QR 이 q78 손실에서 뭉개지던 것 해결("쨍한 글씨"). 평면색이라 무손실도 작음.
-        무손실은 EXIF 내장 썸네일(Strategy 1, 손실 jpg) 건너뛰고 풀디코딩만.
+    lossless=True (스크린샷·그래픽 PNG): 옛 무손실 WebP(44KB/335ms) → AVIF q90(29KB/30ms).
+        글자·QR 선명 + 더 작고 빠름. 무손실은 EXIF 내장 썸네일(Strategy 1) 건너뛰고 풀디코딩만.
     """
     if cache_path.is_file() and cache_path.stat().st_size > 0:
         return True
@@ -895,12 +899,13 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
         from PIL import Image, ImageOps, ImageFile
         ImageFile.LOAD_TRUNCATED_IMAGES = True
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache_path.with_name(cache_path.name + f".{uuid.uuid4().hex[:8]}.tmp.webp")
+        tmp = cache_path.with_name(cache_path.name + f".{uuid.uuid4().hex[:8]}.tmp.avif")
 
         # ChatGPT 2차 자문 (2026-05-29):
         #   thumb (≤600px) = Q78 (옛 Q75 → "캐치박스 4K 원본앨범" 정체성 위해 ↑)
         #   preview (>600) = Q85 (옛 Q82 → ICC + UnsharpMask 와 조합 시 안정)
-        qual = 85 if target > 600 else 78
+        #   🔧 quality override (실험용): 지정 시 그 품질로(1~100). 미지정=기존 78/85.
+        qual = quality if (quality and 1 <= quality <= 100) else (85 if target > 600 else 78)
 
         # Strategy 1: EXIF 내장 썸네일 (DSLR 카메라는 거의 항상 포함, 매우 빠름).
         #   무손실 요청(PNG 스크린샷)은 내장 썸네일(손실 jpg)을 쓰면 안 됨 → 건너뜀.
@@ -919,7 +924,7 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                             thumb_img = _flatten_to_rgb(thumb_img)
                             if thumb_img.size[0] > target:
                                 thumb_img.thumbnail((target, target), Image.LANCZOS)
-                            thumb_img.save(str(tmp), "WEBP", quality=qual, method=4)
+                            thumb_img.save(str(tmp), "AVIF", quality=qual, speed=8)
                             if tmp.is_file() and tmp.stat().st_size > 500:
                                 os.replace(str(tmp), str(cache_path))
                                 return True
@@ -946,13 +951,14 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                 except Exception:
                     pass
             if lossless:
-                # 무손실 WebP — quality=무손실 압축노력(높을수록 작음). 글자/선 100% 보존.
-                save_kwargs = {"lossless": True, "quality": 100, "method": 4}
+                # 스크린샷/그래픽(PNG) = AVIF q90 — 옛 무손실 WebP 대체.
+                #   글씨·QR 선명 + 무손실보다 작고 빠름(실측 44KB/335ms → 29KB/30ms).
+                save_kwargs = {"quality": 90, "speed": 8}
             else:
-                save_kwargs = {"quality": qual, "method": 4}
+                save_kwargs = {"quality": qual, "speed": 8}
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
-            img.save(str(tmp), "WEBP", **save_kwargs)
+            img.save(str(tmp), "AVIF", **save_kwargs)
         os.replace(str(tmp), str(cache_path))
         return cache_path.is_file() and cache_path.stat().st_size > 0
     except Exception as e:
@@ -967,12 +973,12 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
 
 def _preview_cache_path(thumb_cache_path: Path) -> Path:
     """thumb 캐시 경로에서 preview 캐시 경로 도출.
-       Phase 5.5b: .preview.webp (이전 .preview.jpg)
-       예: .../abc123.jpg → .../abc123.preview.webp"""
+       2026-06-10: .preview.webp → .preview.avif (풀스크린 프리뷰도 AVIF).
+       예: .../abc123.jpg → .../abc123.preview.avif"""
     name = thumb_cache_path.name
     if name.lower().endswith(".jpg"):
-        return thumb_cache_path.with_name(name[:-4] + ".preview.webp")
-    return thumb_cache_path.with_name(name + ".preview.webp")
+        return thumb_cache_path.with_name(name[:-4] + ".preview.avif")
+    return thumb_cache_path.with_name(name + ".preview.avif")
 
 
 def _prewarm_thumbs(source_id: str, source_root: Path, items: list[dict], mgr) -> None:
@@ -997,10 +1003,10 @@ def _prewarm_thumbs(source_id: str, source_root: Path, items: list[dict], mgr) -
         suffix = abs_path.suffix.lower()
         if suffix not in _IMAGE_THUMB_EXTS:
             continue
-        # Phase 5.5b: WebP 캐시 경로 사용 (.jpg → .webp)
+        # 2026-06-10: AVIF 캐시 경로 (.jpg → .avif)
         thumb_cache_jpg = mgr.thumb_cache_path(source_id, abs_path)
-        thumb_cache = _thumb_webp_path(thumb_cache_jpg)
-        # 1) 400px 그리드 썸네일 (WebP)
+        thumb_cache = _thumb_cache_path(thumb_cache_jpg)
+        # 1) 400px 그리드 썸네일 (AVIF)
         if not (thumb_cache.is_file() and thumb_cache.stat().st_size > 0):
             _generate_image_thumb(abs_path, thumb_cache)
         # 2) 1600px preview (라이트박스용, WebP)
@@ -1042,7 +1048,7 @@ async def share_thumb_api(token: str, request: Request, rel: str = "", size: str
     mgr = _get_catchbox(state)
 
     # ── 이미지인 경우: 리사이즈 썸네일 ──
-    # Phase 5.5b: WebP 사용 (.webp 캐시 파일)
+    # 2026-06-10: AVIF 캐시 파일 (.avif)
     suffix = abs_path.suffix.lower()
     if suffix in _IMAGE_THUMB_EXTS:
         thumb_cache_jpg = mgr.thumb_cache_path(src.id, abs_path)

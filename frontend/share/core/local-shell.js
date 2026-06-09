@@ -554,6 +554,10 @@ export function installLocalShell() {
   const brandText = document.createElement("span");
   brandText.className = "cbx-brand-text";
   brandText.textContent = "캐치박스";
+  // 🔴 캐치박스 클릭 = 전체 새로고침 (메모리 회수 + 최신 데이터). 2026-06-10
+  brandText.style.cursor = "pointer";
+  brandText.title = "새로고침 — 최신 상태로 + 메모리 정리";
+  brandText.addEventListener("click", () => { try { location.reload(); } catch (_) {} });
   brand.append(collapseBtn, brandText);
 
   // 네비 — 4묶음: ①워크플로우 ②갤러리 ③컬렉션 (구분선으로 묶음 분리)

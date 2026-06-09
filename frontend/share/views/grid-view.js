@@ -23,17 +23,11 @@ const _isLocalHub = () => document.body.classList.contains("cbx-local");
 // 풀스크린 진입 시 격자 상태 스냅샷 → 닫고 돌아올 때 _스크롤·로드상태 복원_ (맨위로 X). 2026-06-02
 let _savedSnapshot = null;
 
-// ── A단계: 세션 내 뷰 캐시 (2026-06-08) ─────────────────────────────
-//   메뉴 전환·풀스크린 복귀 시 _빌드된 격자 DOM 을 파괴하지 않고 detach 해 보관 →
-//   재진입 시 그대로 재부착 = 스켈레톤/레이아웃 재계산 0 (입장렉 0).
-//   🔴 신선도: _indexRev(인덱스 변경 시 증가) 가 다르면 캐시 무시(재빌드). 창 너비 바뀌면
-//   재부착 후 _relayoutVirtual 1회. 썸네일/영상 404 가드는 그대로(스켈레톤 캐시와 독립).
-//   메모리: 가상화라 화면 밖 셀은 비어 있어 뷰당 비용 제한적. 앱 재시작 시 휘발(의도).
-const _viewCache = new Map();   // filterSig -> {indexRev, root, sections, sectionByEl, gridState, packed, scrubBuckets, scrubRange, hlStories, hlShareKeys, scroll, gridWidth}
-let _indexRev = 0;              // 인덱스(추가/삭제/이동) 변경 카운터 — 바뀌면 캐시 무효
-let _curSig = null;             // 현재 활성 가상 뷰의 filterSig (suspend 시 캐시 키)
-let _curBuiltRev = 0;          // 🔴 현재 활성 뷰가 _빌드된 시점_ 의 indexRev. suspend 시 이 값을
-                               //   박아야 무효화 직후의 stale DOM 이 최신인 척 안 함(최근 미갱신 버그 fix).
+// ── 구글포토식 뷰어 (2026-06-10) ────────────────────────────────────
+//   세션 뷰 캐시(_viewCache) 폐기. 메뉴 떠나면 DOM·이미지 _완전 파괴_(메모리 회수),
+//   재진입 시 fresh build(가상 렌더). 측정: justified-layout 7천 박스 5ms → "다다닥
+//   재계산" 없음. 캐치박스 = 뷰어/렌즈, 데이터는 DB(skeleton API)에서 매번 가져옴.
+//   유지: 양방향 가상화(_unrenderSection)·풀스크린 왕복 스크롤 복원(_savedSnapshot, 숫자만).
 
 function _filterSig(state) {
   let f = "{}";
@@ -564,13 +558,22 @@ function _bindCells(gridEl, state) {
       }
       // 영상도 사진처럼 _풀스크린 뷰어_ 로 진입 (뷰어가 영상이면 mpv 임베드 재생).
       //   → 사진·영상 통합 네비게이션(다음/이전) + 좌상단 ← 로 닫기.
-      // 풀스크린 닫고 돌아올 때 현재 위치로 복귀하도록 스냅샷 저장.
-      _savedSnapshot = {
-        photos: (window._gridState || []).slice(),
-        page: _page, hasMore: _hasMore,
-        filterSig: _filterSig(state),
-        scroll: window.scrollY || window.pageYOffset || 0,
-      };
+      // 🔴 풀스크린 뒤로가기 시 _보던 위치_ 복원. (2026-06-10)
+      //   로컬 허브 = 스크롤 숫자만(7천 배열 복사 X → 메모리 0). 게스트 = 페이징 복원도.
+      //   메뉴 _전환_ 은 filterSig 가 달라 restoring=false → 맨 위(의도). 풀스크린 왕복만 복원.
+      if (_isLocalHub()) {
+        _savedSnapshot = {
+          filterSig: _filterSig(state),
+          scroll: _scroller ? _scroller.scrollTop : (window.scrollY || window.pageYOffset || 0),
+        };
+      } else {
+        _savedSnapshot = {
+          photos: (window._gridState || []).slice(),
+          page: _page, hasMore: _hasMore,
+          filterSig: _filterSig(state),
+          scroll: window.scrollY || window.pageYOffset || 0,
+        };
+      }
       const { viewRouter } = await import("../core/view-router.js");
       // 연속촬영 커버 클릭 = 그 묶음만 뷰어로 스코프(params.items) → 격자 목록 안 건드림.
       const cover = (window._gridState || []).find(x => String(x.id) === String(photoId));
@@ -955,15 +958,8 @@ function _buildScrubber(container, list) {
 
 async function _mountLocal(container, state, params = {}) {
   const sig = _filterSig(state);
-  // 🔴 캐시 히트 = 같은 뷰 + 인덱스 안 바뀜 → 재빌드 없이 즉시 재부착.
-  const cached = _viewCache.get(sig);
-  if (cached && cached.indexRev === _indexRev && cached.root) {
-    try { _resumeLocal(container, state, sig, cached); return; }
-    catch (e) {
-      console.warn("[grid] resume failed → fresh build", e);
-      _viewCache.delete(sig);   // 손상 캐시 폐기 후 정상 빌드로 폴백
-    }
-  }
+  // 🔴 fresh build (뷰 캐시 폐기). 풀스크린 왕복(같은 필터)이면 스크롤 위치만 복원,
+  //   메뉴 _전환_(다른 필터)이면 맨 위. DOM 보관 없음 = 메모리 0. (2026-06-10)
   const restoring = !!(_savedSnapshot && _savedSnapshot.filterSig === sig);
   const savedScroll = restoring ? (_savedSnapshot.scroll || 0) : 0;
   _savedSnapshot = null;
@@ -1010,12 +1006,10 @@ async function _mountLocal(container, state, params = {}) {
     }
   }
 
-  // floatingMenu + 스크롤/리사이즈 핸들러 (fresh build / resume 공용)
+  // floatingMenu + 스크롤/리사이즈 핸들러
   _attachViewHandlers(container, state);
-  _curSig = sig;   // suspend 시 이 키로 캐시
-  _curBuiltRev = _indexRev;   // 이 DOM 은 _현재_ indexRev 데이터로 빌드됨
 
-  // 복원 스크롤 (풀스크린 닫고 돌아왔을 때)
+  // 🔴 풀스크린 뒤로가기 → 보던 위치로 복원 (fresh build 후 스크롤 점프 → IO 가 그 위치 렌더).
   if (restoring && savedScroll) {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       try { if (_scroller) _scroller.scrollTop = savedScroll; else window.scrollTo(0, savedScroll); } catch (_) {}
@@ -1066,75 +1060,6 @@ function _attachViewHandlers(container, state) {
     _resizeRafId = requestAnimationFrame(() => { _relayoutVirtual(); _resizeRafId = null; });
   };
   window.addEventListener("resize", _onResize, { passive: true });
-}
-
-// 🔴 캐시 재개 — 보관된 격자 DOM 을 재부착하고 글로벌 상태 복원 (재빌드 0).
-function _resumeLocal(container, state, sig, cached) {
-  _virtual = true;
-  _mounted = container;
-  _state = state;
-  _curSig = sig;
-  _curBuiltRev = cached.indexRev;   // 재개한 DOM 은 cached.indexRev 시점 데이터
-  _lastScrollTop = 0;
-  _savedSnapshot = null;
-  container.innerHTML = "";
-  container.appendChild(cached.root);   // detach 해 뒀던 .gv-root 통째 재부착(셀·리스너 유지)
-  // 🔄 img src 복원 — suspend 시 비워둔 src 를 다시 세팅. 브라우저 HTTP 캐시(max-age=86400)
-  //   히트 시 서버 요청 0 = 즉시 표시. DOM 구조·스크롤은 이미 보존돼 있어 레이아웃 렉 없음.
-  cached.root.querySelectorAll("img").forEach(img => {
-    if (img._cbxSrc !== undefined) { img.setAttribute("src", img._cbxSrc); delete img._cbxSrc; }
-  });
-  // 글로벌 상태 복원
-  window._gridState = cached.gridState;
-  state.set({ photos: cached.gridState, hasMore: false, scrollDirection: "idle" });
-  _sections = cached.sections || [];
-  _sectionByEl = cached.sectionByEl || null;
-  _packed = cached.packed;
-  _scrubBuckets = cached.scrubBuckets || [];
-  _scrubRange = cached.scrubRange || 1;
-  _hlStories = cached.hlStories || {};
-  _hlShareKeys = cached.hlShareKeys || {};
-  const gridEl = container.querySelector(".gv-grid");
-  _scroller = _scrollerOf(gridEl);
-  _setupSectionIO();                    // 보관 섹션 다시 관찰
-  _buildScrubber(container, cached.gridState);   // 스크러버 레일 재생성(경량)
-  _attachViewHandlers(container, state);
-  // 창 너비가 바뀌었으면 1회 재배치(아니면 캐시 박스 그대로 = 즉시).
-  if (gridEl && _getStableGridWidth(gridEl) !== cached.gridWidth) {
-    _relayoutVirtual();
-  }
-  // 스크롤 위치 복원
-  const sc = cached.scroll || 0;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    try { if (_scroller) _scroller.scrollTop = sc; else window.scrollTo(0, sc); } catch (_) {}
-  }));
-}
-
-// 현재 가상 뷰를 파괴하지 않고 detach 해 캐시에 보관. 성공 시 true.
-function _suspendCurrentView() {
-  if (!_virtual || !_mounted || !_curSig) return false;
-  const root = _mounted.querySelector(".gv-root");
-  if (!root || !_sections || !_sections.length) return false;
-  let gridWidth = 0;
-  try { const g = root.querySelector(".gv-grid"); if (g) gridWidth = _getStableGridWidth(g); } catch (_) {}
-  const scroll = _scroller ? _scroller.scrollTop : (window.scrollY || 0);
-  // 🧹 GPU 텍스처 해제: detach 전 img.src 공백 처리 → Chromium 이 디코딩 비트맵 즉시 반환.
-  //   재개 시 로컬서버(localhost) 캐시 히트로 즉시 복원 — 체감 지연 없음.
-  //   사진 메뉴 300MB / 영상 메뉴 500MB 가 다른 메뉴 이동 후 회수 안 되던 문제 해결.
-  root.querySelectorAll("img").forEach(img => {
-    const s = img.getAttribute("src");
-    if (s) { img._cbxSrc = s; img.removeAttribute("src"); }
-  });
-  root.remove();   // container 에서 분리 — DOM·이벤트리스너·렌더된 셀 모두 보존
-  _viewCache.set(_curSig, {
-    // 🔴 _curBuiltRev(빌드 시점) 사용 — 무효화 후 stale DOM 을 suspend 해도 옛 rev 로 저장
-    //   → 다음 진입 시 미스 → fresh build (최근 메뉴가 새 사진 안 보이던 버그 fix).
-    indexRev: _curBuiltRev, root, sections: _sections, sectionByEl: _sectionByEl,
-    gridState: window._gridState, packed: _packed,
-    scrubBuckets: _scrubBuckets, scrubRange: _scrubRange,
-    hlStories: _hlStories, hlShareKeys: _hlShareKeys, scroll, gridWidth,
-  });
-  return true;
 }
 
 // ── 월별 하이라이트 카드 (월 구분선 아래) ────────────────────────
@@ -1437,18 +1362,10 @@ export const gridView = {
     if (endEl) endEl.hidden = true;
   },
 
-  // 🔴 캐시 무효화 — 인덱스(추가/삭제/이동)가 바뀌면 호출. 모든 보관 뷰 폐기 + 버전 증가.
-  //   호출처: 새 파일 도착/rescan changed/삭제·숨김. (favorite 는 표시만이라 제외)
-  invalidateCache() {
-    _indexRev++;
-    _viewCache.clear();
-  },
-
   unmount() {
     _stopHoverPreview();   // hover 미리보기 영상/변환 정리
-    // 🔴 가상 뷰 = 파괴 대신 detach-캐시(재진입 0렉). 실패하면 아래 정상 파괴로 폴백.
-    const suspended = _suspendCurrentView();
-    // 가상 타임라인 정리 (로컬 허브) — IO/스크러버/핸들러는 항상 정리(재개 시 재설치).
+    // 🔴 완전 파괴 (구글포토식 2026-06-10) — 메뉴 떠나면 DOM·이미지·데이터 전부 회수.
+    //   재진입은 fresh build. IO/스크러버/핸들러 모두 정리.
     if (_io) { _io.disconnect(); _io = null; }
     _sectionByEl = null;
     _sections = [];
@@ -1460,7 +1377,6 @@ export const gridView = {
     _hlStories = {}; _hlShareKeys = {};
     _scroller = null;
     _virtual = false;
-    _curSig = null;
     if (_mounted && _scrollHandler) {
       _mounted.removeEventListener("scroll", _scrollHandler);
     }
@@ -1473,9 +1389,10 @@ export const gridView = {
     }
     floatingMenu.unmount();
     if (_mounted) {
-      if (!suspended) _mounted.innerHTML = "";   // 캐시 보관됐으면 root 는 이미 detach 됨
+      _mounted.innerHTML = "";   // DOM·이미지 완전 파괴 → GPU 텍스처·디코딩 비트맵 회수
       _mounted = null;
     }
+    try { window._gridState = []; } catch (_) {}   // 데이터 배열도 비움 (다음 진입 = 재fetch)
     _state = null;
     _scrollHandler = null;
     _page = 1;
@@ -1483,6 +1400,3 @@ export const gridView = {
     _loading = false;
   },
 };
-
-// 🔴 인덱스 변경(추가/삭제/이동) 시 다른 모듈이 캐시 무효화하도록 전역 훅. (import 순서 무관)
-try { window.cbxInvalidateGridCache = () => { try { gridView.invalidateCache(); } catch (_) {} }; } catch (_) {}
