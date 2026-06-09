@@ -550,12 +550,19 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     # 영상 → 첫 프레임 포스터 (ffmpeg, 1초 지점, WebP). 검증된 _build_sprite 재사용.
     if it["type"] == "video":
         try:
-            from backend.api_share_video import _ffmpeg_paths, _build_sprite
             from backend.api_share import _serve_thumb_file
+            poster = cache_dir / f"{iid}.poster.webp"
+            # 🔴 캐시 히트 (2026-06-09): poster 이미 있으면 _ffmpeg 체크/생성 _전에_ 즉시 서빙.
+            #   기존 버그: ① ffmpeg 게이트가 캐시히트보다 앞 → poster 있어도 ffmpeg 못 찾으면 404
+            #   ② poster 있어도 무조건 _build_sprite 재생성 → 이미 존재 파일에 실패 → 404.
+            #   prewarm 이 poster 를 다 구운 뒤 영상 썸네일이 전부 안 뜨던 원인. chat-thumb 과 동일 패턴.
+            if poster.is_file() and poster.stat().st_size > 0:
+                return _serve_thumb_file(poster)
+            # poster 없을 때만 생성 (ffmpeg 필요).
+            from backend.api_share_video import _ffmpeg_paths, _build_sprite
             ffmpeg, _ = _ffmpeg_paths()
             if not ffmpeg:
                 return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
-            poster = cache_dir / f"{iid}.poster.webp"
             # 🔴 to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
             built = await asyncio.to_thread(_build_sprite, ffmpeg, abs_path, poster, 1.0)
             if built and poster.is_file():
