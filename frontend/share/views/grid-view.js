@@ -411,6 +411,49 @@ let _hoverSpinAngle = 0;
 const _HOVER_DELAY = 150;      // 즉각 반응 (휙 지나가기만 거르는 최소 디바운스). 사전생성 후 더 낮춰도 됨.
 const _HOVER_PREVIEW_SEC = 5;  // 모든 영상 미리보기 길이 (통일)
 
+// ── 게스트 공유박스(/box) 영상 미리보기 = 스크롤 자동재생 (모바일엔 hover 없음) ──
+//   PC hover 대체: 화면 _중앙 밴드_에 든 영상 중 가장 중앙에 가까운 1개만 muted 자동재생.
+//   _hoverVid 단일 엘리먼트 공유 → 항상 1개만 재생(데이터·배터리 절약). raw 스트림 직결
+//   (모바일 크롬·WebView2가 HEVC 인라인 재생 → 변환 0). 5초 캡 루프는 _startHoverPreview 그대로.
+// 마우스(hover) 가능한 PC인지 = 데스크탑 박스는 hub처럼 hover 미리보기, 터치(모바일)는 스크롤 자동재생.
+const _canHover = () => { try { return !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches); } catch { return false; } };
+let _boxVidIO = null;          // 박스 영상 셀 가시성 감시 (중앙 밴드)
+const _boxVisVids = new Set(); // 현재 중앙 밴드에 든 영상 셀들
+function _pickCenteredBoxVid(state) {
+  if (state && state.get && state.get("selectMode")) { _stopHoverPreview(); return; }
+  if (!_boxVisVids.size) { if (_hoverCellId != null) _stopHoverPreview(); return; }
+  const vh = _scroller ? _scroller.clientHeight : (window.innerHeight || 0);
+  const baseTop = _scroller ? _scroller.getBoundingClientRect().top : 0;
+  const centerY = baseTop + vh / 2;
+  let best = null, bestDist = Infinity;
+  for (const el of _boxVisVids) {
+    if (!el.isConnected) { _boxVisVids.delete(el); continue; }
+    const r = el.getBoundingClientRect();
+    const d = Math.abs((r.top + r.height / 2) - centerY);
+    if (d < bestDist) { bestDist = d; best = el; }
+  }
+  if (!best) { if (_hoverCellId != null) _stopHoverPreview(); return; }
+  if (String(best.dataset.photoId) === String(_hoverCellId)) return;  // 이미 재생 중 → 유지
+  _startHoverPreview(best, state);
+}
+function _observeBoxVideo(el, state) {
+  if (!_boxVidIO) {
+    // 뷰포트 세로 중앙 ~30% 밴드(위·아래 35% 잘라냄)에 들어온 영상만 후보.
+    _boxVidIO = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) _boxVisVids.add(e.target);
+        else _boxVisVids.delete(e.target);
+      }
+      _pickCenteredBoxVid(state);
+    }, { root: _scroller, rootMargin: "-35% 0px -35% 0px", threshold: 0 });
+  }
+  _boxVidIO.observe(el);
+}
+function _teardownBoxVideoIO() {
+  if (_boxVidIO) { _boxVidIO.disconnect(); _boxVidIO = null; }
+  _boxVisVids.clear();
+}
+
 // 🔴 스피너 회전 = JS rAF (CSS 애니메이션은 Windows '애니메이션 끄기'면 OS가 막아 안 돎).
 function _spinTick() {
   if (!_hoverSpin) { _hoverSpinRaf = 0; return; }
@@ -523,15 +566,22 @@ function _startHoverPreview(cell, state) {
 function _bindCells(gridEl, state) {
   gridEl.querySelectorAll(".gv-cell:not([data-bound])").forEach(el => {
     el.setAttribute("data-bound", "1");
-    // 영상 셀 = hover 미리보기 (로컬 hub 전용, 디바운스). 선택/담기 모드 땐 안 함.
-    if (_isLocalHub() && el.classList.contains("is-video")) {
-      el.addEventListener("mouseenter", () => {
-        if (state.get("selectMode")) return;
-        if (shareCart.mode && shareCart.mode()) return;
-        if (_hoverTimer) clearTimeout(_hoverTimer);
-        _hoverTimer = setTimeout(() => _startHoverPreview(el, state), _HOVER_DELAY);
-      });
-      el.addEventListener("mouseleave", () => { _stopHoverPreview(); });
+    // 영상 셀 미리보기 — 입력 방식으로 분기 (선택/담기 모드 땐 안 함):
+    //   · 로컬 hub(데스크탑) 또는 마우스 있는 PC 박스 → hover 시 5초 클립
+    //   · 터치(모바일) 박스 → 스크롤 중앙 자동재생 (hover 없으니 대체)
+    if (el.classList.contains("is-video")) {
+      const hub = _isLocalHub();
+      if (hub || _canHover()) {
+        el.addEventListener("mouseenter", () => {
+          if (state.get("selectMode")) return;
+          if (hub && shareCart.mode && shareCart.mode()) return;
+          if (_hoverTimer) clearTimeout(_hoverTimer);
+          _hoverTimer = setTimeout(() => _startHoverPreview(el, state), _HOVER_DELAY);
+        });
+        el.addEventListener("mouseleave", () => { _stopHoverPreview(); });
+      } else {
+        _observeBoxVideo(el, state);   // 모바일 박스 = 스크롤 자동재생
+      }
     }
     // 로컬: ⭐즐겨찾기 = _테두리 색만_ (버튼 X, 토글은 풀스크린) + 전달(담기) 버튼.
     if (_isLocalHub()) {
@@ -1457,6 +1507,7 @@ export const gridView = {
 
   unmount() {
     _stopHoverPreview();   // hover 미리보기 영상/변환 정리
+    _teardownBoxVideoIO(); // 박스 스크롤 자동재생 IO 정리
     // 🔴 완전 파괴 (구글포토식 2026-06-10) — 메뉴 떠나면 DOM·이미지·데이터 전부 회수.
     //   재진입은 fresh build. IO/스크러버/핸들러 모두 정리.
     if (_io) { _io.disconnect(); _io = null; }
