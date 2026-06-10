@@ -1068,6 +1068,9 @@ function _renderHighlights(container, groups) {
   if (!groups || !groups.length) return;
   const gridEl = container.querySelector(".gv-grid");
   if (!gridEl) return;
+  // 🔴 추억 배너 2줄 중복 버그 fix (2026-06-10): 도착/재마운트로 두 번 이상 호출되면
+  //   insertAdjacentElement 가 매번 새 .gv-hl 행을 쌓아 2줄이 됨. 재삽입 전 기존 행 제거 → idempotent.
+  gridEl.querySelectorAll(".gv-hl").forEach(el => el.remove());
   _hlStories = {};
   for (const g of groups) {
     let month;
