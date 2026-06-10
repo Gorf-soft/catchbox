@@ -317,6 +317,10 @@ function _appendCells(container, token, key, photos, state) {
   const selected = state.get("selected") || new Set();
   const mode = _groupMode();
   const monthDividers = (mode === "taken");   // 🔴 사진(홈)만 월 구분선 (하이라이트·장소 자리)
+  // 🔴 2026-06-11: 게스트 공유박스(/box/{key})도 허브처럼 _구글식 패킹_ — 적은 날은 콘텐츠 너비로
+  //   줄어 한 줄에 여러 날, 부분행이 풀폭으로 안 늘어남(사진 너무 가로로 길어지던 문제 해결).
+  //   _isLocalHub()=false 라 기존엔 naturalLastRow off → 늘어남. (로컬은 _buildSkeletonSections 별경로.)
+  if (!_isLocalHub()) { _packed = true; gridEl.classList.add("gv-packed"); }
 
   const touched = new Set();
   // 이어붙이기 — 마지막 day 섹션 + 마지막 월 divider 상태 복원 (스크롤 더보기).
@@ -632,7 +636,7 @@ function _layoutOpts(containerWidth) {
     wideRatioThreshold: isMobile ? 1.55 : 0,
     maxRowHeight: isMobile ? Math.round(containerWidth * 0.72) : 360,
     minRowHeight: Math.round(targetRowHeight * 0.68),
-    naturalLastRow: _isLocalHub(),
+    naturalLastRow: _isLocalHub() || _packed,   // packed(허브·게스트박스) = 부분행 자연너비(안 늘림)
   };
 }
 // 스켈레톤 항목/사진객체 → justifiedLayout 입력(없으면 4:3).
@@ -647,7 +651,10 @@ function _applyJustifiedLayout(gridEl) {
   const cells = Array.from(gridEl.querySelectorAll(".gv-cell"));
   if (cells.length === 0) return;
   const photos = window._gridState || [];
-  const containerWidth = _getStableGridWidth(gridEl);
+  // packed = 섹션(gv-sec)이 width:auto 라 자기 너비를 못 씀 → _전체 격자_ 너비를 justified 타깃으로
+  //   (행 계산은 풀폭, naturalLastRow 로 부분행만 자연너비 → 이후 섹션을 콘텐츠 너비로 줄임).
+  const widthEl = _packed ? (gridEl.closest(".gv-grid") || gridEl) : gridEl;
+  const containerWidth = _getStableGridWidth(widthEl);
 
   // photoId → photo metadata 빠른 lookup
   const byId = new Map();
@@ -669,6 +676,15 @@ function _applyJustifiedLayout(gridEl) {
     cell.style.height = box.h + "px";
   }
   gridEl.style.height = result.containerHeight + "px";
+  // 🔴 packed(게스트 박스): 섹션을 _콘텐츠 너비_ 로 → flex-wrap 으로 적은 날 여러 개 나란히.
+  if (_packed) {
+    let w = 0;
+    for (const b of result.boxes) { if (b) { const e = b.x + b.w; if (e > w) w = e; } }
+    w = Math.ceil(w);
+    gridEl.style.width = w + "px";
+    const sec = gridEl.closest(".gv-sec");
+    if (sec) sec.style.width = w + "px";
+  }
 }
 
 // resize → 재계산 (윈도우 리사이즈 시 격자 재배치)

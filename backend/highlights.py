@@ -338,7 +338,7 @@ def build_on_this_day_cards(items: list, today) -> list:
         year_cards = []
         for yr, arr in sorted(by_year.items(), reverse=True):
             good = [x for x in arr if _q(x) > 0]
-            if len(good) >= 4 and _on_this_day_score(arr, today) >= 14:
+            if len(good) >= 4 and _on_this_day_score(arr, today) >= 12:
                 n = cur_year - yr
                 title = f"{n}년 전 오늘" if _has_exact_day(good, today) else f"{n}년 전 이맘때"
                 year_cards.append(_make_card(
@@ -349,7 +349,7 @@ def build_on_this_day_cards(items: list, today) -> list:
 
         # 2) 연도별 빈약 → 통합 카드
         merged = [x for arr in by_year.values() for x in arr if _q(x) > 0]
-        if len(merged) >= 5 and _on_this_day_score(merged, today) >= 14:
+        if len(merged) >= 5 and _on_this_day_score(merged, today) >= 12:
             title = "지난 오늘들의 추억" if _has_exact_day(merged, today) else f"{today.month}월 이맘때의 추억"
             return [_make_card(
                 f"otd-merged-{today.month:02d}-{today.day:02d}",
@@ -369,7 +369,7 @@ def _cold_start_cards(items: list, today) -> list:
     return cards[:1]
 
 
-def build_special_day_cards(items: list, today, max_cards: int = 1) -> list:
+def build_special_day_cards(items: list, today, max_cards: int = 4) -> list:
     """특별했던 날/요일 — 평소 대비 이상치(밀도급증·영상·즐겨찾기·주말). GPS-free."""
     by_day: dict = {}
     for it in items:
@@ -381,7 +381,7 @@ def build_special_day_cards(items: list, today, max_cards: int = 1) -> list:
     stats = []
     for d, arr in by_day.items():
         good = [x for x in arr if _q(x) > 0]
-        if len(good) < 8:               # 진짜 이벤트(많이 찍은 날)만 — 빈약한 날 배제
+        if len(good) < 6:               # 진짜 이벤트(많이 찍은 날)만 — 빈약한 날 배제
             continue
         ts_list = [_ts(x, "taken") for x in arr]
         span_h = (max(ts_list) - min(ts_list)) / 3600.0 if len(ts_list) > 1 else 0
@@ -408,10 +408,10 @@ def build_special_day_cards(items: list, today, max_cards: int = 1) -> list:
     for s in stats:                     # 점수순 전체 스캔 (빈약하면 다음 후보)
         if len(cards) >= max_cards:
             break
-        if s["sc"] < 5:
+        if s["sc"] < 4:
             break                        # 점수 내림차순이라 이하는 다 미달
         sel = select_diverse(s["items"], 40)
-        if len(sel) < 6:                # 선별 후 6장 미만이면 안 특별함 → 다음 날
+        if len(sel) < 5:                # 선별 후 5장 미만이면 안 특별함 → 다음 날
             continue
         weekend = s["date"].weekday() >= 5
         title = f"특별했던 {wd_kr[s['date'].weekday()]}요일" if weekend else "주목할 만한 날"
@@ -640,17 +640,18 @@ def build_season_cards(items: list, today) -> list:
     cand = []
     for sy, arr in by_year.items():
         good = [x for x in arr if _q(x) > 0]
-        if len(good) < 20:
+        if len(good) < 12:
             continue
         sel = select_diverse(good, 40)
-        if len(sel) < 12:
+        if len(sel) < 8:
             continue
         cand.append({"id": f"season-{skey}-{sy}", "year": sy, "sel": sel})   # id=ASCII(키 안전), 제목만 한글
     if not cand:
         return []
-    pick = _seed_pick(cand, today)[0]
-    return [_make_card_faces(pick["id"], "season",
-                             f"{pick['year']}년 {sname}", pick["sel"])]
+    # 자격 있는 연도 _전부_ 후보로 반환 (피드가 주-시드 회전·타입캡으로 1~2장만 채택).
+    ordered = _seed_pick(cand, today)
+    return [_make_card_faces(c["id"], "season",
+                             f"{c['year']}년 {sname}", c["sel"]) for c in ordered]
 
 
 # ── 3. 주말/일요일 (토·일·월에만 노출) ────────────────────────────────
@@ -676,10 +677,10 @@ def build_weekday_cards(items: list, today) -> list:
     for d, arr in per_day.items():
         good = sorted((x for x in arr if _q(x) > 0), key=_q, reverse=True)[:3]
         chosen.extend(good)
-    if len(chosen) < 12:
+    if len(chosen) < 10:
         return []
     sel = select_diverse(chosen, 40)
-    if len(sel) < 10:
+    if len(sel) < 8:
         return []
     # 일요일이 더 많으면 '일요일의 기록', 아니면 '주말의 가족시간'
     sun = sum(1 for x in sel if datetime.fromtimestamp(_ts(x, "taken")).weekday() == 6)
@@ -706,10 +707,10 @@ def build_month_best_cards(items: list, today) -> list:
     cards = []
     for yr, arr in sorted(by_year.items(), reverse=True):
         good = [x for x in arr if _q(x) > 0]
-        if len(good) < 15:
+        if len(good) < 8:
             continue
         sel = select_diverse(good, 30)
-        if len(sel) < 10:
+        if len(sel) < 6:
             continue
         cards.append(_make_card_faces(
             f"mbest-{yr}-{mo:02d}", "month_best", f"{yr}년 {mo}월", sel))
@@ -795,14 +796,299 @@ def build_year_review_cards(items: list, today) -> list:
                 agg.append(x)
                 seen.add(id(x))
     good = [x for x in agg if _q(x) > 0]
-    if len(good) < 60:
+    if len(good) < 40:
         return []
     sel = select_diverse(good, 60)
-    if len(sel) < 40:
+    if len(sel) < 30:
         return []
     title = (f"{review_year}년, 우리의 1년" if today.month == 12
              else f"{review_year}년 돌아보기")
     return [_make_card_faces(f"yreview-{review_year}", "year_review", title, sel)]
+
+
+# ── 7. 월 경계선 앵커 (피드에 _항상_ 월 카드 ≥1, v2.1) ────────────────
+def _prev_month(year: int, month: int) -> tuple:
+    """(year, month) 의 직전 달."""
+    return (year - 1, 12) if month == 1 else (year, month - 1)
+
+
+def build_month_anchor_card(items, today):
+    """경계선 앵커 — 피드가 _절대_ 월 카드 없이 비지 않게. 폴백 체인:
+      1) 직전 _완료된_ 달(오늘 2026-06 → 2026-05). good≥8 게이트.
+      2) 아니면 최대 12달 거슬러 올라가며 첫 good≥8 달.
+      3) 아니면 라이브러리 전체에서 가장 많은 good≥8 달.
+      4) 아니면 None(콜드스타트가 대체 — 가짜로 만들지 않음).
+    각 후보는 select_diverse(good,30) 후 sel≥6 이면 채택, 아니면 체인 다음으로."""
+    pool = _capture_pool(items)
+    if not pool:
+        return None
+
+    # 달별 묶기 (good 만)
+    by_month: dict = {}
+    for it in pool:
+        if _q(it) <= 0:
+            continue
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        by_month.setdefault((d.year, d.month), []).append(it)
+
+    def _emit(ym):
+        good = by_month.get(ym)
+        if not good or len(good) < 8:
+            return None
+        sel = select_diverse(good, 30)
+        if len(sel) < 6:
+            return None
+        yyyy, mm = ym
+        return _make_card_faces(f"manchor-{yyyy}-{mm:02d}", "month_anchor",
+                                f"{yyyy}년 {mm}월", sel)
+
+    # 1) 직전 완료 달 → 2) 최대 12달 역행 (둘 다 같은 역행 루프로 처리)
+    y, m = _prev_month(today.year, today.month)
+    for _ in range(12):
+        card = _emit((y, m))
+        if card:
+            return card
+        y, m = _prev_month(y, m)
+
+    # 3) 라이브러리 전체에서 가장 인구 많은 good≥8 달
+    for ym, good in sorted(by_month.items(), key=lambda kv: len(kv[1]), reverse=True):
+        card = _emit(ym)
+        if card:
+            return card
+
+    # 4) 아무것도 없음 → 콜드스타트가 대체
+    return None
+
+
+# ── 8. 여행 (GPS-free, country 기반 — 1순위 여행) ─────────────────────
+_COUNTRY_KR = {
+    "JP": "일본", "US": "미국", "VN": "베트남", "TH": "태국", "TW": "대만",
+    "CN": "중국", "PH": "필리핀", "SG": "싱가포르", "HK": "홍콩", "FR": "프랑스",
+    "IT": "이탈리아", "ES": "스페인", "GB": "영국", "DE": "독일", "AU": "호주",
+    "GU": "괌", "MO": "마카오", "ID": "인도네시아", "MY": "말레이시아",
+    "LA": "라오스", "KH": "캄보디아", "MN": "몽골", "IN": "인도", "TR": "터키",
+    "NL": "네덜란드", "CH": "스위스", "AT": "오스트리아", "GR": "그리스",
+    "CA": "캐나다", "NZ": "뉴질랜드", "RU": "러시아", "AE": "아랍에미리트",
+    "KR": "한국",
+}
+_TRIP_GAP_SEC = 14 * 86400         # 14일 이상 벌어지면 다른 trip
+
+
+def _country_kr(country) -> str:
+    """ISO('JP')→'일본'. 'MCC:xxx'·미매핑 → '해외'."""
+    if not country or str(country).startswith("MCC:"):
+        return "해외"
+    return _COUNTRY_KR.get(str(country).upper(), "해외")
+
+
+def _home_country(pool: list) -> str:
+    """home = country-있는 행 중 최빈 country, 단 그 비중 ≥60% AND 그 행수 ≥30.
+    아니면 'KR'. 'MCC:xxx' 도 유효한 distinct country 로 취급."""
+    counts: dict = {}
+    total = 0
+    for it in pool:
+        c = it.get("country")
+        if c:
+            counts[c] = counts.get(c, 0) + 1
+            total += 1
+    if not counts:
+        return "KR"
+    modal, modal_n = max(counts.items(), key=lambda kv: kv[1])
+    if modal_n >= 30 and modal_n >= total * 0.6:
+        return modal
+    return "KR"
+
+
+def build_travel_cards(items, today):
+    """해외 여행 — GPS 없이 country(삼성 MCC/GPS) 로. trip = 같은 country 안에서
+    14일 갭으로 분할. trip 게이트 raw≥10 AND good≥8. 윈도우 증강(MCC 는 삼성만
+    태깅 → 같은 trip 의 아이폰·영상도 시간창으로 끌어옴). 모든 trip 반환."""
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    home = _home_country(pool)
+
+    # 해외(=home 아님 & country 있음) 행을 country 별로 묶기
+    abroad: dict = {}
+    for it in pool:
+        c = it.get("country")
+        if c is None or c == home:
+            continue
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        abroad.setdefault(c, []).append(it)
+
+    # 윈도우 증강용: 빠른 lookup (capture-pool 의 taken_at 있는 것)
+    pool_dated = [(it, _ts(it, "taken")) for it in pool if _ts(it, "taken")]
+
+    cards = []
+    for country, rows in abroad.items():
+        rows.sort(key=lambda x: _ts(x, "taken"))
+        # 14일 갭으로 trip 분할
+        trips, cur, last = [], [], None
+        for it in rows:
+            t = _ts(it, "taken")
+            if last is not None and (t - last) > _TRIP_GAP_SEC:
+                trips.append(cur)
+                cur = []
+            cur.append(it)
+            last = t
+        if cur:
+            trips.append(cur)
+
+        for trip in trips:
+            start = _ts(trip[0], "taken")
+            end = _ts(trip[-1], "taken")
+            # 윈도우 증강 — [start-12h, end+12h] 안 & (country==trip-country OR NULL),
+            #   단 country==home 제외, _q>0. (MCC 는 삼성만 → 아이폰·영상 합류)
+            lo, hi = start - 12 * 3600, end + 12 * 3600
+            members = {id(x) for x in trip}
+            aug = list(trip)
+            for it, t in pool_dated:
+                if id(it) in members:
+                    continue
+                if t < lo or t > hi:
+                    continue
+                c = it.get("country")
+                if c == home:
+                    continue
+                if not (c == country or c is None):
+                    continue
+                if _q(it) <= 0:
+                    continue
+                aug.append(it)
+                members.add(id(it))
+
+            raw = len(aug)
+            good = [x for x in aug if _q(x) > 0]
+            if raw < 10 or len(good) < 8:
+                continue
+            sel = select_diverse(good, 60)
+            if len(sel) < 8:
+                continue
+
+            sd = datetime.fromtimestamp(start).date()
+            yyyy, mm = sd.year, sd.month
+            kr = _country_kr(country)
+            cid = f"trip-{str(country).lower().replace(':', '')}-{yyyy}{mm:02d}"
+            cards.append({
+                "_country": country, "_kr": kr, "_year": yyyy, "_month": mm,
+                "_start": sd, "_end": datetime.fromtimestamp(end).date(),
+                "id": cid, "sel": sel,
+            })
+
+    if not cards:
+        return []
+
+    # 제목: 최근 12개월 안에 그 country 단일 trip 이면 '{국가}여행',
+    #   아니면 '{yyyy}년 {m}월, {국가}여행'.
+    cutoff = today.replace(year=today.year - 1) if today.month != 2 or today.day != 29 \
+        else _date_t(today.year - 1, 2, 28)
+    recent_count: dict = {}
+    for c in cards:
+        if c["_start"] >= cutoff:
+            recent_count[c["_country"]] = recent_count.get(c["_country"], 0) + 1
+
+    out = []
+    for c in cards:
+        single_recent = (c["_start"] >= cutoff and recent_count.get(c["_country"], 0) == 1)
+        if single_recent:
+            title = f"{c['_kr']}여행"
+        else:
+            title = f"{c['_year']}년 {c['_month']}월, {c['_kr']}여행"
+        card = _make_card_faces(c["id"], "travel", title, c["sel"])
+        # 여름휴가 retitle 판정용 메타 (피드가 사용)
+        card["_start"] = c["_start"]
+        card["_end"] = c["_end"]
+        card["_kr"] = c["_kr"]
+        out.append(card)
+    # 최신 trip 우선 (피드가 most-recent first 로 채택)
+    out.sort(key=lambda x: x["_start"], reverse=True)
+    return out
+
+
+# ── 9. 여름휴가 (여행 다음에 실행) ────────────────────────────────────
+def build_summer_vacation_cards(items, today, travel_cards=None):
+    """여름휴가 — 7/1~8/31 창, 과거 연도만.
+    (A) 여행 trip 이 창과 ≥50%(일수) 겹치면 _발화 안 함_; 대신 그 여행 카드를
+        '{yyyy}년 여름휴가 · {국가}' 로 retitle (피드가 적용).
+    (B) 국내: 연속일 run(각 날 good≥6, run≥2일, 총 good≥20) → '{yyyy}년 여름휴가'.
+    반환: {'cards': [...], 'retitle': {trip_id: new_title}}. 주-시드 회전으로 ≤1."""
+    pool = _capture_pool(items)
+    retitle: dict = {}
+    if not pool:
+        return {"cards": [], "retitle": retitle}
+
+    # (A) 여행 trip 이 여름창과 겹치면 retitle 마커 (발화 X)
+    overlap_years = set()
+    for tc in (travel_cards or []):
+        sd = tc.get("_start")
+        ed = tc.get("_end")
+        if not sd or not ed:
+            continue
+        if sd.year >= today.year:
+            continue
+        # 그 trip 의 해 7/1~8/31 과 일수 겹침
+        wstart = _date_t(sd.year, 7, 1)
+        wend = _date_t(sd.year, 8, 31)
+        ov_start = max(sd, wstart)
+        ov_end = min(ed, wend)
+        ov_days = (ov_end - ov_start).days + 1 if ov_end >= ov_start else 0
+        win_days = (wend - wstart).days + 1
+        if ov_days >= win_days * 0.5:
+            retitle[tc["id"]] = f"{sd.year}년 여름휴가 · {tc.get('_kr', '해외')}"
+            overlap_years.add(sd.year)
+
+    # (B) 국내 여름휴가 — 과거 연도, 7/1~8/31, 연속일 run
+    by_day: dict = {}
+    for it in pool:
+        if _q(it) <= 0:
+            continue
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        if d.year >= today.year:
+            continue
+        if not (d.month in (7, 8)):
+            continue
+        by_day.setdefault(d, []).append(it)
+
+    # 연도별 day-good 카운트로 연속 run 찾기
+    day_good = {d: len([x for x in arr if _q(x) > 0]) for d, arr in by_day.items()}
+    good_days = sorted([d for d, g in day_good.items() if g >= 6])
+
+    cand = []
+    i = 0
+    while i < len(good_days):
+        j = i
+        while j + 1 < len(good_days) and (good_days[j + 1] - good_days[j]).days == 1:
+            j += 1
+        run_days = good_days[i:j + 1]
+        if len(run_days) >= 2:
+            yr = run_days[0].year
+            if yr not in overlap_years:           # 그 해 여행으로 이미 retitle 됐으면 skip
+                run_items = []
+                for d in run_days:
+                    run_items.extend(by_day.get(d, []))
+                good = [x for x in run_items if _q(x) > 0]
+                if len(good) >= 20:
+                    sel = select_diverse(good, 50)
+                    if len(sel) >= 12:
+                        cand.append({"id": f"summer-{yr}", "year": yr, "sel": sel})
+        i = j + 1
+
+    cards = []
+    if cand:
+        ordered = _seed_pick(cand, today)
+        pick = ordered[0]                          # ≤1 (주-시드 회전)
+        cards.append(_make_card_faces(pick["id"], "summer",
+                                      f"{pick['year']}년 여름휴가", pick["sel"]))
+    return {"cards": cards, "retitle": retitle}
 
 
 def _suppress_overlap(cards: list, thr: float = 0.35) -> list:
@@ -836,10 +1122,19 @@ def _card_dates(card: dict, item_index: dict) -> set:
     return out
 
 
+# 날짜-충돌(used_dates) 가드가 적용되는 _day-lens_ 카드 타입만.
+#   period 카드(month_anchor·month_best·season·travel·summer·year_review)는 면제 —
+#   month_best 가 같은날 on_this_day 에 억눌리던 버그 해소. (itemId 0.35 겹침은 유지)
+_DAY_LENS_TYPES = {"on_this_day", "special_day", "gathering", "holiday"}
+_MEM_CAP = 8
+
+
 def build_memories(items: list, today=None) -> list:
-    """최상단 회상 피드 (/api/main/memories). 5슬롯에 다양한 렌즈를 섞음(온더데이 도배 방지).
-    슬롯: ①몇년전오늘 → ②달력이벤트(명절>연말>주말) → ③이벤트(모임/특별한날/계절/월베스트 회전)
-    → ④플레이버(영상/계절/월베스트) → ⑤채움. 규칙: 같은 렌즈 ≤2 · 겹침억제 · 같은날짜 카드 회피.
+    """최상단 회상 피드 (/api/main/memories). 최대 8슬롯, 다양한 렌즈를 섞음(도배 방지).
+    슬롯: ①몇년전오늘(≤2) → ②월앵커(_보장_·바이패스) → ③여행(≤1,주회전,최신우선)
+    → ④달력(명절>연말>주말) → ⑤이벤트풀(모임+특별+여름+계절+월베스트 회전)
+    → ⑥플레이버(영상+계절+월베스트 회전) → ⑦⑧채움.
+    규칙: 같은 렌즈 ≤2 · itemId 겹침억제(0.35) · 날짜충돌은 day-lens 끼리만(period 면제).
     회전=hash((card_id, ISO주)) 무상태. 콜드스타트는 기존 동작 유지."""
     if today is None:
         today = datetime.now().date()
@@ -850,6 +1145,8 @@ def build_memories(items: list, today=None) -> list:
 
     # 각 렌즈 후보 산출 (실제 빌더 호출 — 게이팅은 빌더가 알아서)
     otd = build_on_this_day_cards(dated, today)            # ① (최우선·첫카드)
+    month_anchor = build_month_anchor_card(dated, today)   # ② (보장)
+    travel = build_travel_cards(dated, today)              # ③ (1순위 여행)
     holiday = build_holiday_cards(dated, today)
     year_review = build_year_review_cards(dated, today)
     weekend = build_weekday_cards(dated, today)
@@ -859,34 +1156,49 @@ def build_memories(items: list, today=None) -> list:
     month_best = build_month_best_cards(dated, today)
     notable_vid = build_notable_video_cards(dated)
 
-    # ② 달력 이벤트 우선순위: 명절(창 안) > 연말결산(12-1월) > 주말(토일월)
+    # 여름휴가 (여행 다음 실행) — 여행 trip 이 여름창 겹치면 retitle 마커 반환
+    summer_res = build_summer_vacation_cards(dated, today, travel_cards=travel)
+    summer = summer_res["cards"]
+    retitle = summer_res["retitle"]
+    # 여름휴가 retitle 적용 (여행 카드 제목 교체)
+    for tc in travel:
+        if tc["id"] in retitle:
+            tc["title"] = retitle[tc["id"]]
+
+    # ③ 여행: 주-시드 회전(같은 주 고정) + 최신 trip 우선
+    travel = _seed_pick(travel, today)
+    travel.sort(key=lambda x: x.get("_start"), reverse=True)
+
+    # ④ 달력 이벤트 우선순위: 명절(창 안) > 연말결산(12-1월) > 주말(토일월)
     calendar = (holiday or year_review or weekend)
 
-    # ③ 이벤트 후보 풀(회전) — 모임/특별한날/계절/월베스트
+    # ⑤ 이벤트 후보 풀(회전) — 모임/특별한날/여름/계절/월베스트
     event_pool = []
     event_pool += gathering
     event_pool += special
+    event_pool += summer
     event_pool += season
     event_pool += month_best
     event_pool = _seed_pick(event_pool, today)
 
-    # ④ 플레이버 — 영상/계절/월베스트(회전)
+    # ⑥ 플레이버 — 영상/계절/월베스트(회전)
     flavor_pool = []
     flavor_pool += notable_vid
     flavor_pool += season
     flavor_pool += month_best
     flavor_pool = _seed_pick(flavor_pool, today)
 
-    # 슬롯 순서대로 채우되: 렌즈타입 ≤2, itemId 겹침억제, 같은 날짜 카드 회피
+    # 슬롯 순서대로 채우되: 렌즈타입 ≤2, itemId 겹침억제, 날짜충돌은 day-lens 끼리만
     selected = []
-    used_ids = []                  # 누적 itemId 집합 리스트(_suppress_overlap 재사용용)
-    used_dates: set = set()
+    used_dates: set = set()       # day-lens 카드가 대표한 날짜 (period 카드는 기여·검사 안 함)
     type_count: dict = {}
 
     def _try_add(card) -> bool:
         if not card:
             return False
         if any(card["id"] == c["id"] for c in selected):
+            return False
+        if len(selected) >= _MEM_CAP:
             return False
         if type_count.get(card["type"], 0) >= 2:
             return False
@@ -896,45 +1208,66 @@ def build_memories(items: list, today=None) -> list:
             ks = set(k["itemIds"])
             if (len(cs & ks) / max(1, min(len(cs), len(ks)))) >= 0.35:
                 return False
-        # 같은 날짜를 대표하는 카드 회피
-        cds = _card_dates(card, item_index)
+        # 날짜 충돌은 _day-lens 카드끼리만_ (period 카드는 면제 → month_best 억압 버그 해소)
+        is_day_lens = card["type"] in _DAY_LENS_TYPES
+        cds = _card_dates(card, item_index) if is_day_lens else set()
         if cds and (cds & used_dates):
             return False
         selected.append(card)
-        used_dates.update(cds)
+        if is_day_lens:
+            used_dates.update(cds)
         type_count[card["type"]] = type_count.get(card["type"], 0) + 1
         return True
 
-    # ① 첫 카드 = 몇 년 전 오늘 (있으면 우선, 기존 동작 유지)
-    for c in otd:
-        if len(selected) >= 5:
+    # ① 첫 카드 = 몇 년 전 오늘 (있으면 우선)
+    for c in otd[:2]:
+        if len(selected) >= _MEM_CAP:
             break
         _try_add(c)
 
-    # ② 달력 이벤트
+    # ② 월 앵커 — _보장_. _try_add 바이패스(타입캡·겹침·날짜충돌 무시).
+    #    삽입 후 itemId 는 겹침셋에 들어가지만 날짜는 used_dates 에 안 넣음.
+    if month_anchor and not any(month_anchor["id"] == c["id"] for c in selected):
+        selected.append(month_anchor)
+        type_count[month_anchor["type"]] = type_count.get(month_anchor["type"], 0) + 1
+
+    # ③ 여행 (≤1)
+    travel_added = 0
+    for c in travel:
+        if len(selected) >= _MEM_CAP or travel_added >= 1:
+            break
+        if _try_add(c):
+            travel_added += 1
+
+    # ④ 달력 이벤트
     for c in calendar:
-        if len(selected) >= 5:
+        if len(selected) >= _MEM_CAP:
             break
         _try_add(c)
 
-    # ③ 이벤트
+    # ⑤ 이벤트 풀
     for c in event_pool:
-        if len(selected) >= 5:
+        if len(selected) >= _MEM_CAP:
             break
         _try_add(c)
 
-    # ④ 플레이버
+    # ⑥ 플레이버
     for c in flavor_pool:
-        if len(selected) >= 5:
+        if len(selected) >= _MEM_CAP:
             break
         _try_add(c)
 
-    # ⑤ 채움 — 남은 모든 후보로 빈 슬롯만(억지로 5장 만들지 않음)
-    for c in (otd + calendar + event_pool + flavor_pool):
-        if len(selected) >= 5:
+    # ⑦⑧ 채움 — 남은 모든 후보로 빈 슬롯만(억지로 채우지 않음)
+    for c in (otd + travel + calendar + event_pool + flavor_pool):
+        if len(selected) >= _MEM_CAP:
             break
         _try_add(c)
 
     if not selected:
         selected = _cold_start_cards(dated, today)
-    return selected[:5]
+    # 내부 메타 키 제거 후 반환
+    for c in selected:
+        c.pop("_start", None)
+        c.pop("_end", None)
+        c.pop("_kr", None)
+    return selected[:_MEM_CAP]
