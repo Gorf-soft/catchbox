@@ -3252,48 +3252,19 @@ def start():
     #    - 배경: tray-view 디자인 시스템 v2 토큰 (다크 #070B14 / 라이트 #F5F7FA, prefers-color-scheme)
     #    - 액센트: cyan #38BDF8 (다크) / blue #2563EB (라이트)
     #    - 로딩 표시: 모래시계 이모지 ⏳ + 스피너 (캐치몽 캐릭터 의존 0)
+    # 🔴 부팅 스플래시 = 앱(index.html)과 _완전히 동일한_ 블루베리(#5558D9) 중앙 스피너.
+    #   이모지·텍스트·시안색 제거 → 스플래시→앱 전환 시 색·모양 안 바뀜(통일). (2026-06-10)
     _splash_html = """
     <!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
     <style>
       * { margin:0; padding:0; box-sizing:border-box; }
-      :root {
-        --sp-bg: #070B14;
-        --sp-text: #94A3B8;
-        --sp-accent: #38BDF8;
-        --sp-accent-soft: rgba(56,189,248,0.18);
-      }
-      @media (prefers-color-scheme: light) {
-        :root {
-          --sp-bg: #F5F7FA;
-          --sp-text: #6B7280;
-          --sp-accent: #2563EB;
-          --sp-accent-soft: rgba(37,99,235,0.14);
-        }
-      }
-      html, body { height:100%; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',
-                   'Apple Color Emoji','Segoe UI Emoji',sans-serif;
-                   background:var(--sp-bg); overflow:hidden; }
-      .splash { display:flex; flex-direction:column; align-items:center; justify-content:center;
-                height:100%; gap:20px; }
-      .splash-emoji { font-size:48px; line-height:1;
-                      animation: tilt 2.4s ease-in-out infinite;
-                      filter: drop-shadow(0 4px 14px var(--sp-accent-soft)); }
-      @keyframes tilt {
-        0%, 100% { transform: rotate(0deg); }
-        25%      { transform: rotate(-8deg); }
-        50%      { transform: rotate(0deg); }
-        75%      { transform: rotate(8deg); }
-      }
-      .spinner { width:24px; height:24px; border:2.5px solid var(--sp-accent-soft);
-                 border-top-color: var(--sp-accent); border-radius:50%;
-                 animation:spin .9s linear infinite; }
-      @keyframes spin { to{transform:rotate(360deg)} }
-      .splash-text { color:var(--sp-text); font-size:13.5px; letter-spacing:0.4px; font-weight:500; }
-    </style></head><body><div class="splash">
-      <div class="splash-emoji">⏳</div>
-      <div class="spinner"></div>
-      <div class="splash-text">캐치박스를 준비하고 있습니다...</div>
-    </div></body></html>
+      html, body { height:100%; background:#0F172A; overflow:hidden; }
+      .splash { display:flex; align-items:center; justify-content:center; height:100%; }
+      .cb-spinner { width:36px; height:36px; border-radius:50%;
+                    border:3px solid rgba(255,255,255,0.13); border-top-color:#5558D9;
+                    animation:cb-spin .8s linear infinite; }
+      @keyframes cb-spin { to { transform:rotate(360deg); } }
+    </style></head><body><div class="splash"><div class="cb-spinner"></div></div></body></html>
     """
 
     # Phase 6-D5 (2026-05-24): legacy main window 완전 제거 — 첫 윈도우가 곧 tray-view.
@@ -3343,6 +3314,7 @@ def start():
         frameless=False,                  # ★ Phase D-1: OS 테두리 (닫기/최소화/최대화/이동)
         resizable=True,                   # ★ 표준 창 — 사용자가 자유롭게 크기 조절
         on_top=False,
+        background_color="#0F172A",       # 🔴 흰색 네이티브 창 플래시 제거 (HTML 렌더 전부터 다크)
         js_api=_v4_bridge,
     )
     app_state.webview_window = window

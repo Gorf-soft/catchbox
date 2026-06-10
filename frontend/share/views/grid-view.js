@@ -103,6 +103,11 @@ let _scrubRange = 1;           // 스크롤 가능 범위(px)
 let _hlStories = {};           // storyId → {title, itemIds} (하이라이트 카드)
 let _memStories = {};          // 회상 카드(몇 년 전 오늘 등) — _renderHighlights 의 _hlStories 리셋과 분리 (2026-06-10)
 let _hlShareKeys = {};         // storyId → 발급된 공유 key(세션 재사용)
+// 🔴 하이라이트/회상 카드 = 프로그램 켜는 동안 1회만 fetch (세션 캐시). 캐시 있으면 동기
+//   렌더 → 메뉴 열 때마다 _불쑥불쑥_ 안 함(자리 잡힘). 새 사진 도착(prependItems) 시만 무효화.
+//   (2026-06-10 사용자: "메뉴 열 때마다 갱신 X, 껏다 켤 때 1회면 충분")
+let _highlightsCache = null;   // getHighlights() 결과 (groups)
+let _memoriesCache = null;     // getMemories() 결과 (cards)
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -1011,17 +1016,26 @@ async function _mountLocal(container, state, params = {}) {
     _buildSkeletonSections(container, list);
     _setupSectionIO();
     _buildScrubber(container, list);
-    // 월별 하이라이트 카드 — 촬영일 타임라인(월 구분선 있음)에서만. 비동기 로드 후 삽입.
+    // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
+    //   자리 잡힘), 없으면 1회 fetch→캐시→렌더(첫 진입만 비동기). 메뉴 열 때마다 재fetch X.
     if (_groupMode() === "taken") {
-      _cardsReady = Promise.all([
-        apiClient.getHighlights().then(groups => {
-          if (_virtual && _mounted === container) _renderHighlights(container, groups);
-        }).catch(() => {}),
-        // 🧠 최상단 회상 카드 (몇 년 전 오늘 등). 격자 맨 위.
-        Promise.resolve(apiClient.getMemories?.()).then(cards => {
-          if (cards && _virtual && _mounted === container) _renderMemories(container, cards);
-        }).catch(() => {}),
-      ]);
+      if (_highlightsCache !== null && _memoriesCache !== null) {
+        _renderHighlights(container, _highlightsCache);
+        if (_memoriesCache.length) _renderMemories(container, _memoriesCache);
+        _cardsReady = Promise.resolve();   // 이미 자리 잡힘
+      } else {
+        _cardsReady = Promise.all([
+          apiClient.getHighlights().then(groups => {
+            _highlightsCache = groups || [];
+            if (_virtual && _mounted === container) _renderHighlights(container, _highlightsCache);
+          }).catch(() => { _highlightsCache = _highlightsCache || []; }),
+          // 🧠 최상단 회상 카드 (몇 년 전 오늘 등). 격자 맨 위.
+          Promise.resolve(apiClient.getMemories?.()).then(cards => {
+            _memoriesCache = cards || [];
+            if (_memoriesCache.length && _virtual && _mounted === container) _renderMemories(container, _memoriesCache);
+          }).catch(() => { _memoriesCache = _memoriesCache || []; }),
+        ]);
+      }
     }
   }
 
@@ -1363,9 +1377,12 @@ export const gridView = {
       _setupSectionIO();
       _buildScrubber(_mounted, window._gridState);
       if (_groupMode() === "taken") {
+        // 새 사진 도착 = 실제 변경 → 캐시 갱신(하이라이트는 지금 다시, 회상은 다음 진입 시).
+        _memoriesCache = null;
         const cont = _mounted;
         apiClient.getHighlights().then(groups => {
-          if (_virtual && _mounted === cont) _renderHighlights(cont, groups);
+          _highlightsCache = groups || [];
+          if (_virtual && _mounted === cont) _renderHighlights(cont, _highlightsCache);
         }).catch(() => {});
       }
       const endEl = _mounted.querySelector("#gv-end");

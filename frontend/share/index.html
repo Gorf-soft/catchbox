@@ -6,6 +6,11 @@
 <title>캐치박스 4K 원본앨범</title>
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0F172A">
+<!-- 외부 CSS 로드 전 흰색 플래시 방지 — 첫 페인트부터 다크 + 중앙 스피너 -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0F172A; }
+  #app, .view-container { height: 100%; }
+</style>
 
 <!-- OG (Phase E 에서 동적 polyfill — 지금 stub) -->
 <meta property="og:type" content="website">
@@ -29,7 +34,7 @@
 <div id="app">
   <header class="header-bar" id="headerBar"></header>
   <main class="view-container" id="viewContainer">
-    <div class="loading"><div class="cb-spinner"></div>캐치박스 4K 원본앨범 로딩…</div>
+    <div class="loading"><div class="cb-spinner"></div></div>
   </main>
   <footer class="action-bar" id="actionBar"></footer>
   <div class="floating-menu" id="floatingMenu" hidden></div>
