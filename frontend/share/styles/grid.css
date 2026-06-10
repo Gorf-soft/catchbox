@@ -418,6 +418,8 @@
 
 /* ── 월별 하이라이트 카드 (월 구분선 아래, 가로 스크롤) ──────────── */
 .gv-hl { margin: 2px 0 16px; }
+.gv-mem { margin: 2px 0 18px; }   /* 🧠 회상 카드 줄(격자 맨 위) — .gv-hl 미러 (2026-06-10) */
+.gv-grid.gv-packed > .gv-mem { flex: 0 0 100%; width: 100%; }
 .gv-hl-scroll {
   display: flex; gap: 12px;
   overflow-x: auto; overflow-y: hidden;

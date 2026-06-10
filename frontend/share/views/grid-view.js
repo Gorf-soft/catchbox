@@ -98,6 +98,7 @@ let _scrubBubble = null;       // 연·월 말풍선(스크롤 추종 / hover �
 let _scrubBuckets = [];        // [{y, m, sec, top(스크롤오프셋), el(마커)}]
 let _scrubRange = 1;           // 스크롤 가능 범위(px)
 let _hlStories = {};           // storyId → {title, itemIds} (하이라이트 카드)
+let _memStories = {};          // 회상 카드(몇 년 전 오늘 등) — _renderHighlights 의 _hlStories 리셋과 분리 (2026-06-10)
 let _hlShareKeys = {};         // storyId → 발급된 공유 key(세션 재사용)
 
 function _esc(s) {
@@ -1003,6 +1004,10 @@ async function _mountLocal(container, state, params = {}) {
       apiClient.getHighlights().then(groups => {
         if (_virtual && _mounted === container) _renderHighlights(container, groups);
       }).catch(() => {});
+      // 🧠 최상단 회상 카드 (몇 년 전 오늘 등). 격자 맨 위.
+      apiClient.getMemories?.().then(cards => {
+        if (_virtual && _mounted === container) _renderMemories(container, cards);
+      }).catch(() => {});
     }
   }
 
@@ -1095,8 +1100,32 @@ function _renderHighlights(container, groups) {
   }
   _scrubRecalc();   // 카드 줄 삽입으로 섹션 위치 바뀜 → 스크러버 오프셋 재계산
 }
+// 회상 카드(몇 년 전 오늘 등) — 격자 _맨 위_ 에 렌더. .gv-hl-card 스타일 재사용,
+//   단 컨테이너는 .gv-mem (per-month _renderHighlights 의 .gv-hl 제거에 안 휩쓸리게). (2026-06-10)
+function _renderMemories(container, cards) {
+  const gridEl = container.querySelector(".gv-grid");
+  if (!gridEl) return;
+  gridEl.querySelectorAll(".gv-mem").forEach(el => el.remove());   // idempotent
+  if (!cards || !cards.length) return;
+  let html = "";
+  for (const c of cards) {
+    _memStories[c.id] = { title: c.title, itemIds: c.itemIds };
+    const cover = (c.coverIds && c.coverIds[0]) ? `/api/main/thumb?id=${c.coverIds[0]}&size=preview` : "";
+    html += `<button class="gv-hl-card" type="button" data-story="${_esc(c.id)}">
+      <img class="gv-hl-cover" loading="lazy" src="${cover}" onerror="this.style.opacity=0">
+      <div class="gv-hl-grad"></div>
+      <div class="gv-hl-meta"><div class="gv-hl-title">${_esc(c.title)}</div><div class="gv-hl-sub">${c.count}장</div></div>
+    </button>`;
+  }
+  const row = document.createElement("div");
+  row.className = "gv-mem";
+  row.innerHTML = `<div class="gv-hl-scroll">${html}</div>`;
+  gridEl.insertBefore(row, gridEl.firstChild);   // 격자 맨 위
+  row.querySelectorAll(".gv-hl-card").forEach(b => b.addEventListener("click", () => _hlOpen(b.dataset.story)));
+}
+
 async function _hlOpen(storyId) {
-  const st = _hlStories[storyId];
+  const st = _hlStories[storyId] || _memStories[storyId];
   if (!st) return;
   let key = _hlShareKeys[storyId];
   if (!key) {
@@ -1377,7 +1406,7 @@ export const gridView = {
     _scrubDragging = false; _scrubHovering = false;
     _scrubLine = null; _scrubBubble = null; _scrubBuckets = [];
     if (_scrubberEl) { _scrubberEl.remove(); _scrubberEl = null; }
-    _hlStories = {}; _hlShareKeys = {};
+    _hlStories = {}; _hlShareKeys = {}; _memStories = {};
     _scroller = null;
     _virtual = false;
     if (_mounted && _scrollHandler) {

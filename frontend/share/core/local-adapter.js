@@ -169,6 +169,15 @@ export function installLocalAdapter() {
     } catch (e) { return []; }
   };
 
+  // 🧠 최상단 회상 카드 — '몇 년 전 오늘' 등 (메타 휴리스틱). 격자 맨 위. (2026-06-10)
+  apiClient.getMemories = async () => {
+    try {
+      const r = await fetch("/api/main/memories", { cache: "no-store" });
+      const j = await r.json();
+      return j.cards || [];
+    } catch (e) { return []; }
+  };
+
   // ── URL 빌더 (path 자리 = item_id) ─────────────────────
   apiClient.getThumbUrl = (t, k, path, size = 400) =>
     `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;

@@ -463,6 +463,24 @@ async def main_highlights(
     return {"ok": True, "groups": groups}
 
 
+@router.get("/main/memories")
+async def main_memories(request: Request):
+    """🧠 최상단 회상 카드 — '몇 년 전 오늘' 등 (메타 휴리스틱, ML 없음, 2026-06-10).
+    /main/highlights(월 divider용)와 _별도_. 반환 {ok, cards:[{id,type,title,coverIds,itemIds,count}]}.
+    상세 플랜: 메모리 project_memories_redesign_v2."""
+    idx = _get_index(request)
+    try:
+        from datetime import date as _date
+        from backend import highlights as _hl
+        rows = idx.query_items(types=["photo", "video"], order="taken",
+                               limit=200000, offset=0)
+        cards = _hl.build_memories(rows, today=_date.today())
+    except Exception as e:
+        logger.error("memories build failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "memories_failed"}, status_code=500)
+    return {"ok": True, "cards": cards}
+
+
 @router.get("/main/chat-video-info")
 async def main_chat_video_info(request: Request, rel: str = Query(""), path: str = Query("")):
     """채팅(iframe) 영상 → hub item 매핑. PC 채팅에서 HEVC면 mpv 뷰어로 열기 위함.
