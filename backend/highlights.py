@@ -107,44 +107,67 @@ def _event_title(ev: list, mode: str) -> str:
 
 
 def build_highlights(items: list, mode: str = "taken") -> list:
-    """items = 전체 행(메타 포함). 반환 = [{year, month, key, stories:[{id,title,coverIds,itemIds,count}]}]."""
+    """🔴 2026-06-11: 구글포토식 _매월_ 하이라이트 부활 — 각 월 divider 아래 카드 줄.
+    그 달의 여행(country)·특별한 날(이벤트)·최고의 사진. 맨 위 /memories(연도 회상)와 _별도_.
+    반환 = [{year, month, key="{y}-{m}", stories:[{id,title,coverIds,itemIds,count}]}].
+    key 는 프론트 _monthKey(`{year}-{month}`, 0패딩 X)와 매칭돼 .gv-month[data-mk] 아래 삽입."""
     dated = [it for it in items if _ts(it, mode) > 0]
     if not dated:
         return []
+    pool = _capture_pool(dated)            # 스샷/다운로드 제외 = 진짜 캡처만
+    if not pool:
+        return []
+    home = _home_country(pool)
 
-    # 월별 묶기 (입력 정렬 무관)
     months: "OrderedDict[tuple, list]" = OrderedDict()
-    for it in sorted(dated, key=lambda x: _ts(x, mode), reverse=True):
+    for it in sorted(pool, key=lambda x: _ts(x, mode), reverse=True):
         d = datetime.fromtimestamp(_ts(it, mode))
         months.setdefault((d.year, d.month), []).append(it)
 
     result = []
     for (y, m), mitems in months.items():
-        for it in mitems:
-            it["_score"] = quality_score(it)   # 2026-06-10: 개선 점수(즐겨찾기·영상·폴더 반영)로 교체
-
-        # 이벤트 분리 (시간 오름차순)
-        asc = sorted(mitems, key=lambda x: _ts(x, mode))
-        events, cur, last = [], [], None
-        for it in asc:
-            t = _ts(it, mode)
-            if last is not None and (t - last) > EVENT_GAP_SEC:
-                events.append(cur)
-                cur = []
-            cur.append(it)
-            last = t
-        if cur:
-            events.append(cur)
-
+        good = [x for x in mitems if _q(x) > 0]
+        if len(good) < 5:                  # 너무 적은 달은 스킵(억지 카드 X)
+            continue
         stories = []
 
-        # 🔴 2026-06-10: per-month "월 최고의 사진"·"M월 D일" 카드 _전부 폐기_ (사용자: 부정확 + 클릭 안 열림).
-        #   회상은 최상단 /memories(몇 년 전 오늘·특별한 날·영상)로 이전. per-month 슬롯은 비움(B 결정).
-        #   정확한 per-month 이벤트 카드는 Phase B(home+장소 로직)에서 부활. 아래 events 계산은 그때 재사용.
+        # 1) 이 달의 _해외 여행_ (country != home) — GPS 없이 MCC 로 (국내 장소여행은 GPS Phase)
+        by_country: dict = {}
+        for it in good:
+            c = it.get("country")
+            if c and c != home:
+                by_country.setdefault(c, []).append(it)
+        for c, arr in sorted(by_country.items(), key=lambda kv: -len(kv[1])):
+            if len(arr) < 8:
+                continue
+            sel = select_diverse(arr, 40)
+            if len(sel) >= 6:
+                stories.append(_make_card(
+                    f"hlm-trip-{y}{m:02d}-{str(c).lower().replace(':', '')}",
+                    "month_trip", f"{_country_kr(c)} 여행", sel))
 
-        # 🔴 2026-06-10: 부정확한 "M월 D일의 추억"(6h갭, 장소무시) 이벤트 카드 _폐기_.
-        #   per-month 슬롯은 유지(B 결정), 정확한 이벤트 카드는 Phase B(home+장소 로직)에서 부활.
-        #   당장은 월최고(개선점수)만. (events 계산은 Phase B 가 재사용 — 지금은 미emit.)
+        # 2) 이 달의 _특별한 날_ (하루 사진 많고 점수 높은 날) — 최대 2개
+        by_day: dict = {}
+        for it in good:
+            dd = datetime.fromtimestamp(_ts(it, mode)).date()
+            by_day.setdefault(dd, []).append(it)
+        day_cands = []
+        for dd, arr in by_day.items():
+            dgood = [x for x in arr if _q(x) > 0]
+            if len(dgood) >= 6:
+                day_cands.append((sum(_q(x) for x in dgood), dd, dgood))
+        day_cands.sort(key=lambda t: t[0], reverse=True)
+        for _sc, dd, dgood in day_cands[:2]:
+            sel = select_diverse(dgood, 30)
+            if len(sel) >= 5:
+                stories.append(_make_card(
+                    f"hlm-day-{dd.isoformat()}", "month_day", f"{m}월 {dd.day}일", sel))
+
+        # 3) 이 달 _최고의 사진_ (항상, 마지막) — 그 달 대표 묶음
+        sel = select_diverse(good, MONTH_BEST_N)
+        if len(sel) >= 4:
+            stories.append(_make_card(
+                f"hlm-best-{y}{m:02d}", "month_best", f"{m}월 최고의 사진", sel))
 
         if stories:
             result.append({"year": y, "month": m, "key": f"{y}-{m}", "stories": stories})
