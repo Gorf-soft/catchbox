@@ -119,12 +119,22 @@ function _fmtBytes(n) {
 function _diskLow(d) {
   return !!(d && d.total > 0 && (d.free < 10 * _GB || d.free / d.total < 0.08));
 }
+function _fmtCount(n) { return String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
 async function _refreshStorageWidget() {
-  const w = document.querySelector(".cbx-storage");
-  if (!w || typeof apiClient.getStorage !== "function") return;
+  if (typeof apiClient.getStorage !== "function") return;
   let r;
   try { r = await apiClient.getStorage(); } catch (e) { return; }
   if (!r || !r.ok) return;
+  // 사이드바 메뉴 수량 배지 (사진/영상/음악/문서) — 저장 모달과 _같은_ 데이터.
+  const g = r.groups || {};
+  const cmap = { photo: g.photo, video: g.video, audio: g.audio, doc: g.doc };
+  for (const id in cmap) {
+    const el = document.querySelector(`.cbx-nav-count[data-count-id="${id}"]`);
+    if (el) { const c = cmap[id] && cmap[id].count; el.textContent = c ? _fmtCount(c) : ""; }
+  }
+  // 저장 위젯(받은파일함 드라이브 여유)
+  const w = document.querySelector(".cbx-storage");
+  if (!w) return;
   const sub = w.querySelector(".cbx-storage-sub");
   const fill = w.querySelector(".cbx-storage-fill");
   const d = r.disk;
@@ -307,6 +317,7 @@ function _bulkTrash() {
         // 현재 뷰 새로고침 → 삭제된 항목 사라짐 (fullscreen 이면 격자로).
         const cur = stateStore.get("view");
         viewRouter.switch(cur && cur !== "fullscreen" ? cur : "grid");
+        _refreshStorageWidget();   // 삭제로 수량/용량 변함 → 메뉴 배지·여유공간 갱신
       } catch (e) { _toast("삭제 실패"); }
     },
   });
@@ -513,8 +524,11 @@ function _navItem({ id, ico, label, soon }) {
   btn.type = "button";
   btn.dataset.id = id;
   btn.title = label;
+  // 사진/영상/음악/문서 = 저장공간 데이터 기준 수량 배지(우측). _refreshStorageWidget 가 채움.
+  const countable = ["photo", "video", "audio", "doc"].includes(id);
   btn.innerHTML =
-    `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>`;
+    `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>` +
+    (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "");
   return btn;
 }
 

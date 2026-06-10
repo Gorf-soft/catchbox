@@ -3258,7 +3258,7 @@ def start():
     <!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
     <style>
       * { margin:0; padding:0; box-sizing:border-box; }
-      html, body { height:100%; background:#0F172A; overflow:hidden; }
+      html, body { height:100%; background:#000; overflow:hidden; }
       .splash { display:flex; align-items:center; justify-content:center; height:100%; }
       .cb-spinner { width:36px; height:36px; border-radius:50%;
                     border:3px solid rgba(255,255,255,0.13); border-top-color:#5558D9;
@@ -3314,7 +3314,7 @@ def start():
         frameless=False,                  # ★ Phase D-1: OS 테두리 (닫기/최소화/최대화/이동)
         resizable=True,                   # ★ 표준 창 — 사용자가 자유롭게 크기 조절
         on_top=False,
-        background_color="#0F172A",       # 🔴 흰색 네이티브 창 플래시 제거 (HTML 렌더 전부터 다크)
+        background_color="#000000",        # 🔴 흰색 네이티브 창 플래시 제거 (앱 격자 배경 #000 과 동일)
         js_api=_v4_bridge,
     )
     app_state.webview_window = window

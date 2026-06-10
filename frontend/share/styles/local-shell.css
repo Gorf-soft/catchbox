@@ -125,6 +125,15 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 .cbx-nav-item:hover .cbx-nav-ico,
 .cbx-nav-item.is-active .cbx-nav-ico { opacity: 1; }
 .cbx-nav-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* 메뉴명 옆 수량 배지 — 우측 정렬, 작고 무채색(content-first 규칙). tabular-nums 로 정렬 안정 */
+.cbx-nav-count {
+  flex: 0 0 auto; margin-left: 8px;
+  font-size: 12px; font-weight: 500; letter-spacing: 0;
+  color: var(--rail-sub); opacity: .75;
+  font-variant-numeric: tabular-nums;
+}
+.cbx-nav-item:hover .cbx-nav-count { opacity: .9; }
+.cbx-nav-item.is-active .cbx-nav-count { color: var(--rail-active-text); opacity: .6; }
 
 /* 미배선(soon) 항목 — 항상 노출(절대규칙), 살짝 흐리게 */
 .cbx-nav-item.is-soon { color: var(--rail-sub); }
@@ -140,6 +149,7 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 
 /* ── 접힘 상태 — 밀도 ~50% 축소 (2026-06-01 사용자) ── */
 body.cbx-local.cbx-rail-collapsed .cbx-nav-label,
+body.cbx-local.cbx-rail-collapsed .cbx-nav-count,
 body.cbx-local.cbx-rail-collapsed .cbx-brand-text { display: none; }
 body.cbx-local.cbx-rail-collapsed .cbx-sidebar { padding: 6px 5px 8px; }
 body.cbx-local.cbx-rail-collapsed .cbx-nav { gap: 0; }

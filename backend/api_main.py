@@ -1761,34 +1761,43 @@ async def main_rescan(request: Request):
         except Exception as e:
             logger.debug("rescan source %s failed: %s", s.get("id"), e)
     after = idx.count_items(include_hidden=True)
-    # 🔴 Bug2 (2026-06-05): 새로 인덱싱된 사진의 EXIF(촬영일·해상도·GPS·장비) 추출.
-    #   촬영일 타임라인 정렬 + 가로/세로 비율(바둑판 방지). 전송 _완료 후_ 라 디스크 경합 없음.
-    #   exif_scanned=0 인 것만 처리(이미 한 건 skip) → 보통 새 도착분만, 두 번째 호출은 즉시 끝.
+    # 🔴 Bug2 (2026-06-05): 새 사진의 EXIF(촬영일·해상도·GPS·장비) + 미리보기/썸네일 사전생성.
+    #   ⚠️ 2026-06-10 핵심 수정: 예전엔 exif 백필을 _await_ 했다 → 폴더 대량전송(수천 장) 시
+    #   rescan 이 수 분간 안 끝나, cbxArrivalFlush 의 그리드 전환이 막혀 hub 가 _검정으로 멈춰_
+    #   보였다(최소화/복원 전까지). + 반환 후 썸네일 prewarm 이 CPU 를 점유해 첫 페인트도 굶김.
+    #   → ① exif 도 백그라운드(await 제거) ② 무거운 작업(exif/clip/thumb)을 ~3초 _뒤_ 시작해
+    #   그리드가 _먼저_ 렌더·페인트되게 한다(도착 직후 즉시 표시). 촬영일/해상도는 백필 완료 후
+    #   다음 진입 때 반영(사용자 동의: "가로세로·날짜 구분 안 돼도 일단 바로 보여야"). 단일 실행 락이 중복 차단.
     try:
-        from backend.exif_backfill import run_exif_backfill
-        await asyncio.to_thread(run_exif_backfill, idx)
-        # 🔴 새 영상이 _실제로 추가됐을 때만_ 미리보기 사전생성 (백그라운드). 변화 없으면 skip
-        #   (포커스/새로고침마다 rescan 돼도 스레드 안 만듦). 단일 실행 락이 중복도 차단.
-        if after != before:
-            from backend.exif_backfill import run_preview_pregen
-            from backend.api_mobile_chat import arrival_in_progress
-            _ast = request.app.state.app_state
-            threading.Thread(
-                target=run_preview_pregen,
-                args=(idx, _ast.data_dir),
-                kwargs={"arrival_check": lambda: arrival_in_progress(_ast)},
-                name="preview-pregen-rescan", daemon=True,
-            ).start()
-            # 🔴 새 도착분 그리드 썸네일 경량 prewarm (2026-06-08) — 최근 메뉴 즉시 캐시 히트.
-            #   단일 실행 락이라 중복 호출은 즉시 skip, 캐시된 항목은 빠르게 건너뜀(새 것만 생성).
-            from backend.thumb_prewarm import run_thumb_prewarm
-            threading.Thread(
-                target=run_thumb_prewarm,
-                args=(idx, _ast.data_dir),
-                kwargs={"stop_check": lambda: _ast.shutdown_event.is_set(),
-                        "arrival_check": lambda: arrival_in_progress(_ast)},
-                name="thumb-prewarm-rescan", daemon=True,
-            ).start()
+        _ast = request.app.state.app_state
+        from backend.api_mobile_chat import arrival_in_progress
+        def _kick_heavy():
+            try:
+                # EXIF 백필 (촬영일/해상도/GPS) — 보류 항목만, 락으로 중복 skip
+                from backend.exif_backfill import run_exif_backfill
+                threading.Thread(target=run_exif_backfill, args=(idx,),
+                                 name="exif-backfill-rescan", daemon=True).start()
+                # 새 항목이 실제로 추가됐을 때만 영상 미리보기 + 썸네일 prewarm
+                if after != before:
+                    from backend.exif_backfill import run_preview_pregen
+                    threading.Thread(
+                        target=run_preview_pregen,
+                        args=(idx, _ast.data_dir),
+                        kwargs={"arrival_check": lambda: arrival_in_progress(_ast)},
+                        name="preview-pregen-rescan", daemon=True,
+                    ).start()
+                    from backend.thumb_prewarm import run_thumb_prewarm
+                    threading.Thread(
+                        target=run_thumb_prewarm,
+                        args=(idx, _ast.data_dir),
+                        kwargs={"stop_check": lambda: _ast.shutdown_event.is_set(),
+                                "arrival_check": lambda: arrival_in_progress(_ast)},
+                        name="thumb-prewarm-rescan", daemon=True,
+                    ).start()
+            except Exception:
+                logger.debug("[rescan] heavy kick failed", exc_info=True)
+        # 그리드 첫 페인트 확보 후 무거운 작업 시작 (CPU 폭주가 첫 페인트를 굶기지 않게)
+        threading.Timer(3.0, _kick_heavy).start()
     except Exception:
         logger.debug("[rescan] exif/pregen skipped", exc_info=True)
     return {

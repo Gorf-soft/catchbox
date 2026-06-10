@@ -108,6 +108,12 @@ let _hlShareKeys = {};         // storyId → 발급된 공유 key(세션 재사
 //   (2026-06-10 사용자: "메뉴 열 때마다 갱신 X, 껏다 켤 때 1회면 충분")
 let _highlightsCache = null;   // getHighlights() 결과 (groups)
 let _memoriesCache = null;     // getMemories() 결과 (cards)
+// 🔴 인덱스 변경(삭제·도착·복구) 시 호출 — 세션 캐시 무효화 → 다음 진입 때 하이라이트/회상
+//   재fetch. local-shell/fullscreen 이 이미 window.cbxInvalidateGridCache?.() 로 호출 중(미정의
+//   no-op 이었음 → 여기서 정의). _savedSnapshot 도 비워 stale 복원 방지.
+try {
+  window.cbxInvalidateGridCache = () => { _highlightsCache = null; _memoriesCache = null; _savedSnapshot = null; };
+} catch (_) {}
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
