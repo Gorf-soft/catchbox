@@ -88,6 +88,12 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
   transition: background .15s ease;
 }
 .cbx-rail-btn:hover { background: var(--rail-hover-bg); }
+.cbx-brand-logo {
+  display: flex; align-items: center; flex: 0 0 auto;
+  color: #5558D9;                      /* 블루베리 (System Blue) — SVG currentColor */
+  cursor: pointer;
+}
+.cbx-brand-logo svg { width: 22px; height: 22px; display: block; }
 .cbx-brand-text {
   font-size: 17px; font-weight: 700; letter-spacing: -0.4px;
   color: var(--rail-active-text);      /* 다크=흰 로고 / 라이트=검정 로고 */
@@ -151,6 +157,8 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 body.cbx-local.cbx-rail-collapsed .cbx-nav-label,
 body.cbx-local.cbx-rail-collapsed .cbx-nav-count,
 body.cbx-local.cbx-rail-collapsed .cbx-brand-text { display: none; }
+/* 접힌 레일(56px)에선 ☰ 토글만 — 심볼 숨겨 가운데 ☰ 깔끔 유지 */
+body.cbx-local.cbx-rail-collapsed .cbx-brand-logo { display: none; }
 body.cbx-local.cbx-rail-collapsed .cbx-sidebar { padding: 6px 5px 8px; }
 body.cbx-local.cbx-rail-collapsed .cbx-nav { gap: 0; }
 body.cbx-local.cbx-rail-collapsed .cbx-bottom { gap: 0; padding-top: 5px; }
