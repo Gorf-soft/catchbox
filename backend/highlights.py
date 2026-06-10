@@ -137,18 +137,9 @@ def build_highlights(items: list, mode: str = "taken") -> list:
 
         stories = []
 
-        # "이 달 최고의 사진" — 월 전체 상위 N (버스트 제거)
-        good = [it for it in mitems if it["_score"] > 0]
-        best = _dedup_bursts(sorted(good, key=lambda x: x["_score"], reverse=True), mode)
-        if len(best) >= MIN_STORY_ITEMS:
-            topn = best[:MONTH_BEST_N]
-            stories.append({
-                "id": f"best-{y}-{m:02d}",
-                "title": f"{y}년 {m}월 최고의 사진",
-                "coverIds": [str(it["id"]) for it in topn[:COVERS]],
-                "itemIds": [str(it["id"]) for it in topn],
-                "count": len(topn),
-            })
+        # 🔴 2026-06-10: per-month "월 최고의 사진"·"M월 D일" 카드 _전부 폐기_ (사용자: 부정확 + 클릭 안 열림).
+        #   회상은 최상단 /memories(몇 년 전 오늘·특별한 날·영상)로 이전. per-month 슬롯은 비움(B 결정).
+        #   정확한 per-month 이벤트 카드는 Phase B(home+장소 로직)에서 부활. 아래 events 계산은 그때 재사용.
 
         # 🔴 2026-06-10: 부정확한 "M월 D일의 추억"(6h갭, 장소무시) 이벤트 카드 _폐기_.
         #   per-month 슬롯은 유지(B 결정), 정확한 이벤트 카드는 Phase B(home+장소 로직)에서 부활.
@@ -377,14 +368,90 @@ def _cold_start_cards(items: list, today) -> list:
     return cards[:1]
 
 
+def build_special_day_cards(items: list, today, max_cards: int = 1) -> list:
+    """특별했던 날/요일 — 평소 대비 이상치(밀도급증·영상·즐겨찾기·주말). GPS-free."""
+    by_day: dict = {}
+    for it in items:
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        by_day.setdefault(d, []).append(it)
+    stats = []
+    for d, arr in by_day.items():
+        good = [x for x in arr if _q(x) > 0]
+        if len(good) < 8:               # 진짜 이벤트(많이 찍은 날)만 — 빈약한 날 배제
+            continue
+        ts_list = [_ts(x, "taken") for x in arr]
+        span_h = (max(ts_list) - min(ts_list)) / 3600.0 if len(ts_list) > 1 else 0
+        junk = sum(1 for x in arr if _q(x) <= -2) / max(1, len(arr))
+        stats.append({"date": d, "good": len(good),
+                      "vid": sum(1 for x in arr if x.get("type") == "video"),
+                      "fav": sum(1 for x in arr if x.get("is_favorite")),
+                      "span": span_h, "junk": junk, "items": good})
+    if len(stats) < 5:
+        return []
+    goods = sorted(s["good"] for s in stats)
+    n = len(goods)
+    med = goods[n // 2]
+    mad = sorted(abs(g - med) for g in goods)[n // 2] or 1   # robust 분산
+    wd_kr = ["월", "화", "수", "목", "금", "토", "일"]
+    for s in stats:
+        z = (s["good"] - med) / (1.4826 * mad + 2)
+        v = 1.6 * z + 1.2 * min(s["span"] / 4, 1.5) + 1.0 * min(s["vid"], 4) + 0.8 * s["fav"]
+        if s["date"].weekday() >= 5:
+            v += 1.5
+        s["sc"] = v - s["junk"] * 5
+    stats.sort(key=lambda s: s["sc"], reverse=True)
+    cards = []
+    for s in stats:                     # 점수순 전체 스캔 (빈약하면 다음 후보)
+        if len(cards) >= max_cards:
+            break
+        if s["sc"] < 5:
+            break                        # 점수 내림차순이라 이하는 다 미달
+        sel = select_diverse(s["items"], 40)
+        if len(sel) < 6:                # 선별 후 6장 미만이면 안 특별함 → 다음 날
+            continue
+        weekend = s["date"].weekday() >= 5
+        title = f"특별했던 {wd_kr[s['date'].weekday()]}요일" if weekend else "주목할 만한 날"
+        cards.append(_make_card(f"sp-{s['date'].isoformat()}", "special_day", title, sel))
+    return cards
+
+
+def build_notable_video_cards(items: list, max_items: int = 20) -> list:
+    """주목할 만한 영상 — 길이·fps·해상도·cam (화면녹화·너무짧음/김 제외). GPS-free."""
+    good = [x for x in items if x.get("type") == "video" and _video_fragment(x) > 0]
+    if len(good) < 3:
+        return []
+    good.sort(key=_video_fragment, reverse=True)
+    sel = sorted(good[:max_items], key=lambda x: _ts(x, "taken"))
+    return [_make_card("vid-notable", "notable_video", "주목할 만한 영상", sel)]
+
+
+def _suppress_overlap(cards: list, thr: float = 0.35) -> list:
+    """카드 간 itemIds 겹침 ≥thr 면 낮은 우선순위 제거 (먼저 온 카드 우선)."""
+    kept = []
+    for c in cards:
+        cs = set(c["itemIds"])
+        if any((len(cs & set(k["itemIds"])) / max(1, min(len(cs), len(k["itemIds"])))) >= thr
+               for k in kept):
+            continue
+        kept.append(c)
+    return kept
+
+
 def build_memories(items: list, today=None) -> list:
-    """최상단 회상 카드 (/api/main/memories). 점수 1회 캐시 → on_this_day → 콜드스타트."""
+    """최상단 회상 카드 (/api/main/memories). 우선순위: 몇 년 전 오늘 → 특별한 날 → 영상.
+    전부 GPS-free (장소/여행 카드는 Phase B — GPS 차면 자동 활성). 겹침 억제 후 최대 5장."""
     if today is None:
         today = datetime.now().date()
     dated = [it for it in items if not it.get("is_hidden")]
     for it in dated:
         it["_q"] = quality_score(it)
-    cards = build_on_this_day_cards(dated, today)
+    cards = []
+    cards += build_on_this_day_cards(dated, today)
+    cards += build_special_day_cards(dated, today)
+    cards += build_notable_video_cards(dated)
     if not cards:
         cards = _cold_start_cards(dated, today)
-    return cards[:5]
+    return _suppress_overlap(cards)[:5]

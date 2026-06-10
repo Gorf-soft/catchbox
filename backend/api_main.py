@@ -2013,6 +2013,12 @@ async def main_highlight_share(request: Request, storyId: str = Body(...),
     key = "hl_" + safe
     existing = idx.get_share_by_key(key)
     if existing:
+        # 🔴 2026-06-10: 재사용 시 itemIds _보충_ — 옛날에 빈/오래된 채로 만들어진 자동공유가
+        #   영영 비어 "클릭해도 안 열리던" 버그. 현재 카드의 itemIds 를 add(중복은 INSERT IGNORE).
+        try:
+            idx.add_share_items(existing["id"], [int(i) for i in (ids or [])])
+        except Exception:
+            pass
         return {"ok": True, "key": key, "id": existing["id"], "reused": True}
     sid = idx.create_share(key, name, [int(i) for i in (ids or [])], is_auto=True)
     return {"ok": True, "key": key, "id": sid}
