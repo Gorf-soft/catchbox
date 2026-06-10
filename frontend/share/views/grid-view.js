@@ -70,6 +70,9 @@ shareCart.subscribe(() => {
   });
 });
 
+// 1x1 투명 GIF — unmount 시 <img> 를 이걸로 덮어써 디코딩 비트맵 즉시 해제(src="" 는 페이지
+//   URL 로 해석돼 헛 요청이 나가므로 데이터 URI 사용). 메뉴 전환 메모리 회수의 핵심 레버.
+const _BLANK_PX = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 let _mounted = null;
 let _state = null;   // mount 시 보관 — prependItems(실시간 차오름) 에서 사용
 let _page = 1;
@@ -965,6 +968,7 @@ async function _mountLocal(container, state, params = {}) {
   const savedScroll = restoring ? (_savedSnapshot.scroll || 0) : 0;
   _savedSnapshot = null;
   _lastScrollTop = 0;
+  let _cardsReady = null;   // 회상/하이라이트 비동기 삽입 완료 Promise (스크롤 2차 복원용)
   // 로컬 허브엔 공유앨범식 하위폴더 없음 → getSubfolders 생략(불필요한 지연 제거).
 
   container.innerHTML = `
@@ -972,6 +976,13 @@ async function _mountLocal(container, state, params = {}) {
       ${_renderHeader(state)}
       <div class="gv-grid"></div>
     </div>`;
+  // 🔴 격자 fetch+빌드 동안 검정 격자 대신 스피너 (셸이 view-router 스피너를 교체했으므로
+  //   여기서 이어줌). 렌더 완료 시 _killSpin 으로 제거. (2026-06-10)
+  const _spin = document.createElement("div");
+  _spin.className = "cb-loading-overlay";
+  _spin.innerHTML = `<div class="cb-spinner"></div>`;
+  container.appendChild(_spin);
+  const _killSpin = () => { try { _spin.remove(); } catch (_) {} };
 
   // 스켈레톤(전체 목록) 1회 로드 → 페이징 없음. 풀스크린도 이 전체 목록으로 네비.
   let raw = [];
@@ -987,6 +998,7 @@ async function _mountLocal(container, state, params = {}) {
     let total = 0;
     try { const m = await apiClient.getMeta(); total = m.total || 0; } catch (_) {}
     if (total === 0) {
+      _killSpin();
       const { viewRouter } = await import("../core/view-router.js");
       await viewRouter.switch("import", { empty: true });
       return;
@@ -1001,24 +1013,34 @@ async function _mountLocal(container, state, params = {}) {
     _buildScrubber(container, list);
     // 월별 하이라이트 카드 — 촬영일 타임라인(월 구분선 있음)에서만. 비동기 로드 후 삽입.
     if (_groupMode() === "taken") {
-      apiClient.getHighlights().then(groups => {
-        if (_virtual && _mounted === container) _renderHighlights(container, groups);
-      }).catch(() => {});
-      // 🧠 최상단 회상 카드 (몇 년 전 오늘 등). 격자 맨 위.
-      apiClient.getMemories?.().then(cards => {
-        if (_virtual && _mounted === container) _renderMemories(container, cards);
-      }).catch(() => {});
+      _cardsReady = Promise.all([
+        apiClient.getHighlights().then(groups => {
+          if (_virtual && _mounted === container) _renderHighlights(container, groups);
+        }).catch(() => {}),
+        // 🧠 최상단 회상 카드 (몇 년 전 오늘 등). 격자 맨 위.
+        Promise.resolve(apiClient.getMemories?.()).then(cards => {
+          if (cards && _virtual && _mounted === container) _renderMemories(container, cards);
+        }).catch(() => {}),
+      ]);
     }
   }
 
   // floatingMenu + 스크롤/리사이즈 핸들러
   _attachViewHandlers(container, state);
 
+  // 스켈레톤 섹션 높이가 잡히고 IO 가 상단 셀을 칠한 뒤 스피너 제거 (검정 깜빡임 방지).
+  requestAnimationFrame(() => requestAnimationFrame(_killSpin));
+
   // 🔴 풀스크린 뒤로가기 → 보던 위치로 복원 (fresh build 후 스크롤 점프 → IO 가 그 위치 렌더).
+  //   회상/하이라이트 카드는 _비동기로 격자 위_ 에 삽입돼 높이를 바꾼다. savedScroll 은 카드가
+  //   있던 레이아웃 기준이므로, 카드 삽입 _전_ 에만 복원하면 그 높이만큼 어긋나고(클램프 시 누적
+  //   드리프트=반칸씩 밀림) → 1차(즉시·근사) + 카드 삽입 _후_ 2차(정확)로 두 번 복원. (2026-06-10)
   if (restoring && savedScroll) {
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    const _restore = () => {
       try { if (_scroller) _scroller.scrollTop = savedScroll; else window.scrollTo(0, savedScroll); } catch (_) {}
-    }));
+    };
+    requestAnimationFrame(() => requestAnimationFrame(_restore));           // 1차: 즉시(근사)
+    if (_cardsReady) _cardsReady.then(() => requestAnimationFrame(_restore)); // 2차: 카드 삽입 후(정확)
   }
 }
 
@@ -1421,7 +1443,18 @@ export const gridView = {
     }
     floatingMenu.unmount();
     if (_mounted) {
-      _mounted.innerHTML = "";   // DOM·이미지 완전 파괴 → GPU 텍스처·디코딩 비트맵 회수
+      // 🔴 메뉴 전환 메모리 즉시 회수 (2026-06-10): innerHTML="" 만으론 Chromium 이 URL-keyed
+      //   디코딩 비트맵을 유지(=벽). 제거 _직전_ 각 <img> 를 1x1 로 덮어써 그 요소의 디코딩
+      //   데이터를 즉시 해제, <video>(hover/채팅)는 src 비우고 load() 로 버퍼 해제.
+      try {
+        _mounted.querySelectorAll("img").forEach(im => { im.removeAttribute("srcset"); im.src = _BLANK_PX; });
+        _mounted.querySelectorAll("video").forEach(v => {
+          try { v.pause(); } catch (_) {}
+          v.removeAttribute("src"); v.removeAttribute("poster");
+          try { v.load(); } catch (_) {}
+        });
+      } catch (_) {}
+      _mounted.innerHTML = "";   // DOM 완전 파괴
       _mounted = null;
     }
     try { window._gridState = []; } catch (_) {}   // 데이터 배열도 비움 (다음 진입 = 재fetch)

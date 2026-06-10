@@ -24,7 +24,9 @@ export const viewRouter = {
     if (_currentMount && _currentMount.unmount) {
       try { _currentMount.unmount(); } catch {}
     }
-    _container.innerHTML = "";
+    // 🔴 메뉴 전환 = 검정 화면 대신 스피너 (fresh build 라 매 전환마다 빈 화면 노출).
+    //   각 뷰의 mount 가 container.innerHTML 을 채우면 자동으로 교체됨. (2026-06-10)
+    _container.innerHTML = `<div class="cb-loading-overlay"><div class="cb-spinner"></div></div>`;
 
     // dynamic import (코드 분할)
     let viewModule;

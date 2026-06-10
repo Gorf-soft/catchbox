@@ -77,8 +77,24 @@ button { font-family: inherit; }
 /* Phase G-6: 격자 등 일반 뷰는 body scroll 활용. overflow: visible 로 풀어줌. */
 .view-container { flex: 1; position: relative; overflow: visible; }
 .loading, .placeholder {
-  display: flex; align-items: center; justify-content: center;
+  display: flex; flex-direction: column; gap: 16px;
+  align-items: center; justify-content: center;
   height: 100%; color: var(--cb-sub); font-size: 14px;
+}
+
+/* 로딩 스피너 — 부팅/메뉴 전환 시 검정 화면 대신 표시 (메인 블루베리 #5558D9) */
+.cb-spinner {
+  width: 36px; height: 36px; border-radius: 50%; flex: none;
+  border: 3px solid rgba(255, 255, 255, 0.13);
+  border-top-color: #5558D9;
+  animation: cb-spin 0.8s linear infinite;
+}
+@keyframes cb-spin { to { transform: rotate(360deg); } }
+/* 격자/뷰 영역을 덮는 중앙 스피너 오버레이 (배경 투명 → 헤더/사이드바는 보임) */
+.cb-loading-overlay {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
 }
 
 .action-bar { display: none; }  /* fullscreen 에서만 표시 */

@@ -1300,8 +1300,12 @@ async function _onAction(act) {
 
 // Phase D-2b: 더보기 드롭다운 (로컬). 현재 = 원본 내려받기. 추후 항목 추가.
 function _toggleMoreMenu() {
+  // 🔴 영상(mpv)은 WebView2 위의 OS 네이티브 창이라 z-index 무효 → top:52px 의 드롭다운을
+  //   덮어버린다. 메뉴가 열리는 동안만 영상 창을 숨겨(재생은 유지) HTML 메뉴가 보이게 한다.
+  const _mpvShow = () => { if (_mpvActive) _mpvPost("/api/main/player-cmd", { action: "win_show" }); };
+  const _mpvHide = () => { if (_mpvActive) _mpvPost("/api/main/player-cmd", { action: "win_hide" }); };
   const existing = document.getElementById("fs-more-menu");
-  if (existing) { existing.remove(); return; }
+  if (existing) { existing.remove(); _mpvShow(); return; }   // 토글로 닫기
   const p = _photos[_idx];
   const inCart = !!(p && shareCart.has(p.id));
   const inTrash = document.body.dataset.hubView === "trash";
@@ -1315,13 +1319,16 @@ function _toggleMoreMenu() {
     <button class="fs-more-item" type="button" data-more="reveal">원본 위치 열기</button>
     <button class="fs-more-item fs-more-danger" type="button" data-more="trash">${inTrash ? "삭제함에서 복구" : "삭제함으로 이동"}</button>`;
   document.body.appendChild(menu);
+  _mpvHide();
   ["cart", "info", "download", "reveal", "trash"].forEach((act) => {
     const el = menu.querySelector(`[data-more="${act}"]`);
-    if (el) el.addEventListener("click", () => { menu.remove(); _onAction(act); });
+    // 🔴 win_show 를 먼저 → 그 뒤 액션 실행. "파일 정보"는 패널이 열리며 스스로 rect 를 다시
+    //   카브하므로(=영상이 패널 옆에 보임), 영상 창이 표시 상태여야 한다.
+    if (el) el.addEventListener("click", () => { menu.remove(); _mpvShow(); _onAction(act); });
   });
   setTimeout(() => {
     const close = (e) => {
-      if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", close, true); }
+      if (!menu.contains(e.target)) { menu.remove(); _mpvShow(); document.removeEventListener("mousedown", close, true); }
     };
     document.addEventListener("mousedown", close, true);
   }, 0);
