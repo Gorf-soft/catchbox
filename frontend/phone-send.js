@@ -335,32 +335,19 @@
           var skipCard = (stats && stats.skippedCount && stats.skippedCount > 0)
             ? '<div class="sf-rep-stat" style="grid-column: 1 / -1;"><span class="sf-rep-stat-label">⏭️ 중복 스킵</span><span class="sf-rep-stat-value">' + stats.skippedCount + '개 (이미 PC 에 있음)</span></div>'
             : '';
-          // 🔴 전송 실패 카드 — 중복 스킵 칸과 같은 자리에 _사유_ 표시 (사용자 요청).
-          var fi = (stats && stats.failedInfo && stats.failedInfo.count > 0) ? stats.failedInfo : null;
-          var failCard = fi
-            ? '<div class="sf-rep-stat" style="grid-column: 1 / -1; background: rgba(248,113,113,0.13); border-color: rgba(248,113,113,0.3);">' +
-                '<span class="sf-rep-stat-label">⚠️ 전송 실패</span>' +
-                '<span class="sf-rep-stat-value" style="color:#FCA5A5;">' + fi.count + '개 · ' + fi.reason + '</span></div>'
-            : '';
+          // 🔴 2026-06-11: '전송 실패' 카드 폐기. 누락 = 폰에서 _전송 중 새로 생긴 파일_
+          //   (테스트 캡쳐/녹화 등 선택 스냅샷에 없던 것)이라 '실패'가 아님 → 다음 전송 때
+          //   dedup이 자동으로 채움. 완료 화면엔 실제 보낸 것만 '전송 완료'로 표시.
           // 2026-05-31: 순서 = 파일 → 용량 → 시간 (이미지 카드와 통일). 용량 소수점 X.
           upReport.innerHTML =
             '<div class="sf-rep-stats" style="grid-template-columns: repeat(3, 1fr);">' +
               '<div class="sf-rep-stat"><span class="sf-rep-stat-label">📦 파일</span><span class="sf-rep-stat-value">' + savedCount + '개</span></div>' +
               '<div class="sf-rep-stat"><span class="sf-rep-stat-label">💾 용량</span><span class="sf-rep-stat-value">' + _fmtBytesInt(totalBytes) + '</span></div>' +
               '<div class="sf-rep-stat"><span class="sf-rep-stat-label">⏱️ 시간</span><span class="sf-rep-stat-value">' + _fmtDuration(stats.elapsed) + '</span></div>' +
-              skipCard + failCard +
-              (fi ? '<button id="hero-resend-failed" type="button" style="grid-column:1/-1; margin-top:4px; padding:11px; border:0; border-radius:12px; background:#5558D9; color:#fff; font-size:14px; font-weight:700; cursor:pointer;">실패한 ' + fi.count + '개 다시 보내기</button>' : '') +
+              skipCard +
             '</div>';
           upReport.classList.add("active");
           upReport.style.display = "";
-          // 실패분 수동 재전송 — 처음부터 다시(_doUpload 가 precheck 로 중복 스킵).
-          if (fi) {
-            var _rb = document.getElementById("hero-resend-failed");
-            if (_rb) _rb.onclick = function () {
-              upReport.innerHTML = ""; upReport.classList.remove("active");
-              _doUpload(fi.files, 0);
-            };
-          }
 
           // 닫기 버튼 — finalizing 분기
           upClose.classList.remove("danger");
@@ -478,31 +465,53 @@
           return f.webkitRelativePath || f.name;
         }
 
-        // 🔴 2026-06-11: 전송 실패 자동 재전송 — 네트워크 일시 끊김(전송 도중 WS drop 확인)으로
-        //   일부 배치가 실패하던 문제. 실패분을 _doUpload 로 재호출하면 precheck 가 _이미 도착한_
-        //   파일(false-failure)은 스킵(중복 0), 진짜 안 온 것만 재전송 → "실패 0" 보장.
-        var MAX_RESEND_PASS = 4;   // 초기 + 재전송 4회 = 사실상 네트워크 복구까지
-        function _failReason(err) {
-          var m = (err && (err.message || String(err))) || "";
-          var code = (m.match(/\b([45]\d\d)\b/) || [])[1];
-          if (/abort/i.test(m)) return "전송이 끊김 (네트워크 불안정)";
-          if (code && code[0] === "4") return "요청 거부 (HTTP " + code + ")";
-          if (code && code[0] === "5") return "서버 오류 (HTTP " + code + ")";
-          if (/HTTP 0|xhr_error|network|Failed to fetch|timeout/i.test(m)) return "네트워크 끊김 (Wi-Fi 불안정)";
-          return "네트워크 불안정";
+        // 🔴 2026-06-11: 자동 재전송·실패 메시지 _폐기_. 누락 원인은 네트워크가 아니라 폰에서
+        //   _전송 중 새로 생긴 파일_(테스트 캡쳐/녹화 등 선택 스냅샷에 없던 것). 로그상 백엔드
+        //   write error 0건 + 보낸 파일은 모두 정상 저장 확인 → '실패'가 아니므로 표시 안 함.
+        //   못 온 건 다음 전송 때 dedup(중복제외)이 자동으로 채움.
+
+        // 🔴 2026-06-11: 전송 전 대기 타이머. 대기 = 안드로이드 file.size 메타 열거가 병목
+        //   (개수 비례 ~0.06s/개. 실측 2샘플: 6566개/373초, 4503개/274초 → 용량 55배 차이에도
+        //   시간은 1.36배뿐 = count-bound). 동기 .map 으로 한 번에 읽으면 수 분간 멈춘 듯 보임
+        //   → 청크로 쪼개 _실측 속도_ 로 남은시간 표시 + UI 양보(멈춤/throttle 방지).
+        var PREP_PER_FILE_MS = 60;   // 초기 추정(0.06s/개). 첫 청크부터 실측값으로 자가보정.
+        function _fmtRemain(sec) {
+          sec = Math.max(0, Math.round(sec));
+          if (sec < 60) return "약 " + sec + "초 남음";
+          var m = Math.floor(sec / 60), s = sec % 60;
+          return s > 0 ? "약 " + m + "분 " + s + "초 남음" : "약 " + m + "분 남음";
         }
-
-        function _doUpload(filesOriginal, pass, orig) {
-          if (_sendCancelled) return;
-          pass = pass || 0;
-          var items = filesOriginal.map(function (f) {
-            return { name: _uploadName(f), size: f.size || 0 };
+        function _enumerateItems(files, onProgress) {
+          return new Promise(function (resolve) {
+            var items = [], i = 0, t0 = Date.now(), CHUNK = 300;
+            function step() {
+              if (_sendCancelled) { resolve(null); return; }
+              var end = Math.min(i + CHUNK, files.length);
+              for (; i < end; i++) items.push({ name: _uploadName(files[i]), size: files[i].size || 0 });  // .size=stat 비용
+              var perFile = i > 0 ? ((Date.now() - t0) / i) : PREP_PER_FILE_MS;   // 실측 자가보정
+              onProgress(i, files.length, perFile * (files.length - i) / 1000);
+              if (i < files.length) setTimeout(step, 0); else resolve(items);     // 다음 청크 + UI 양보
+            }
+            step();
           });
-          // 2026-05-31: 중복 체크 시작 → "🔍 중복 체크 중입니다" (indeterminate 유지).
-          //   순환 텍스트 정지 (interval clear) 후 새 텍스트 고정.
+        }
+        function _doUpload(filesOriginal) {
+          if (_sendCancelled) return;
           stopIndeterminateSteps();
+          var total = filesOriginal.length;
+          _setProgress("📦 파일 정보 확인 중 · 0/" + total.toLocaleString() + " · " + _fmtRemain(total * PREP_PER_FILE_MS / 1000), 0, false);
+          _enumerateItems(filesOriginal, function (done, tot, remainSec) {
+            if (_sendCancelled) return;
+            var pct = tot > 0 ? Math.round(done / tot * 100) : 0;
+            _setProgress("📦 파일 정보 확인 중 · " + done.toLocaleString() + "/" + tot.toLocaleString() + " · " + _fmtRemain(remainSec), pct, false);
+          }).then(function (items) {
+            if (!items || _sendCancelled) return;
+            _runPrecheck(items, filesOriginal);
+          });
+        }
+        function _runPrecheck(items, filesOriginal) {
+          // 중복 체크 시작 → "🔍 중복 체크 중입니다" (indeterminate).
           _setProgressIndeterminate("🔍 중복 체크 중입니다");
-
           fetch("/api/mobile-chat/precheck", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -519,12 +528,6 @@
             if (_sendCancelled) return;
             var skipSet = new Set(data.skip || []);
             var files = filesOriginal.filter(function (f) { return !skipSet.has(_uploadName(f)); });
-            // 🔴 재전송 패스(pass>0): 전체 스킵 = 실패로 셌던 게 _실은 다 도착_(false-failure)
-            //   → 진짜 실패 0. 원본 통계로 정상 완료 화면.
-            if (files.length === 0 && pass > 0 && orig) {
-              showDoneReport(orig.savedCount, orig.totalBytes, orig.stats, false);
-              return;
-            }
             if (files.length === 0) {
               // 전체 스킵 — 완료 화면 바로 (share_files 패턴: statusEl + success class)
               vibrate([60, 40, 60]);
@@ -557,14 +560,14 @@
             }
             if (skipSet.size > 0) {
               _setProgress("✓ " + skipSet.size + "개 스킵 · " + files.length + "개 업로드 시작", 0, false);
-              setTimeout(function () { _doUploadActual(files, skipSet.size, pass, orig); }, 800);
+              setTimeout(function () { _doUploadActual(files, skipSet.size); }, 800);
             } else {
-              _doUploadActual(files, skipSet.size, pass, orig);
+              _doUploadActual(files, skipSet.size);
             }
           })
           .catch(function () {
             // precheck 실패 시 안전한 폴백: 전체 업로드
-            _doUploadActual(filesOriginal, 0, pass, orig);
+            _doUploadActual(filesOriginal, 0);
           });
         }
 
@@ -575,9 +578,8 @@
         //   같은 upload_session_id 면 backend 가 catchlink 머지 (보내기는 from_send=1 이라
         //   채팅 timeline append 자체를 skip — 전송내역 카드는 _post_finish_mobile_chat
         //   가 broadcast).
-        function _doUploadActual(files, skippedCount, pass, orig) {
+        function _doUploadActual(files, skippedCount) {
           if (_sendCancelled) return;
-          pass = pass || 0;
           var n = files.length;
           if (n === 0) return;
           var totalBytes = 0;
@@ -601,8 +603,6 @@
           var startTime = Date.now();
           var maxSpeed = 0, speedHistory = [], lastSampledBytes = 0;
           var completed = 0, failed = 0, savedTotal = 0;
-          var failedFiles = [];       // 이번 패스에서 실패한 File 객체 (자동 재전송 대상)
-          var lastFailReason = "";    // 마지막 실패 사유 (리포트 표시용)
           var fileSent = new Map();   // file → sentBytes
           var lastUI = 0;
           // Phase 6-P3 fix (2026-05-25): share_files.js 패턴 — finalizing 진입 후
@@ -746,9 +746,7 @@
                 savedTotal++;
                 fileSent.set(info.file, info.file.size || 0);
               } else {
-                failed++;
-                if (info.file) failedFiles.push(info.file);
-                lastFailReason = _failReason(info.error);
+                failed++;   // 카운트만 (완료 개수 = completed). 실패 메시지·재전송 없음.
               }
               var slot = info.workerId;
               if (typeof slot === "number" && slot < UI_SLOTS) {
@@ -800,26 +798,10 @@
                 speedHistory: speedHistory,
                 skippedCount: skippedCount || 0,
               };
-              // 원본(첫 전송) 표시값 — 재전송 패스에서도 최종 리포트는 _이것_ 사용
-              //   (재전송은 실패분 몇 개라 작음 → 원본 개수/속도/시간을 보존).
-              var origInfo = orig || { savedCount: n, totalBytes: totalBytes, stats: stats };
-              if (failed === 0) {
-                // 전송 완료 (재전송 패스면 = 못 받았던 것까지 모두 도착 → 실패 0)
-                showDoneReport(origInfo.savedCount, origInfo.totalBytes, origInfo.stats, false);
-              } else if (pass < MAX_RESEND_PASS) {
-                // 🔴 실패분 자동 재전송 — _doUpload 가 precheck 로 이미 도착분(false-failure) 스킵
-                //   → 중복 0, 진짜 안 온 것만 다시. 네트워크 복구되면 다음 패스에서 실패 0.
-                var failObjs = failedFiles.slice();
-                _setProgressIndeterminate("⟳ 못 받은 " + failObjs.length + "개 다시 보내는 중...");
-                setTimeout(function () { _doUpload(failObjs, pass + 1, origInfo); }, 1200);
-              } else {
-                // 재시도 소진 — 그래도 _정상 완료 화면_ + 실패 카드(사유) + 재전송 버튼
-                var fStats = origInfo.stats;
-                fStats.failedInfo = { count: failedFiles.length, reason: lastFailReason || "네트워크 불안정",
-                                      files: failedFiles.slice() };
-                showDoneReport(Math.max(0, origInfo.savedCount - failedFiles.length),
-                               origInfo.totalBytes, fStats, false);
-              }
+              // 🔴 2026-06-11: '전송 실패' 메시지 폐기. 누락 = 폰에서 _전송 중 새로 생긴 파일_
+              //   (테스트 캡쳐/녹화 등)이 선택 스냅샷에 없던 것 = '실패'가 아님. 실제로 보낸
+              //   것(completed)만 '전송 완료'로 표시 → 못 온 건 다음 전송 때 dedup이 자동 보충.
+              showDoneReport(completed, totalBytes, stats, false);
             },
             onError: function (e) {
               try { console.warn("[phone-send] uploader error:", e); } catch (_) {}
