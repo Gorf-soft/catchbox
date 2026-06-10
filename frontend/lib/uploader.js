@@ -626,7 +626,11 @@
         return;
       }
       const sessionId = json.session_id;
-      const fileId = json.file_ids[file.name];
+      // 🔴 폴더 업로드 버그 fix (2026-06-10): start 에 보낸 filename 키와 _동일하게_ 조회.
+      //   서버는 file_ids[보낸 filename] 으로 키잉하는데, 위(604행)에서 filename=webkitRelativePath
+      //   로 보냄(2026-06-08 폴더 보존). 여기 lookup 은 file.name 그대로라 폴더 업로드 = undefined
+      //   → no_session → 청크 0개 즉시 실패(대용량 영상 폴더 보내기 전멸). 키를 일치시킴.
+      const fileId = json.file_ids[file.webkitRelativePath || file.name];
       if (!sessionId || !fileId) {
         this.stats.failed++;
         this.onFileDone({ file, ok: false, error: new Error('no_session') });
