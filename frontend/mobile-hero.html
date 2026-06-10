@@ -161,77 +161,157 @@
     .conn-chip[data-state="offline"] .conn-dot  { background: var(--cm-muted); }
     .conn-chip[data-state="offline"] .conn-text { color: var(--cm-sub); }
 
-    /* ───── HERO Card (2026-06-07: 단일 카드 — 헤드라인 + 서브 + 버튼 2개 나란히) ─────
-       샘플 IA. 보내기=메인(블루베리 솔리드), 채팅=보조(아웃라인). 다크 베이스 유지. */
-    .hero-card {
-      margin-top: 6vh;             /* 정중앙 대신 상단 쪽으로 (footer margin-top:auto 가 아래 공간 흡수) */
+    /* ───── HERO Cards (옛 디자인 복원 2026-06-10) — 큰 그라데이션 CTA 2개.
+       파일 보내기=cyan→green / 채팅 보내기=sky→indigo. 다크 베이스 + 글로우 + 로켓/말풍선 모션. */
+    .card-hero {
+      position: relative;
       display: flex;
       flex-direction: column;
       width: 100%;
-      padding: 26px 22px 22px;
+      margin-top: 6vh;             /* 첫 카드 상단 여백 (footer margin-top:auto 가 아래 흡수) */
+      padding: 28px 22px 24px;
+      gap: 18px;
       border: 1px solid var(--cm-line);
       background:
-        radial-gradient(ellipse at 30% 0%, rgba(85,88,217,0.28) 0%, transparent 60%),
+        radial-gradient(ellipse at 30% 0%, rgba(56,189,248,0.22) 0%, transparent 60%),
         linear-gradient(180deg, #0F172A 0%, #0B1322 100%);
       border-radius: 20px;
       box-shadow: var(--cm-shadow-lg);
+      cursor: pointer;
       text-align: center;
       color: var(--cm-ink);
+      font-family: inherit;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: transform 160ms var(--cm-ease), border-color 160ms var(--cm-ease);
       opacity: 0;
       transform: translateY(8px);
       animation: cm-fadeup 360ms var(--cm-ease) 100ms forwards;
     }
-    .hero-card-title {
+    .card-hero:active {
+      transform: scale(0.992);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .card-hero:focus-visible {
+      outline: 3px solid var(--cm-amber-soft);
+      outline-offset: 2px;
+    }
+    .card-hero-title {
       font-size: 22px;
       font-weight: 800;
       line-height: 1.3;
       letter-spacing: -0.025em;
       color: #F1F5F9;
     }
-    .hero-card-sub {
-      margin-top: 6px;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--cm-sub);
-      line-height: 1.5;
+    .card-hero-title b {
+      background: linear-gradient(135deg, #42BAEE 0%, #2ECBE2 50%, #2EBA61 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-weight: 900;
     }
-    /* 버튼 2개 나란히 — 보내기(메인 솔리드) + 채팅(보조 아웃라인) */
-    .hero-card-actions {
-      display: flex;
-      gap: 10px;
-      margin-top: 20px;
-    }
-    .hero-act {
-      flex: 1 1 0;
-      min-width: 0;
+    .card-hero-cta {
       display: flex; align-items: center; justify-content: center;
-      padding: 14px 10px;
+      gap: 8px;
+      padding: 14px 18px;
       border-radius: 14px;
-      font-size: 15px;
+      background: linear-gradient(135deg, #42BAEE 0%, #2ECBE2 50%, #2EBA61 100%);
+      color: #051018;
+      font-size: 16px;
       font-weight: 800;
       letter-spacing: -0.01em;
-      font-family: inherit;
-      cursor: pointer;
-      text-decoration: none;
-      -webkit-user-select: none;
-      user-select: none;
-      transition: transform 140ms var(--cm-ease), background 140ms var(--cm-ease), border-color 140ms var(--cm-ease);
-    }
-    .hero-act:active { transform: scale(0.97); }
-    .hero-act--primary {
-      background: #5558D9;
-      color: #fff;
-      border: 1px solid #5558D9;
-      box-shadow: 0 8px 20px rgba(85, 88, 217, 0.32),
+      box-shadow: 0 8px 20px rgba(46, 203, 226, 0.30),
                   inset 0 1px 0 rgba(255, 255, 255, 0.18);
     }
-    .hero-act--primary:active { background: #4648C4; }
-    .hero-act--secondary {
-      background: transparent;
-      color: #C7CBF5;
-      border: 1px solid rgba(85, 88, 217, 0.5);
+    #card-send .card-hero-cta { position: relative; overflow: hidden; }
+    #card-send .card-hero-cta::before,
+    #card-send .card-hero-cta::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      width: 40%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent);
+      pointer-events: none;
+      animation: hero-speed-trail 1.8s linear infinite;
     }
-    .hero-act--secondary:active { background: rgba(85, 88, 217, 0.14); }
+    #card-send .card-hero-cta::before { transform: translateY(-8px); }
+    #card-send .card-hero-cta::after { transform: translateY(8px); animation-delay: 0.9s; }
+    @keyframes hero-speed-trail {
+      0%   { left: -45%; opacity: 0; }
+      20%  { opacity: 1; }
+      80%  { opacity: 1; }
+      100% { left: 105%; opacity: 0; }
+    }
+    .card-hero-cta-icon { width: 20px; height: 20px; }
+    #card-send .card-hero-cta-icon {
+      display: inline-block;
+      animation: hero-rocket-shake 0.5s ease-in-out infinite;
+      transform-origin: center;
+      will-change: transform;
+    }
+    @keyframes hero-rocket-shake {
+      0%, 100% { transform: translate(0, 0) rotate(-8deg); }
+      25%      { transform: translate(-0.5px, -1px) rotate(-10deg); }
+      50%      { transform: translate(0.5px, 0.5px) rotate(-6deg); }
+      75%      { transform: translate(-0.5px, 1px) rotate(-9deg); }
+    }
+    #card-send:active .card-hero-cta-icon { animation: hero-rocket-launch 0.4s ease-out; }
+    @keyframes hero-rocket-launch {
+      0%   { transform: translate(0, 0) rotate(-8deg) scale(1); }
+      30%  { transform: translate(0, -3px) rotate(-12deg) scale(1.1); }
+      100% { transform: translate(2px, -8px) rotate(-15deg) scale(0.95); opacity: 0.6; }
+    }
+    #card-chat .card-hero-cta-icon {
+      display: inline-block;
+      animation: hero-chat-bounce 3s ease-in-out infinite;
+      transform-origin: center bottom;
+      will-change: transform;
+    }
+    @keyframes hero-chat-bounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      40%      { transform: translateY(-3px) scale(1.05); }
+      60%      { transform: translateY(-3px) scale(1.05); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #card-send .card-hero-cta::before,
+      #card-send .card-hero-cta::after,
+      #card-send .card-hero-cta-icon,
+      #card-chat .card-hero-cta-icon { animation: none !important; }
+    }
+    .card-hero-foot {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--cm-muted);
+    }
+    .card-hero-foot svg { width: 14px; height: 14px; }
+    .card-hero-foot span[aria-hidden] { font-size: 13px; line-height: 1; }
+    /* 채팅 변형 — 같은 크기, 그라데이션만 sky→indigo */
+    .card-hero--chat {
+      background:
+        radial-gradient(ellipse at 70% 0%, rgba(85,88,217,0.24) 0%, transparent 60%),
+        linear-gradient(180deg, #0F172A 0%, #0B1322 100%);
+      text-decoration: none;
+      margin-top: 12px;            /* 보내기 카드와 간격 (6vh 대신 12px) */
+      animation-delay: 180ms;
+    }
+    .card-hero--chat .card-hero-title b {
+      background: linear-gradient(135deg, #A2A5F7 0%, #7C80EA 50%, #9385F2 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .card-hero-cta--chat {
+      background: linear-gradient(135deg, #7B7FEA 0%, #5558D9 55%, #6A53D2 100%);
+      color: #fff;       /* 블루베리는 어두워 흰 글자 (가독성) */
+      box-shadow: 0 8px 20px rgba(85, 88, 217, 0.34),
+                  inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    }
+    .card-hero--chat:active {
+      transform: scale(0.992);
+      border-color: rgba(85, 88, 217, 0.48);
+    }
 
     /* Phase 6-U53 (2026-05-26): chooser 모달 안의 folder-row — 취소 버튼 위 간격만 조정. */
     .chooser-folder-row {
@@ -351,7 +431,7 @@
     .card-feat:active .feat-arrow { transform: translateX(3px); }
 
     /* ───── Footer ───── */
-    /* 카드는 상단 쪽(.hero-card margin-top:6vh), footer 는 margin-top:auto 로 바닥에 고정. */
+    /* 카드는 상단 쪽(.card-hero margin-top:6vh), footer 는 margin-top:auto 로 바닥에 고정. */
     .footer {
       margin-top: auto;
       padding-top: 6px;
@@ -396,7 +476,7 @@
         transition: none !important;
       }
       /* opacity:0 + fade-up 가 모션 끈 사용자에게 stuck 되지 않도록 가드. */
-      .hero-header, .hero-card, .card-feat, .footer {
+      .hero-header, .card-hero, .card-hero--chat, .card-feat, .footer {
         opacity: 1; transform: none;
       }
     }
@@ -593,7 +673,7 @@
     }
     .sf-modal-status {
       font-size: 14px; font-weight: 700;
-      color: #7C83FF;
+      color: #22D3EE;          /* 전송중 = 시안 (속도 톤, 2026-06-10) */
       letter-spacing: -0.01em;
       display: inline-flex; align-items: center; gap: 7px;
     }
@@ -615,7 +695,7 @@
     /* 메인 hero — 큰 속도 숫자 카드 */
     .sf-hero-speed {
       background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
-      border: 1px solid rgba(85, 88, 217, 0.18);
+      border: 1px solid rgba(34, 211, 238, 0.18);
       border-radius: 16px;
       padding: 22px 16px 18px;
       text-align: center;
@@ -629,12 +709,16 @@
       line-height: 1.0;
       font-variant-numeric: tabular-nums;
       letter-spacing: -0.03em;
-      color: #7C83FF;
-      filter: drop-shadow(0 0 18px rgba(85, 88, 217, 0.30));
+      background: linear-gradient(120deg, #38BDF8 0%, #22D3EE 45%, #22C55E 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: #22D3EE;          /* 폴백 */
+      filter: drop-shadow(0 0 16px rgba(34, 211, 238, 0.32));
     }
     .sf-hero-speed-unit {
       font-size: 18px; font-weight: 700;
-      color: #7C83FF;
+      color: #22D3EE;
       margin-top: 2px;
       letter-spacing: -0.01em;
     }
@@ -655,7 +739,7 @@
        그라데이션 큰 숫자 사이에 세로 구분선. */
     .sf-hero-speed-pair {
       background: linear-gradient(180deg, #111827 0%, #0B1322 100%);
-      border: 1px solid rgba(85, 88, 217, 0.18);
+      border: 1px solid rgba(34, 211, 238, 0.18);
       border-radius: 16px;
       padding: 18px 12px 14px;
       display: grid;
@@ -670,12 +754,16 @@
       line-height: 1.0;
       font-variant-numeric: tabular-nums;
       letter-spacing: -0.03em;
-      color: #7C83FF;
-      filter: drop-shadow(0 0 12px rgba(85, 88, 217, 0.22));
+      background: linear-gradient(120deg, #38BDF8 0%, #22D3EE 45%, #22C55E 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: #22D3EE;          /* 폴백 */
+      filter: drop-shadow(0 0 12px rgba(34, 211, 238, 0.26));
     }
     .sf-hero-speed-col-unit {
       font-size: 14px; font-weight: 700;
-      color: #7C83FF;
+      color: #22D3EE;
       margin-top: 2px;
     }
     .sf-hero-speed-col-label {
@@ -789,8 +877,8 @@
     }
     .sf-slot-bar {
       height: 100%; width: 0%;
-      background: #5558D9;
-      box-shadow: 0 0 6px rgba(85, 88, 217, 0.35);
+      background: linear-gradient(90deg, #38BDF8, #22D3EE);   /* 활성 코어 = 시안 (done=그린과 교차 → 속도감) */
+      box-shadow: 0 0 6px rgba(34, 211, 238, 0.40);
       border-radius: 3px;
       transition: width 80ms linear;
     }
@@ -813,7 +901,7 @@
     }
     .sf-upload-modal-bar {
       height: 100%; width: 0%;
-      background: #5558D9;
+      background: linear-gradient(90deg, #22D3EE 0%, #22C55E 100%);   /* 진행바 = 시안→그린 (속도) */
       border-radius: 999px;
       transition: width 160ms ease-out;
     }
@@ -949,23 +1037,39 @@
       </div>
     </header>
 
-    <!-- 🔵 2026-06-07: 단일 히어로 카드 — 헤드라인 + 서브 + 버튼 2개(나란히).
-         보내기=메인(블루베리 솔리드, #card-send→보내기 선택시트),
-         채팅=보조(아웃라인, #card-chat→/mobile/chat). ID 보존(phone-send.js 가 참조). -->
-    <section class="hero-card">
-      <h1 class="hero-card-title">폰 사진을 PC로</h1>
-      <p class="hero-card-sub">같은 Wi-Fi에서 원본 그대로 빠르게</p>
-      <div class="hero-card-actions">
-        <button class="hero-act hero-act--primary" id="card-send" type="button"
-                aria-label="사진·영상을 PC로 보내기">
-          사진·영상 보내기
-        </button>
-        <a class="hero-act hero-act--secondary" id="card-chat" href="/mobile/chat"
-           aria-label="링크·메모를 PC로 보내기, 채팅">
-          링크·메모 보내기
-        </a>
+    <!-- 옛 디자인 복원 (2026-06-10): 큰 그라데이션 CTA 2개 (파일 보내기 / 채팅 보내기).
+         ID 보존(phone-send.js 가 #card-send / #card-chat 참조). -->
+    <button class="card-hero" id="card-send" type="button"
+            aria-label="사진·영상 10배속 전송 모드, PC 로 파일 보내기">
+      <div class="card-hero-title">
+        사진·영상<br>
+        <b>초고속 보내기</b>
       </div>
-    </section>
+      <div class="card-hero-cta">
+        <span class="card-hero-cta-icon" aria-hidden="true" style="font-size:20px;line-height:1;">🚀</span>
+        사진·영상 보내기
+      </div>
+      <div class="card-hero-foot">
+        <span aria-hidden="true">⚡</span>
+        10 Core Multi Uploader
+      </div>
+    </button>
+
+    <a class="card-hero card-hero--chat" id="card-chat" href="/mobile/chat"
+       aria-label="링크·메모 실시간 채팅 모드, PC 와 채팅 보내기">
+      <div class="card-hero-title">
+        링크·메모<br>
+        <b>나에게 보내기</b>
+      </div>
+      <div class="card-hero-cta card-hero-cta--chat">
+        <span class="card-hero-cta-icon" aria-hidden="true" style="font-size:20px;line-height:1;">💬</span>
+        링크·메모 보내기
+      </div>
+      <div class="card-hero-foot">
+        <span aria-hidden="true">🔒</span>
+        Private Instant Messaging
+      </div>
+    </a>
 
     <!-- ───── Footer ───── -->
     <footer class="footer">
