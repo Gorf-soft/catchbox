@@ -86,7 +86,7 @@ def _place_key(lat, lon):
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 14
+    SCHEMA_VERSION = 17
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -152,7 +152,21 @@ class HubIndex:
                     rotation    INTEGER NOT NULL DEFAULT 0, -- 사용자 회전 델타(0/90/180/270) — 재생 시 자동회전에 더함
                     mtitle      TEXT,                     -- 음악 메타 제목(태그) — 표시용
                     martist     TEXT,                     -- 음악 메타 아티스트(태그)
-                    place_key   TEXT                      -- GPS ~1km 격자 버킷("37.50,127.03") — _오프라인_ 장소 분류용(전송·표시 X)
+                    place_key   TEXT,                     -- GPS ~1km 격자 버킷("37.50,127.03") — _오프라인_ 장소 분류용(전송·표시 X)
+                    src_url     TEXT,                     -- 이미지에 박힌 출처/딥링크 URL(삼성 인터넷 웹캡처 등) → 링크 버튼
+                    -- v17 (2026-06-11): iPhone/Galaxy 포렌식 메타 확장 — 추억 하이라이트 입력.
+                    utc_offset  TEXT,                     -- 촬영 타임존("+09:00") — 해외 촬영 날짜 교정
+                    gps_alt     REAL,                     -- GPS 고도(m)
+                    gps_heading REAL,                     -- 촬영 방향(나침반 도)
+                    gps_accuracy REAL,                    -- 위치 정확도(m, HPositioningError) — 장소 그룹핑 품질 게이트
+                    is_screenshot INTEGER NOT NULL DEFAULT 0,  -- 스크린샷(캡처) 플래그 → 캡처풀 제외
+                    is_live_photo INTEGER NOT NULL DEFAULT 0,  -- 아이폰 라이브포토 still
+                    content_id  TEXT,                     -- 라이브포토 ContentIdentifier(UUID) — .mov 페어링
+                    has_hdr     INTEGER NOT NULL DEFAULT 0,  -- HDR 게인맵 보유
+                    faces_count INTEGER,                  -- 임베드된 얼굴 영역 수(식별 아님) — '사람 있는' 렌즈
+                    country     TEXT,                     -- 국가(삼성 MCC / GPS) — GPS 없어도 국가 단위 위치
+                    lens_model  TEXT,                     -- 렌즈 모델(정보패널)
+                    is_slowmo   INTEGER NOT NULL DEFAULT 0   -- 슬로모 영상 플래그
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -368,6 +382,48 @@ class HubIndex:
                 logger.info("hub_index v14: marked %s legacy highlight shares as auto", n)
             except Exception as e:
                 logger.debug("hub_index migrate v14 mark highlight skip: %s", e)
+        if from_version < 15:
+            # 2026-06-11: 이미지 출처 URL(삼성 인터넷 '웹 캡처' 등) → 링크 버튼. 사진 재스캔 1회
+            #   (extract_meta 가 같은 1회 open 패스에서 src_url 추출). 영상/오디오는 대상 아님.
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN src_url TEXT")
+            except Exception as e:
+                logger.debug("hub_index migrate v15 add src_url skip: %s", e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='photo'").rowcount
+                logger.info("hub_index v15: reset %s photos for src_url scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v15 reset photo skip: %s", e)
+        if from_version < 16:
+            # 2026-06-11: src_url 추출 보강 — 삼성 SEF 'Captured_App_Info' = _base64 JSON_ 의 capurl
+            #   (갤럭시 갤러리 '출처로 이동'). v15 스캔은 평문만 봐서 못 잡음 → 사진 1회 재스캔.
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type='photo'").rowcount
+                logger.info("hub_index v16: reset %s photos for SEF capurl re-scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v16 reset photo skip: %s", e)
+        if from_version < 17:
+            # 2026-06-11: iPhone/Galaxy 포렌식 메타 확장(타임존·GPS확장·스샷/라이브/HDR/faces/국가/렌즈/슬로모).
+            #   additive ALTER + 사진·영상 재스캔 1회(extract_meta/probe_meta 가 같은 패스에서 채움).
+            for _col, _ddl in (
+                ("utc_offset", "TEXT"), ("gps_alt", "REAL"), ("gps_heading", "REAL"),
+                ("gps_accuracy", "REAL"),
+                ("is_screenshot", "INTEGER NOT NULL DEFAULT 0"),
+                ("is_live_photo", "INTEGER NOT NULL DEFAULT 0"),
+                ("content_id", "TEXT"),
+                ("has_hdr", "INTEGER NOT NULL DEFAULT 0"),
+                ("faces_count", "INTEGER"), ("country", "TEXT"), ("lens_model", "TEXT"),
+                ("is_slowmo", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                try:
+                    c.execute(f"ALTER TABLE items ADD COLUMN {_col} {_ddl}")
+                except Exception as e:
+                    logger.debug("hub_index migrate v17 add %s skip: %s", _col, e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 WHERE type IN ('photo','video')").rowcount
+                logger.info("hub_index v17: reset %s photo/video for forensic meta re-scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v17 reset skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -640,7 +696,10 @@ class HubIndex:
 
     def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
                  width=None, height=None, cam_make=None, cam_model=None, duration=None,
-                 vcodec=None, fps=None, mtitle=None, martist=None) -> None:
+                 vcodec=None, fps=None, mtitle=None, martist=None, src_url=None,
+                 utc_offset=None, gps_alt=None, gps_heading=None, gps_accuracy=None,
+                 is_screenshot=None, is_live_photo=None, content_id=None, has_hdr=None,
+                 faces_count=None, country=None, lens_model=None, is_slowmo=None) -> None:
         """메타 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비·영상길이). _값 있을 때만_ 갱신,
         exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
         width/height = justified 그리드 가로/세로 구분 근거."""
@@ -661,10 +720,26 @@ class HubIndex:
                     fps      = COALESCE(?, fps),
                     mtitle   = COALESCE(?, mtitle),
                     martist  = COALESCE(?, martist),
+                    src_url  = COALESCE(?, src_url),
+                    utc_offset = COALESCE(?, utc_offset),
+                    gps_alt  = COALESCE(?, gps_alt),
+                    gps_heading = COALESCE(?, gps_heading),
+                    gps_accuracy = COALESCE(?, gps_accuracy),
+                    is_screenshot = COALESCE(?, is_screenshot),
+                    is_live_photo = COALESCE(?, is_live_photo),
+                    content_id = COALESCE(?, content_id),
+                    has_hdr  = COALESCE(?, has_hdr),
+                    faces_count = COALESCE(?, faces_count),
+                    country  = COALESCE(?, country),
+                    lens_model = COALESCE(?, lens_model),
+                    is_slowmo = COALESCE(?, is_slowmo),
                     exif_scanned = 1
                 WHERE id=?
             """, (taken_at, gps_lat, gps_lon, pk, width, height, cam_make, cam_model,
-                  duration, vcodec, fps, mtitle, martist, item_id))
+                  duration, vcodec, fps, mtitle, martist, src_url,
+                  utc_offset, gps_alt, gps_heading, gps_accuracy,
+                  is_screenshot, is_live_photo, content_id, has_hdr,
+                  faces_count, country, lens_model, is_slowmo, item_id))
 
     def set_rotation(self, item_id: int, deg: int) -> None:
         """영상 사용자 회전 델타(0/90/180/270) 저장 — 재생 시 자동회전에 더해 적용."""
@@ -773,7 +848,7 @@ class HubIndex:
         else:
             label_col, sort_col = "taken_at", "COALESCE(taken_at, mtime)"
         sql = (f"SELECT id, type, width, height, duration, vcodec, "
-               f"is_favorite, place_key, {label_col} AS ts "
+               f"is_favorite, place_key, src_url, {label_col} AS ts "
                f"FROM items{wsql} ORDER BY {sort_col} DESC, id DESC")
         with self._conn() as c:
             return [dict(r) for r in c.execute(sql, params).fetchall()]

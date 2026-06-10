@@ -240,6 +240,10 @@ class _FileSlot:
     total_chunks: int = 0
     chunk_size: int = DEFAULT_STREAM_CHUNK
     last_modified: float = 0   # client File.lastModified(ms) — 저장 후 원본 날짜 복원용
+    # 🔴 P1 (2026-06-10): concat 제거 — 청크를 단일 .cbxpart 의 offset 위치에 직접 기록.
+    #   _fh = 그 조립 파일의 열린 핸들(aiofiles), _wlock = 파일별 쓰기 직렬화(Windows 단일 핸들 seek+write).
+    fh: object = None
+    wlock: object = None
 
 
 class UploadSession:
@@ -280,11 +284,15 @@ class UploadSession:
         )
         self.last_activity = time.time()
 
-    def _chunk_path(self, file_id: str, chunk_index: int) -> Path:
-        return self.tmp_dir / f"{file_id}_part_{chunk_index:06d}"
+    def _assembly_path(self, file_id: str) -> Path:
+        """조립 파일(완성본 그 자체) — 청크를 offset 위치에 직접 써넣는 단일 파일."""
+        return self.tmp_dir / f"{file_id}.cbxpart"
 
     async def write_chunk(self, file_id: str, chunk_index: int, data: bytes) -> dict:
-        """단일 chunk 임시 파일에 atomic write. 병렬 호출 안전.
+        """🔴 P1 (2026-06-10): 파트 파일 대신 _단일 조립 파일의 offset 위치_ 에 직접 기록.
+        → finish 의 concat(재복사) 제거 = 영상 디스크 쓰기 3회→1회. 재시도는 같은 offset
+        재기록이라 idempotent. Windows 는 한 파일 동시 핸들 불가 → 파일별 lock 으로 직렬화
+        (어차피 단일 디스크라 동시 쓰기 이득 없음).
 
         Returns: {ok, received_count, total}
         """
@@ -294,18 +302,25 @@ class UploadSession:
         if chunk_index < 0 or (slot.total_chunks > 0 and chunk_index >= slot.total_chunks):
             return {"ok": False, "error": "chunk_index_out_of_range"}
 
-        path = self._chunk_path(file_id, chunk_index)
+        if slot.wlock is None:
+            slot.wlock = asyncio.Lock()
+        path = self._assembly_path(file_id)
+        offset = chunk_index * (slot.chunk_size or DEFAULT_STREAM_CHUNK)
         try:
-            async with aiofiles.open(path, "wb") as f:
-                await f.write(data)
+            async with slot.wlock:
+                if slot.fh is None:
+                    # 랜덤 offset 쓰기(r+b) 위해 먼저 파일 존재 보장
+                    if not path.exists():
+                        async with aiofiles.open(path, "wb"):
+                            pass
+                    slot.fh = await aiofiles.open(path, "r+b")
+                await slot.fh.seek(offset)
+                await slot.fh.write(data)
+                slot.received_chunks.add(chunk_index)
+                self.last_activity = time.time()
         except Exception as e:
             logger.warning(f"[uploader] chunk write failed: sid={self.session_id} fid={file_id} idx={chunk_index}: {e}")
             return {"ok": False, "error": "write_failed", "message": str(e)}
-
-        # set 갱신 + last_activity (lock 으로 race 방지)
-        async with self._lock:
-            slot.received_chunks.add(chunk_index)
-            self.last_activity = time.time()
 
         return {
             "ok": True,
@@ -367,31 +382,24 @@ class UploadSession:
             )
             save_dir = self.target.root.resolve()
         save_dir.mkdir(parents=True, exist_ok=True)
-        final_path = claim_target(save_dir, safe_name)
 
-        # concat — chunk_index 순서대로 읽어서 final 에 append
-        # aiofiles 사용 (메인 thread block 안 함)
-        total_written = 0
+        # 🔴 P1 (2026-06-10): 조립 파일은 _이미 완성본_ (청크가 offset 에 직접 기록됨).
+        #   concat(재복사) 없이 — 핸들 닫고 → 사이즈 검증 → 최종 위치로 _이동_(rename).
+        part = self._assembly_path(file_id)
+        if slot.wlock is None:
+            slot.wlock = asyncio.Lock()
+        async with slot.wlock:
+            if slot.fh is not None:
+                try:
+                    await slot.fh.close()
+                except Exception:
+                    pass
+                slot.fh = None
+
         try:
-            async with aiofiles.open(final_path, "wb") as out:
-                for idx in range(slot.total_chunks):
-                    cp = self._chunk_path(file_id, idx)
-                    async with aiofiles.open(cp, "rb") as src:
-                        while True:
-                            buf = await src.read(DEFAULT_STREAM_CHUNK)
-                            if not buf:
-                                break
-                            await out.write(buf)
-                            total_written += len(buf)
-        except Exception as e:
-            logger.exception(f"[uploader] concat failed: sid={self.session_id} fid={file_id}: {e}")
-            # 부분 final 파일 정리
-            try:
-                if final_path.exists():
-                    final_path.unlink()
-            except Exception:
-                pass
-            return {"ok": False, "error": "concat_failed", "message": str(e)}
+            total_written = part.stat().st_size
+        except Exception:
+            total_written = 0
 
         # 사이즈 검증
         size_mismatch = (slot.expected_size > 0 and total_written != slot.expected_size)
@@ -400,24 +408,30 @@ class UploadSession:
                 f"[uploader] size mismatch: sid={self.session_id} fid={file_id} "
                 f"expected={slot.expected_size} got={total_written}"
             )
-            # 손상으로 간주, 파일 삭제
             try:
-                final_path.unlink()
+                part.unlink()
             except Exception:
                 pass
+            self.files.pop(file_id, None)
             return {"ok": False, "error": "size_mismatch",
                     "expected": slot.expected_size, "got": total_written}
 
-        # 🔴 원본 파일 날짜 복원 (2026-06-08) — concat 으로 새로 쓴 파일 mtime=지금 이므로
-        #   클라이언트 lastModified 로 되돌림. 이후 rescan 의 taken_at=mtime 이 원본 날짜가 됨.
-        apply_original_mtime(final_path, slot.last_modified)
-
-        # 임시 chunk 파일 cleanup (해당 파일만 — 다른 file_id 는 그대로)
-        for idx in range(slot.total_chunks):
+        final_path = claim_target(save_dir, safe_name)
+        # 🔴 원본 파일 날짜 복원 (2026-06-08) — 클라이언트 lastModified 로 되돌림.
+        #   이후 rescan 의 taken_at=mtime 이 원본 날짜가 됨.
+        apply_original_mtime(part, slot.last_modified)
+        # 조립 파일 → 최종 위치로 이동. 같은 볼륨=즉시 rename(복사 0), 교차 볼륨=move(복사 폴백).
+        try:
+            os.replace(str(part), str(final_path))
+        except OSError as e:
+            logger.debug(f"[uploader] os.replace cross-volume? fallback to move: {e}")
             try:
-                self._chunk_path(file_id, idx).unlink()
-            except Exception:
-                pass
+                shutil.move(str(part), str(final_path))
+            except Exception as e2:
+                logger.exception(f"[uploader] finalize move failed: sid={self.session_id} fid={file_id}: {e2}")
+                self.files.pop(file_id, None)
+                return {"ok": False, "error": "finalize_failed", "message": str(e2)}
+        apply_original_mtime(final_path, slot.last_modified)
 
         # 슬롯 자체도 정리
         self.files.pop(file_id, None)
@@ -435,7 +449,16 @@ class UploadSession:
         }
 
     async def cancel(self) -> int:
-        """세션 임시 디렉토리 통째로 삭제. Returns: 삭제된 chunk 파일 수."""
+        """세션 임시 디렉토리 통째로 삭제. Returns: 삭제된 chunk 파일 수.
+        🔴 P1: 열린 조립 핸들(.cbxpart)을 먼저 닫아야 Windows 에서 rmtree 가능."""
+        for slot in list(self.files.values()):
+            fh = getattr(slot, "fh", None)
+            if fh is not None:
+                try:
+                    await fh.close()
+                except Exception:
+                    pass
+                slot.fh = None
         count = 0
         try:
             if self.tmp_dir.exists():
@@ -504,19 +527,18 @@ class UploadSessionManager:
         async with self._lock:
             for sid, s in self._sessions.items():
                 if s.is_idle_expired(now):
-                    to_remove.append(sid)
-            for sid in to_remove:
+                    to_remove.append((sid, s))
+            for sid, _ in to_remove:
                 self._sessions.pop(sid, None)
-        # lock 밖에서 디스크 정리
-        for sid in to_remove:
+        # lock 밖에서 디스크 정리 — 🔴 P1: _실제_ 세션 cancel (열린 .cbxpart 핸들 닫고 rmtree).
+        #   더미 세션은 핸들을 안 닫아 Windows 에서 열린 파일이 안 지워짐.
+        for sid, s in to_remove:
             try:
-                session = UploadSession(sid, UploadTarget(root=self.data_dir, kind="cleanup"),
-                                        _tmp_root(self.data_dir) / sid)
-                await session.cancel()
+                await s.cancel()
             except Exception:
                 pass
         if to_remove:
-            logger.info(f"[uploader] cleaned {len(to_remove)} idle session(s): {to_remove}")
+            logger.info(f"[uploader] cleaned {len(to_remove)} idle session(s): {[sid for sid, _ in to_remove]}")
         return len(to_remove)
 
     async def remove(self, session_id: str) -> None:

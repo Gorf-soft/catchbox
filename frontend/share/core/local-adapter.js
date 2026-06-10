@@ -151,7 +151,18 @@ export function installLocalAdapter() {
       isFavorite: !!it.fav,
       needsTranscode: it.nt,
       placeKey: it.pk || null,   // GPS ~1km 격자(내부 그룹핑용). null=위치없음.
+      srcUrl: it.u || null,      // 이미지에 박힌 출처 URL(삼성 인터넷 웹캡처 등) → 링크 버튼. 대부분 null.
     }));
+  };
+
+  // 이미지 출처 URL 을 기본 브라우저로 열기 (웹뷰 안 X). http(s) 만 서버가 허용.
+  apiClient.openUrl = async (url) => {
+    try {
+      await fetch("/api/main/open-url", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: String(url || "") }),
+      });
+    } catch (e) { /* 무시 */ }
   };
 
   // 🌟 월별 하이라이트 스토리 — 백엔드 휴리스틱 선별(메타데이터). 그리드 월 구분선 아래 카드.

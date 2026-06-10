@@ -49,7 +49,9 @@
   // Phase 6-B1 (2026-05-25): 작은 파일 batch 모드 — 옛 D2 직전 batch 5초 복원.
   //   500장 사진 = 500 POST → 50 묶음 1 POST 로 HTTP 셋업 오버헤드 10배 감소.
   const BATCH_FILES_MAX   = 10;                     // 묶음당 최대 파일 수
-  const BATCH_BYTES_MAX   = 80 * 1024 * 1024;       // 묶음 총 용량 80MB
+  // 🔴 P2 (2026-06-10): 80→48MB. 서버 spool 임계 20MB 상향과 짝 — 사진 배치가 디스크 spool
+  //   없이 RAM 파싱되게 하되, 워커 6개 동시 시 피크 RAM(6×48≈290MB) 캡. 처리량 영향 미미.
+  const BATCH_BYTES_MAX   = 48 * 1024 * 1024;       // 묶음 총 용량 48MB
 
   const RETRY_MAX         = 3;
   const RETRY_BASE_MS     = 1000;  // 1s, 2s, 4s exponential

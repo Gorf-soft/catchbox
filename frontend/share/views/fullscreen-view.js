@@ -150,6 +150,9 @@ function _renderShell(folderName) {
           <button class="fs-act" data-act="upload" aria-label="사진 추가" id="fs-act-upload">
             <span class="fs-act-icon">⬆</span>
           </button>
+          <button class="fs-act fs-act-srclink" data-act="srclink" aria-label="출처 링크 열기" title="출처 링크 열기" id="fs-act-srclink" style="display:none">
+            <span class="fs-act-icon">🔗</span>
+          </button>
           <button class="fs-act" data-act="more" aria-label="더보기">
             <span class="fs-act-icon">⋯</span>
           </button>
@@ -858,6 +861,10 @@ function _updateLocalActs(p) {
     if (ic) ic.textContent = inTrash ? "↩" : "🗑";
     trashBtn.setAttribute("aria-label", inTrash ? "복구" : "삭제함으로 이동");
   }
+  // 🔗 출처 링크 버튼 — 이미지에 박힌 URL(삼성 인터넷 웹캡처 등) 이 있을 때만 노출.
+  //   🔴 hidden 속성은 .fs-act{display:flex} 에 덮여 무시됨 → style.display 로 토글(인라인 우선).
+  const linkBtn = document.getElementById("fs-act-srclink");
+  if (linkBtn) linkBtn.style.display = (p && p.srcUrl) ? "" : "none";
   _updateCartBtn(p);
 }
 
@@ -1183,6 +1190,14 @@ async function _onAction(act) {
   }
   if (act === "prev") { _goPrev(); return; }
   if (act === "next") { _goNext(); return; }
+  if (act === "srclink") {
+    // 🔗 이미지 출처 URL 을 기본 브라우저로 (웹뷰 안 X). http(s) 만 서버가 허용.
+    if (p && p.srcUrl && apiClient.openUrl) {
+      apiClient.openUrl(p.srcUrl);
+      _fsToast("출처 링크를 브라우저에서 열어요");
+    }
+    return;
+  }
   if (act === "original" && p && p.type !== "video") {
     // 사용자 명시: "원본화질을 숨은 기능으로 만들지 않는 것" — 헤더 명시 버튼
     _ensureOriginalLoaded("button");

@@ -424,15 +424,41 @@ async def main_photo_skeleton(
     except Exception as e:
         logger.error("photo_skeleton query failed: %s", e, exc_info=True)
         return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
-    items = [{
-        "id": str(r["id"]), "type": r["type"],
-        "w": r["width"] or 0, "h": r["height"] or 0,
-        "t": r["ts"] or 0, "duration": r["duration"],
-        "fav": bool(r["is_favorite"]),
-        "nt": _needs_transcode({"type": r["type"], "vcodec": r["vcodec"]}),
-        "pk": r["place_key"],
-    } for r in rows]
+    items = []
+    for r in rows:
+        d = {
+            "id": str(r["id"]), "type": r["type"],
+            "w": r["width"] or 0, "h": r["height"] or 0,
+            "t": r["ts"] or 0, "duration": r["duration"],
+            "fav": bool(r["is_favorite"]),
+            "nt": _needs_transcode({"type": r["type"], "vcodec": r["vcodec"]}),
+            "pk": r["place_key"],
+        }
+        # 출처 URL 은 _드물게만_ 존재 → 있을 때만 실어 스켈레톤 bloat 0 (대부분 NULL).
+        su = r["src_url"] if "src_url" in r.keys() else None
+        if su:
+            d["u"] = su
+        items.append(d)
     return {"ok": True, "items": items, "total": len(items)}
+
+
+@router.post("/main/open-url")
+async def main_open_url(request: Request, url: str = Body(..., embed=True)):
+    """이미지에 박힌 출처 URL(삼성 인터넷 웹캡처 등) 을 _기본 브라우저_ 로 연다.
+    http(s) 만 허용(file://·javascript: 등 차단). webview 안이 아니라 시스템 브라우저로."""
+    u = (url or "").strip()
+    low = u.lower()
+    if not (low.startswith("http://") or low.startswith("https://")):
+        return JSONResponse({"ok": False, "error": "invalid_scheme"}, status_code=400)
+    if len(u) > 2048:
+        return JSONResponse({"ok": False, "error": "too_long"}, status_code=400)
+    try:
+        import webbrowser
+        await asyncio.to_thread(webbrowser.open, u)
+        return {"ok": True}
+    except Exception as e:
+        logger.debug("[open-url] failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "open_failed"}, status_code=500)
 
 
 @router.get("/main/highlights")
@@ -2015,10 +2041,15 @@ async def main_highlight_share(request: Request, storyId: str = Body(...),
     """하이라이트 카드 → _자동_ 공유박스. 스토리당 고정 키(hl_)로 1개만 재사용(무한 중복 방지).
     is_auto=1 로 표시 → 공유박스 관리목록에서 '자동' 탭으로 분리(삭제 X, 컬렉션 보존)."""
     idx = _get_index(request)
-    safe = "".join(ch for ch in str(storyId) if ch.isalnum() or ch in "_-")[:48]
-    if not safe:
-        import secrets
-        safe = secrets.token_hex(4)
+    # 🔴 공유 키는 _ASCII_ 여야 함(/box/{key} 라우팅·DB 매칭). str.isalnum() 은 한글도 통과시켜
+    #   "hl_season-여름-2025" 같은 한글 키 → box 페이지가 못 찾던 버그(2026-06-11). 비-ASCII 가
+    #   섞였으면 원본 해시를 붙여 ASCII 고정 + 충돌 방지.
+    raw = str(storyId)
+    safe = "".join(ch for ch in raw if ch.isascii() and (ch.isalnum() or ch in "_-"))[:40]
+    if not safe or not all(ch.isascii() for ch in raw):
+        import hashlib
+        safe = ((safe + "_") if safe else "") + hashlib.md5(raw.encode("utf-8")).hexdigest()[:8]
+        safe = safe[:48]
     key = "hl_" + safe
     existing = idx.get_share_by_key(key)
     if existing:

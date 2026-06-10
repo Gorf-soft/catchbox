@@ -40,11 +40,14 @@ _EXIF_EXTS = {".jpg", ".jpeg", ".heic", ".heif", ".tif", ".tiff"}
 def _to_degrees(value, ref) -> Optional[float]:
     """EXIF GPS (도,분,초) rational 3-tuple + 방위(N/S/E/W) → 십진수 도."""
     try:
+        import math
         d = float(value[0]); m = float(value[1]); s = float(value[2])
         deg = d + (m / 60.0) + (s / 3600.0)
         if str(ref).upper() in ("S", "W"):
             deg = -deg
-        if deg < -180 or deg > 180:
+        # 🔴 NaN/Inf 가드 (2026-06-11 Fable 진단) — 갤럭시는 GPS redaction 시 IFD 는 남기고
+        #   값을 NaN 으로 채움 → NaN 이 DB 에 들어가면 JSON 직렬화/지도 그룹핑이 깨짐.
+        if not math.isfinite(deg) or deg < -180 or deg > 180:
             return None
         return round(deg, 6)
     except Exception:
@@ -58,6 +61,374 @@ def _clean(s) -> Optional[str]:
     return t[:80] if t else None
 
 
+# ── 출처 URL (삼성 인터넷 '웹 캡처' 등) 추출 — One UI 처럼 링크 버튼 노출용 ──────────
+import re as _re
+# http(s) URL — _URL-safe 문자셋만_ (RFC3986). 제어/바이너리/널 바이트에서 멈춤 → SEF 트레일러
+#   같은 appended 바이너리에서 URL 뒤 쓰레기를 안 물어옴. 끝 punctuation/SEF 매직은 _pick_url 에서 trim.
+_URL_RE = _re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+", _re.IGNORECASE)
+# XMP/메타 표준 네임스페이스 URL — 거의 모든 사진에 박혀 있어 _반드시_ 제외(오탐 방지).
+_URL_NS_BLACKLIST = (
+    "ns.adobe.com", "www.w3.org", "purl.org", "iptc.org", "cipa.jp",
+    "ns.useplus.org", "schemas.android.com", "schemas.microsoft.com",
+    "ns.google.com", "developer.android.com", "xmp.", "/ns/", "sRGB",
+    "metadataworkinggroup.com", "ns.apple.com", "schemas/regions",
+)
+
+def _decode_xp(b) -> Optional[str]:
+    """EXIF XPComment(0x9C9C) = UTF-16LE 바이트열."""
+    try:
+        if isinstance(b, (bytes, bytearray)):
+            return bytes(b).decode("utf-16-le", "ignore").strip("\x00")
+    except Exception:
+        pass
+    return None
+
+def _decode_usercomment(b) -> Optional[str]:
+    """EXIF UserComment(0x9286) = 8바이트 charset prefix(ASCII\\0\\0\\0 / UNICODE\\0) + 본문."""
+    try:
+        if isinstance(b, (bytes, bytearray)):
+            raw = bytes(b)
+            if raw[:8].startswith(b"UNICODE"):
+                return raw[8:].decode("utf-16-be", "ignore").strip("\x00")
+            return raw[8:].decode("utf-8", "ignore").strip("\x00") if len(raw) > 8 else raw.decode("latin-1", "ignore")
+    except Exception:
+        pass
+    return None if b is None else str(b)
+
+def _pick_url(*texts) -> Optional[str]:
+    """후보 텍스트들에서 _진짜_ 출처 URL 1개 선택. 네임스페이스/너무 긴/도메인 없는 건 제외."""
+    for t in texts:
+        if not t:
+            continue
+        for m in _URL_RE.finditer(str(t)):
+            u = m.group(0).rstrip(".,);]}'\"")
+            # 삼성 SEF 트레일러 매직이 URL 바로 뒤에 붙는 경우 방어적으로 제거.
+            for _tok in ("SEFT", "SEFH"):
+                if u.endswith(_tok):
+                    u = u[: -len(_tok)]
+            if len(u) > 2048 or len(u) < 12:
+                continue
+            low = u.lower()
+            if any(b in low for b in _URL_NS_BLACKLIST):
+                continue
+            # 도메인에 점 1개 이상 (http://localhost 류 제외)
+            host = low.split("://", 1)[-1].split("/", 1)[0]
+            if "." not in host:
+                continue
+            return u
+    return None
+
+def _extract_src_url(img, path: Path) -> Optional[str]:
+    """이미지에 박힌 출처/딥링크 URL. 우선순위: PNG text → EXIF(설명/코멘트) → XMP → JPEG 꼬리(삼성 SEF).
+    없으면 None. (삼성 인터넷 '웹 캡처' = JPEG 끝에 SEF 트레일러로 URL 보관.)"""
+    # 1) PNG text 청크 (img.text / img.info — getexif 엔 안 들어옴)
+    try:
+        txt = getattr(img, "text", None)
+        if txt:
+            u = _pick_url(*[str(v) for v in txt.values()])
+            if u:
+                return u
+    except Exception:
+        pass
+    # 2) EXIF: ImageDescription(0x010E), XPComment(0x9C9C), Exif sub-IFD UserComment(0x9286)
+    try:
+        exif = img.getexif()
+        if exif:
+            sub = {}
+            try:
+                sub = exif.get_ifd(0x8769)
+            except Exception:
+                sub = {}
+            u = _pick_url(exif.get(0x010E), _decode_xp(exif.get(0x9C9C)),
+                          _decode_usercomment(sub.get(0x9286)))
+            if u:
+                return u
+    except Exception:
+        pass
+    # 3) XMP packet (원시 — 정규식 직접, defusedxml 회피)
+    try:
+        xmp = (getattr(img, "info", None) or {}).get("xmp")
+        if xmp:
+            u = _pick_url(xmp.decode("utf-8", "ignore") if isinstance(xmp, (bytes, bytearray)) else str(xmp))
+            if u:
+                return u
+    except Exception:
+        pass
+    # 4) 삼성 SEF 트레일러 — 'Captured_App_Info' = base64 JSON {capurl} (갤럭시 갤러리 '출처로 이동'
+    #    과 동일 데이터). 평문이 아니라 base64 라 _pick_url 로는 못 잡음 → 전용 파서. (2026-06-11 Fable)
+    if path.suffix.lower() in (".jpg", ".jpeg"):
+        try:
+            u = _extract_sef_url(path)
+            if u:
+                return u
+        except Exception:
+            pass
+        # 폴백: 꼬리 64KB 평문 URL (base64 아닌 appended URL — 드묾)
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                sz = f.tell()
+                f.seek(max(0, sz - 65536))
+                tail = f.read().decode("latin-1", "ignore")
+            u = _pick_url(tail)
+            if u:
+                return u
+        except Exception:
+            pass
+    return None
+
+
+def _read_sef_records(path: Path) -> dict:
+    """삼성 SEF 트레일러(JPEG EOI 뒤 appended)를 _레코드 단위_ 로 파싱 → {name: payload_bytes}.
+
+    SEF 구조(Fable 검증, 모두 little-endian):
+      EOF-4 = b'SEFT'; EOF-8 = u32 dir_block_len;
+      SEFH @ (size-8-dirlen) = b'SEFH' + u32 version + u32 count
+                              + count×(u32 type, u32 off_back, u32 record_len);
+      각 레코드 @ (sefh_pos - off_back) = u32 type + u32 name_len + name(ASCII) + payload.
+
+    레코드 종류 예: 'Captured_App_Info'(출처 URL base64 JSON), 'Samsung_Capture_Info'(='Screenshot'),
+    'MCC_Data'(통신 국가 코드), 'Image_UTC_Data' 등. 실패하면 빈 dict (백필 안전).
+    """
+    import struct
+    out: dict = {}
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            if size < 16:
+                return out
+            f.seek(size - 8)
+            foot = f.read(8)
+            if foot[4:8] != b"SEFT":
+                return out
+            dirlen = struct.unpack("<I", foot[0:4])[0]
+            if not (0 < dirlen < min(size, 1 << 20)):
+                return out
+            sefh_pos = size - 8 - dirlen
+            if sefh_pos < 0:
+                return out
+            f.seek(sefh_pos)
+            head = f.read(dirlen)
+            if head[0:4] != b"SEFH":
+                return out
+            count = struct.unpack("<I", head[8:12])[0] if len(head) >= 12 else 0
+            off = 12
+            for _i in range(min(count, 512)):
+                if off + 12 > len(head):
+                    break
+                _t, off_back, rlen = struct.unpack("<III", head[off:off + 12])
+                off += 12
+                rec_pos = sefh_pos - off_back
+                if rec_pos < 0 or rlen <= 8 or rlen > (1 << 20):
+                    continue
+                try:
+                    f.seek(rec_pos)
+                    rec = f.read(rlen)
+                    if len(rec) < 8:
+                        continue
+                    name_len = struct.unpack("<I", rec[4:8])[0]
+                    if name_len < 0 or 8 + name_len > len(rec) or name_len > 256:
+                        continue
+                    name = rec[8:8 + name_len].decode("ascii", "replace").strip("\x00")
+                    payload = rec[8 + name_len:]
+                    if name:
+                        out[name] = payload
+                except Exception:
+                    continue
+    except Exception:
+        return out
+    return out
+
+
+def _extract_sef_url(path: Path) -> Optional[str]:
+    """삼성 SEF 트레일러에서 출처 URL 추출. _read_sef_records 로 레코드를 읽고
+    'Captured_App_Info'(base64 JSON {capurl}) 를 우선 디코드, 없으면 임의 레코드에서
+    base64-JSON blob(eyJ…={\"…) 을 훑어 capurl/url 을 찾는다. One UI 변형에 견고."""
+    import base64, json
+
+    def _capurl_from_blob(blob: bytes) -> Optional[str]:
+        for m in _re.finditer(rb"eyJ[A-Za-z0-9+/]+={0,2}", blob):
+            try:
+                j = json.loads(base64.b64decode(m.group(0) + b"==="))
+            except Exception:
+                continue
+            if not isinstance(j, dict):
+                continue
+            for k in ("capurl", "capUrl", "url", "sourceUrl"):
+                v = j.get(k)
+                if isinstance(v, str) and v.strip().lower().startswith(("http://", "https://")) and len(v) <= 2048:
+                    return v.strip()
+        return None
+
+    try:
+        recs = _read_sef_records(path)
+    except Exception:
+        return None
+    if not recs:
+        return None
+    # 1) 이름이 맞는 레코드 우선
+    for nm in ("Captured_App_Info", "CaptureAppInfo"):
+        if nm in recs:
+            u = _capurl_from_blob(recs[nm])
+            if u:
+                return u
+    # 2) 폴백: 모든 레코드를 base64-JSON 스캔
+    for payload in recs.values():
+        u = _capurl_from_blob(payload)
+        if u:
+            return u
+    return None
+
+
+# ── MCC(Mobile Country Code) → ISO 국가 코드 (삼성 SEF MCC_Data 매핑) ──────────────
+#   대표 코드만 (KR/JP/US/CN/TW/HK/GB/FR/DE/TH/VN/SG + 흔한 것). 미상 → "MCC:{code}" 보존.
+_MCC_TO_COUNTRY = {
+    "450": "KR",                                  # South Korea
+    "440": "JP", "441": "JP",                     # Japan
+    "310": "US", "311": "US", "312": "US",        # USA
+    "313": "US", "314": "US", "315": "US", "316": "US",
+    "460": "CN", "461": "CN",                     # China
+    "466": "TW",                                  # Taiwan
+    "454": "HK",                                  # Hong Kong
+    "234": "GB", "235": "GB",                     # United Kingdom
+    "208": "FR",                                  # France
+    "262": "DE",                                  # Germany
+    "520": "TH",                                  # Thailand
+    "452": "VN",                                  # Vietnam
+    "525": "SG",                                  # Singapore
+    "502": "MY",                                  # Malaysia
+    "510": "ID",                                  # Indonesia
+    "515": "PH",                                  # Philippines
+    "404": "IN", "405": "IN", "406": "IN",        # India
+    "505": "AU",                                  # Australia
+    "302": "CA",                                  # Canada
+    "724": "BR",                                  # Brazil
+    "222": "IT", "214": "ES", "204": "NL",        # Italy/Spain/Netherlands
+    "240": "SE", "242": "NO", "238": "DK",        # Sweden/Norway/Denmark
+    "250": "RU", "255": "UA",                     # Russia/Ukraine
+    "286": "TR", "425": "IL", "424": "AE",        # Turkey/Israel/UAE
+}
+
+
+def _mcc_to_country(code) -> Optional[str]:
+    """MCC 숫자코드(문자열/바이트) → 'KR' 등 ISO 코드. 미상은 'MCC:{code}' 로 보존."""
+    if code is None:
+        return None
+    try:
+        if isinstance(code, (bytes, bytearray)):
+            code = bytes(code).decode("ascii", "ignore")
+        code = str(code).strip().strip("\x00")
+        if not code.isdigit():
+            return None
+        return _MCC_TO_COUNTRY.get(code, "MCC:" + code)
+    except Exception:
+        return None
+
+
+# ── 화면 캡처 파일명 패턴 (iOS/안드/삼성 갤러리 공통) ──────────────────────────────
+_SCREENSHOT_NAME_RE = _re.compile(
+    r"(screenshot|screen[\s_-]?cap|스크린샷|화면\s*캡(?:처|쳐))", _re.IGNORECASE)
+
+
+def _apple_makernote_content_id(makernote) -> Optional[str]:
+    """Apple MakerNote(Exif sub-IFD 0x927C) → ContentIdentifier UUID (tag 0x11) or None.
+
+    구조(검증): b'Apple iOS\\x00\\x00\\x01MM' (prefix 14B) + BIG-endian mini-IFD.
+      mini-IFD: u16 count + count×(u16 tag, u16 type, u32 cnt, 4B value/offset).
+      tag 0x11 = ContentIdentifier (ASCII), 값은 MakerNote 시작 기준 offset 에 위치.
+    경계검사·try/except 로 방어 — 손상/비-Apple 이면 None."""
+    import struct
+    try:
+        if not isinstance(makernote, (bytes, bytearray)):
+            return None
+        mn = bytes(makernote)
+        if not mn.startswith(b"Apple iOS\x00\x00\x01MM"):
+            return None
+        off = 14
+        if off + 2 > len(mn):
+            return None
+        count = struct.unpack(">H", mn[off:off + 2])[0]
+        off += 2
+        for _i in range(min(count, 256)):
+            if off + 12 > len(mn):
+                break
+            tag, _typ, cnt = struct.unpack(">HHI", mn[off:off + 8])
+            valoff = mn[off + 8:off + 12]
+            off += 12
+            if tag == 0x11:
+                voff = struct.unpack(">I", valoff)[0]
+                if cnt <= 4:
+                    raw = valoff[:cnt]
+                else:
+                    if voff < 0 or voff + cnt > len(mn):
+                        return None
+                    raw = mn[voff:voff + cnt]
+                uuid = raw.decode("ascii", "ignore").strip("\x00").strip()
+                # UUID 형태 (8-4-4-4-12) 가벼운 검증
+                if _re.match(r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
+                             r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$", uuid):
+                    return uuid.upper()
+                return uuid if uuid else None
+    except Exception:
+        return None
+    return None
+
+
+def _count_xmp_faces(xmp_text: str) -> Optional[int]:
+    """XMP 텍스트에서 mwg-rs RegionList 의 Face 영역 개수. RegionList 없으면 None."""
+    if not xmp_text or "RegionList" not in xmp_text:
+        return None
+    try:
+        # mwg-rs:Type="Face" (속성형) + <mwg-rs:Type>Face (요소형) 둘 다 카운트
+        n = len(_re.findall(r'mwg-rs:Type\s*=\s*"Face"', xmp_text, _re.IGNORECASE))
+        n += len(_re.findall(r'<mwg-rs:Type>\s*Face', xmp_text, _re.IGNORECASE))
+        return n
+    except Exception:
+        return None
+
+
+def _gps_altitude(gps) -> Optional[float]:
+    """GPS IFD: tag6(GPSAltitude rational) signed by tag5(0=above/1=below sea) → meters."""
+    try:
+        import math
+        alt = gps.get(6)
+        if alt is None:
+            return None
+        val = float(alt)
+        if not math.isfinite(val):
+            return None
+        ref = gps.get(5)
+        below = False
+        if isinstance(ref, (bytes, bytearray)):
+            below = (len(ref) > 0 and ref[0] == 1)
+        elif ref is not None:
+            try:
+                below = (int(ref) == 1)
+            except Exception:
+                below = False
+        if below:
+            val = -val
+        return round(val, 3)
+    except Exception:
+        return None
+
+
+def _gps_float(gps, tag) -> Optional[float]:
+    """GPS IFD rational tag → float (heading/accuracy 등). NaN/Inf 가드."""
+    try:
+        import math
+        v = gps.get(tag)
+        if v is None:
+            return None
+        f = float(v)
+        if not math.isfinite(f):
+            return None
+        return round(f, 3)
+    except Exception:
+        return None
+
+
 def extract_meta(path: Path) -> dict:
     """이미지 1회 열어 메타 추출 → {taken_at, gps_lat, gps_lon, width, height, cam_make, cam_model}.
 
@@ -67,11 +438,23 @@ def extract_meta(path: Path) -> dict:
     실패해도 빈 dict 가 아니라 부분값 반환 (size 만이라도).
     """
     out = {"taken_at": None, "gps_lat": None, "gps_lon": None,
-           "width": None, "height": None, "cam_make": None, "cam_model": None}
+           "width": None, "height": None, "cam_make": None, "cam_model": None,
+           "src_url": None,
+           # ── 확장 메타 (schema v17) ──
+           "utc_offset": None, "gps_alt": None, "gps_heading": None,
+           "gps_accuracy": None, "lens_model": None,
+           "is_live_photo": None, "content_id": None,
+           "has_hdr": None, "faces_count": None,
+           "is_screenshot": None, "country": None}
     try:
         from PIL import Image
         with Image.open(str(path)) as img:
             w, h = img.size
+            # 출처 URL (삼성 인터넷 웹 캡처 등) — 같은 1회 open 패스에서 추출(추가 비용 ~0).
+            try:
+                out["src_url"] = _extract_src_url(img, path)
+            except Exception:
+                out["src_url"] = None
             exif = None
             try:
                 exif = img.getexif()
@@ -115,8 +498,411 @@ def extract_meta(path: Path) -> dict:
                 if gps:
                     out["gps_lat"] = _to_degrees(gps.get(2), gps.get(1))
                     out["gps_lon"] = _to_degrees(gps.get(4), gps.get(3))
+                    # 확장 GPS: 고도(6,signed by 5) / 방위(17) / 수평정확도(31)
+                    out["gps_alt"] = _gps_altitude(gps)
+                    out["gps_heading"] = _gps_float(gps, 17)
+                    out["gps_accuracy"] = _gps_float(gps, 31)
+
+                # 확장 메타 (EXIF sub-IFD 0x8769 기반)
+                # utc_offset: OffsetTimeOriginal(0x9011) → 폴백 OffsetTime(0x9010)
+                try:
+                    out["utc_offset"] = _normalize_offset(sub.get(0x9011) or sub.get(0x9010))
+                except Exception:
+                    out["utc_offset"] = None
+                # lens_model: LensModel(0xA434)
+                try:
+                    lm = sub.get(0xA434)
+                    out["lens_model"] = str(lm).strip().strip("\x00")[:120] if lm else None
+                    if out["lens_model"] == "":
+                        out["lens_model"] = None
+                except Exception:
+                    out["lens_model"] = None
+                # is_live_photo + content_id: Apple MakerNote(0x927C) ContentIdentifier(tag 0x11)
+                try:
+                    mn = sub.get(0x927C)
+                    if isinstance(mn, (bytes, bytearray)) and bytes(mn).startswith(b"Apple iOS"):
+                        cid = _apple_makernote_content_id(mn)
+                        if cid:
+                            out["is_live_photo"] = 1
+                            out["content_id"] = cid
+                        else:
+                            out["is_live_photo"] = 0   # Apple 인데 ContentIdentifier 없음 = 정지컷
+                    # 비-Apple MakerNote → 라이브포토 여부 불명 → None 유지
+                except Exception:
+                    pass
+
+            # ── 아래는 _모든 사진_ 공통 (PNG 스크린샷 등 비-EXIF 포함) ──────────────
+            # XMP 텍스트 1회 디코드 (faces / hdr / dc:description-screenshot 용)
+            xmp_text = None
+            try:
+                xmp_raw = (getattr(img, "info", None) or {}).get("xmp")
+                if xmp_raw:
+                    xmp_text = (xmp_raw.decode("utf-8", "ignore")
+                                if isinstance(xmp_raw, (bytes, bytearray)) else str(xmp_raw))
+            except Exception:
+                xmp_text = None
+
+            # faces_count: XMP mwg-rs RegionList 의 Face 영역 수. XMP 없으면 None.
+            try:
+                out["faces_count"] = _count_xmp_faces(xmp_text) if xmp_text else None
+            except Exception:
+                out["faces_count"] = None
+
+            # has_hdr: MPO(Apple HDR 듀얼) 또는 XMP 에 hdrgainmap 토큰. 검사했으니 0/1 확정.
+            try:
+                hdr = 0
+                if (getattr(img, "format", None) or "").upper() == "MPO":
+                    hdr = 1
+                elif xmp_text and "hdrgainmap" in xmp_text.lower():
+                    hdr = 1
+                out["has_hdr"] = hdr
+            except Exception:
+                out["has_hdr"] = None
+
+            # 삼성 SEF 레코드 1회 읽기 (screenshot / MCC 국가). jpg/jpeg 만.
+            sef = {}
+            if path.suffix.lower() in (".jpg", ".jpeg"):
+                try:
+                    sef = _read_sef_records(path)
+                except Exception:
+                    sef = {}
+
+            # country: 삼성 SEF MCC_Data → ISO 코드. 아이폰(MCC 없음) → None.
+            try:
+                out["country"] = _mcc_to_country(sef.get("MCC_Data")) if sef else None
+            except Exception:
+                out["country"] = None
+
+            # is_screenshot: iOS ImageDescription / XMP dc:description / 삼성 SEF / 파일명.
+            #   사진을 _직접 검사_ 했으므로 항상 0 또는 1 (None 아님).
+            try:
+                shot = 0
+                # (1) iOS: ImageDescription(0x010E) == 'Screenshot' (PNG 포함 getexif)
+                try:
+                    desc = exif.get(0x010E) if exif else None
+                    if desc and "screenshot" in str(desc).strip().lower():
+                        shot = 1
+                except Exception:
+                    pass
+                # (2) XMP dc:description == Screenshot
+                if not shot and xmp_text:
+                    m = _re.search(r"dc:description.*?>(.*?)<", xmp_text,
+                                   _re.IGNORECASE | _re.DOTALL)
+                    if m and "screenshot" in m.group(1).lower():
+                        shot = 1
+                    elif _re.search(r'dc:description\s*=\s*"[^"]*screenshot',
+                                    xmp_text, _re.IGNORECASE):
+                        shot = 1
+                # (3) 삼성 SEF: Samsung_Capture_Info payload == b'Screenshot'
+                if not shot and sef:
+                    ci = sef.get("Samsung_Capture_Info")
+                    if isinstance(ci, (bytes, bytearray)) and \
+                            b"screenshot" in bytes(ci).lower():
+                        shot = 1
+                # (4) 파일명 패턴 (Screenshot_/스크린샷/screencap)
+                if not shot and _SCREENSHOT_NAME_RE.search(path.name):
+                    shot = 1
+                out["is_screenshot"] = shot
+            except Exception:
+                out["is_screenshot"] = 0
     except Exception as e:
         logger.debug("[exif] read skip %s (%s)", path.name, e)
+    return out
+
+
+def _normalize_offset(v) -> Optional[str]:
+    """EXIF OffsetTime 값을 '+09:00' 형태로 정규화. '+0900' → '+09:00'."""
+    if v is None:
+        return None
+    try:
+        s = str(v).strip().strip("\x00")
+        if not s:
+            return None
+        # 콜론 없는 ±HHMM → ±HH:MM
+        m = _re.match(r"^([+-])(\d{2}):?(\d{2})$", s)
+        if m:
+            return f"{m.group(1)}{m.group(2)}:{m.group(3)}"
+        return s[:6] if _re.match(r"^[+-]\d{2}:\d{2}$", s) else None
+    except Exception:
+        return None
+
+
+def _mp4_extra_meta(path: Path, track_fps=None) -> dict:
+    """경량 MP4/MOV 박스 워크로 확장 메타 추출 (probe 가 안 주는 것만).
+    반환 {utc_offset, cam_make, cam_model, is_slowmo}. 실패해도 부분/빈 dict (백필 안전).
+
+    - moov-at-head / moov-at-end 모두 처리 (head ~2MB + tail ~2MB 만 읽어 mdat 스킵).
+    - mdta keyed meta(keys+ilst) + udta(auth/smta/mdln) 파싱.
+    - utc_offset: 'com.apple.quicktime.creationdate'(...+0900) 또는
+      'com.samsung.android.utc_offset'(+0900) → '+09:00'.
+    - cam_make/model: udta auth(='Galaxy S23 Ultra') + smta 내 mdln(='SM-S918N'),
+      또는 mdta 'com.android.model'.
+    - is_slowmo: 캡처fps('com.android.capture.fps' float / 애플 framereadout) 와
+      트랙 fps 비교 — 트랙 fps≥100 또는 트랙fps ≫ 캡처fps 면 1, 아니면 0.
+    """
+    import struct
+
+    CAP = 2_000_000
+
+    def _read_chunks() -> bytes:
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                if size <= CAP * 2:
+                    f.seek(0)
+                    return f.read()
+                f.seek(0)
+                head = f.read(CAP)
+                f.seek(size - CAP)
+                tail = f.read(CAP)
+                # head+tail — moov 가 어느 쪽에 있든 그 블록은 통째로 잡힘(보통 <2MB)
+                return head + tail
+        except Exception:
+            return b""
+
+    def _parse_meta(data, bstart, bend) -> dict:
+        # QuickTime meta = version/flags 없음; ISO meta = 4B 있음 → 첫 자식으로 판별
+        def ft(p):
+            return data[p + 4:p + 8] if p + 8 <= bend else None
+        p = bstart
+        known = (b"hdlr", b"keys", b"ilst", b"mdta", b"dinf")
+        if ft(p) not in known and ft(p + 4) in known:
+            p += 4
+        keys = None
+        ilst = None
+        while p + 8 <= bend:
+            try:
+                s = struct.unpack(">I", data[p:p + 4])[0]
+            except Exception:
+                break
+            t = data[p + 4:p + 8]
+            if s < 8 or p + s > bend:
+                break
+            if t == b"keys":
+                try:
+                    cnt = struct.unpack(">I", data[p + 12:p + 16])[0]
+                    kp = p + 16
+                    ks = []
+                    for _i in range(min(cnt, 512)):
+                        if kp + 8 > bend:
+                            break
+                        ksz = struct.unpack(">I", data[kp:kp + 4])[0]
+                        if ksz < 8 or kp + ksz > bend:
+                            break
+                        ks.append(data[kp + 8:kp + ksz].decode("ascii", "replace"))
+                        kp += ksz
+                    keys = ks
+                except Exception:
+                    keys = None
+            elif t == b"ilst":
+                ilst = (p + 8, p + s)
+            p += s
+        meta = {}
+        if keys and ilst:
+            p, end = ilst
+            while p + 8 <= end:
+                try:
+                    s = struct.unpack(">I", data[p:p + 4])[0]
+                    idx = struct.unpack(">I", data[p + 4:p + 8])[0]
+                except Exception:
+                    break
+                if s < 8:
+                    break
+                dp = p + 8
+                if dp + 16 <= p + s:
+                    try:
+                        dsz = struct.unpack(">I", data[dp:dp + 4])[0]
+                        payload = data[dp + 16:dp + min(dsz, s - 8)]
+                        if 1 <= idx <= len(keys):
+                            meta[keys[idx - 1]] = payload
+                    except Exception:
+                        pass
+                p += s
+        return meta
+
+    def _parse_udta(data, bstart, bend) -> dict:
+        ud = {}
+        p = bstart
+        while p + 8 <= bend:
+            try:
+                s = struct.unpack(">I", data[p:p + 4])[0]
+            except Exception:
+                break
+            t = data[p + 4:p + 8]
+            if s < 8 or p + s > bend:
+                break
+            body = data[p + 8:p + s]
+            if t in (b"auth", b"smta", b"mdln", b"cami"):
+                ud[t.decode("ascii", "replace")] = body
+            p += s
+        return ud
+
+    mdta = {}
+    udta = {}
+
+    def _walk(data, start, end, depth=0):
+        if depth > 8:
+            return
+        p = start
+        while p + 8 <= end:
+            try:
+                s = struct.unpack(">I", data[p:p + 4])[0]
+            except Exception:
+                break
+            t = data[p + 4:p + 8]
+            hdr = 8
+            if s == 1:
+                try:
+                    s = struct.unpack(">Q", data[p + 8:p + 16])[0]
+                    hdr = 16
+                except Exception:
+                    break
+            if s < 8 or p + s > end:
+                break
+            if t == b"meta":
+                try:
+                    mdta.update(_parse_meta(data, p + hdr, p + s))
+                except Exception:
+                    pass
+            elif t == b"udta":
+                try:
+                    udta.update(_parse_udta(data, p + hdr, p + s))
+                except Exception:
+                    pass
+            if t in (b"moov", b"udta", b"trak", b"mdia", b"minf"):
+                _walk(data, p + hdr, p + s, depth + 1)
+            p += s
+
+    out = {"utc_offset": None, "cam_make": None, "cam_model": None, "is_slowmo": None}
+    try:
+        data = _read_chunks()
+        if not data:
+            return out
+        # head+tail 를 이어붙였으므로 순차 워크는 경계에서 끊김 → 'moov' 박스를 _직접 탐색_
+        # 후 그 박스만 워크 (moov-at-head/at-end 모두 커버). 'moov' 시그니처(=size 앞 4B)로 위치.
+        searched = False
+        idx = 0
+        while True:
+            mpos = data.find(b"moov", idx)
+            if mpos < 4:
+                if mpos < 0:
+                    break
+                idx = mpos + 4
+                continue
+            box_start = mpos - 4
+            try:
+                msz = struct.unpack(">I", data[box_start:box_start + 4])[0]
+            except Exception:
+                idx = mpos + 4
+                continue
+            if 8 <= msz <= len(data) - box_start:
+                _walk(data, box_start, box_start + msz)
+                searched = True
+                break
+            idx = mpos + 4
+        if not searched:
+            # 폴백: 통째 순차 워크 (작은 파일 / moov-at-head 정상 케이스)
+            _walk(data, 0, len(data))
+    except Exception:
+        return out
+
+    def _txt(b):
+        try:
+            return bytes(b).decode("utf-8", "ignore").strip("\x00").strip() if b is not None else None
+        except Exception:
+            return None
+
+    # utc_offset
+    try:
+        cd = _txt(mdta.get("com.apple.quicktime.creationdate"))
+        if cd:
+            m = _re.search(r"([+-]\d{2}):?(\d{2})$", cd)
+            if m:
+                out["utc_offset"] = f"{m.group(1)}:{m.group(2)}"
+        if not out["utc_offset"]:
+            so = _txt(mdta.get("com.samsung.android.utc_offset"))
+            if so:
+                out["utc_offset"] = _normalize_offset(so)
+    except Exception:
+        pass
+
+    # cam_make / cam_model (갤럭시 등 안드)
+    try:
+        model = None
+        make = None
+        # mdta 우선
+        m_model = _txt(mdta.get("com.android.model")) or _txt(mdta.get("com.android.manufacturer"))
+        # udta auth = 'Galaxy S23 Ultra' (앞 6B prefix 제거)
+        auth = udta.get("auth")
+        auth_txt = None
+        if auth:
+            try:
+                # 4B version/flags + 2B lang/len prefix 후 텍스트 (관측). 비-ASCII 헤더 제거.
+                auth_txt = _re.sub(r"^[\x00-\x1f]+", "",
+                                   bytes(auth).decode("utf-8", "ignore")).strip("\x00").strip()
+            except Exception:
+                auth_txt = None
+        # smta 안에 'mdln'<len><value> 형태로 모델명
+        mdln_val = None
+        for box in (udta.get("smta"), udta.get("mdln")):
+            if not box:
+                continue
+            b = bytes(box)
+            i = b.find(b"mdln")
+            if i >= 0:
+                seg = b[i + 4:]
+                # 일부 변형은 4B 길이 prefix → ASCII 시작 위치 탐색
+                mm = _re.search(rb"([A-Za-z][A-Za-z0-9_\- ]{2,40})", seg)
+                if mm:
+                    mdln_val = mm.group(1).decode("ascii", "ignore").strip()
+            elif box is udta.get("mdln"):
+                mm = _re.search(rb"([A-Za-z][A-Za-z0-9_\- ]{2,40})", b)
+                if mm:
+                    mdln_val = mm.group(1).decode("ascii", "ignore").strip()
+
+        model = m_model or mdln_val or auth_txt
+        if model:
+            low = (auth_txt or model).lower()
+            if "galaxy" in low or "samsung" in low or (mdln_val or "").upper().startswith("SM-"):
+                make = "samsung"
+            out["cam_model"] = model[:120]
+            out["cam_make"] = make
+    except Exception:
+        pass
+
+    # is_slowmo: 트랙 fps vs 캡처 fps
+    try:
+        cap_fps = None
+        cf = mdta.get("com.android.capture.fps")
+        if isinstance(cf, (bytes, bytearray)) and len(cf) >= 4:
+            try:
+                cap_fps = struct.unpack(">f", bytes(cf)[:4])[0]
+            except Exception:
+                cap_fps = None
+            if cap_fps is None or cap_fps <= 0:
+                # 일부는 ASCII 숫자
+                t = _txt(cf)
+                try:
+                    cap_fps = float(t) if t else None
+                except Exception:
+                    cap_fps = None
+        tf = None
+        try:
+            tf = float(track_fps) if track_fps else None
+        except Exception:
+            tf = None
+        slow = None
+        if tf is not None:
+            slow = 0
+            if tf >= 100:
+                slow = 1
+            elif cap_fps and cap_fps > 0 and tf >= cap_fps * 2.5:
+                slow = 1
+        out["is_slowmo"] = slow
+    except Exception:
+        pass
+
     return out
 
 
@@ -147,7 +933,9 @@ def extract_video_meta(path: Path) -> dict:
     (영상은 EXIF 없어 creation_time/quicktime.creationdate 가 유일 날짜원.)"""
     out = {"taken_at": None, "width": None, "height": None,
            "duration": None, "vcodec": None, "fps": None,
-           "gps_lat": None, "gps_lon": None, "cam_make": None, "cam_model": None}
+           "gps_lat": None, "gps_lon": None, "cam_make": None, "cam_model": None,
+           # ── 확장 메타 (schema v17) ──
+           "utc_offset": None, "is_slowmo": None}
 
     try:
         from backend import native_player
@@ -166,6 +954,25 @@ def extract_video_meta(path: Path) -> dict:
         out["cam_make"] = pm.get("cam_make")
         out["cam_model"] = pm.get("cam_model")
         out["taken_at"] = _parse_iso_ts(pm.get("creation"))
+
+    # ── MP4/MOV 박스 워크로 probe 가 못 준 확장 메타 보강 (utc_offset / 갤럭시 장비 / slowmo) ──
+    try:
+        track_fps = pm.get("fps") if pm else None
+        extra = _mp4_extra_meta(path, track_fps)
+    except Exception as e:
+        extra = {}
+        logger.debug("[exif] mp4 extra skip %s (%s)", path.name, e)
+    if extra:
+        # utc_offset / is_slowmo 는 probe 가 안 주는 신규 필드 → 그대로 채움
+        if extra.get("utc_offset"):
+            out["utc_offset"] = extra["utc_offset"]
+        if extra.get("is_slowmo") is not None:
+            out["is_slowmo"] = extra["is_slowmo"]
+        # 장비: probe 가 못 채운 경우(갤럭시)만 보강 — 아이폰은 probe 값 유지(덮어쓰지 않음)
+        if not out.get("cam_make") and extra.get("cam_make"):
+            out["cam_make"] = extra["cam_make"]
+        if not out.get("cam_model") and extra.get("cam_model"):
+            out["cam_model"] = extra["cam_model"]
 
     # 🔴 다운받은 영상 = creation_time 없음 → mtime(다운로드시각)이 "오늘"로 오인됨.
     #   추출은 됐는데(width 있음) 촬영일이 없으면 taken_at=0(날짜 미상) 으로 _명시_ →

@@ -16,9 +16,10 @@
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import OrderedDict
-from datetime import datetime
+from datetime import date as _date_t, datetime, timedelta
 from typing import Optional
 
 # 파일명 출처 추정 — 전송이 EXIF(cam_make/GPS)를 벗겨도 출처를 알 수 있음(실측 2026-06-07).
@@ -428,6 +429,382 @@ def build_notable_video_cards(items: list, max_items: int = 20) -> list:
     return [_make_card("vid-notable", "notable_video", "주목할 만한 영상", sel)]
 
 
+# ═══════════════════════════════════════════════════════════════════════
+# 확장 렌즈 카탈로그 (2026-06-10, 메타데이터 전용·ML 0·오프라인)
+#   공유 캡처풀 필터 + 명절/계절/주말/월별베스트/모인날/연말결산.
+#   NEW 필드(is_screenshot·faces_count·country 등)는 백필 후 채워짐 →
+#   NULL/누락 시 파일명 휴리스틱으로 graceful degrade (over-filter 금지).
+# ═══════════════════════════════════════════════════════════════════════
+
+_FN_NONCAPTURE = re.compile(r"screenshot|스크린샷|download|kakao|카카오", re.I)
+
+
+def _is_capture(it: dict) -> bool:
+    """'진짜 찍은 것' 판정 — 캡처풀 단위 필터(아래 _capture_pool 가 호출)."""
+    if it.get("is_hidden"):
+        return False
+    if it.get("type") not in ("photo", "video"):
+        return False
+    fn = it.get("filename") or ""
+    # 파일명이 명백히 비-캡처(스샷/다운로드/카톡)면 제외 (백필 전에도 작동)
+    if _FN_NONCAPTURE.search(fn) or _FN_SCREENSHOT.search(fn):
+        return False
+    iss = it.get("is_screenshot")
+    if iss == 1:                      # 백필된 스샷 플래그 = 확정 제외
+        return False
+    has_cam = bool(it.get("cam_make"))
+    # cam_make 있으면 진짜 촬영. 없으면 카메라식 파일명 휴리스틱으로 구제.
+    if has_cam:
+        return True
+    if _FN_CAMERA.search(fn):
+        return True
+    # 백필 전(is_screenshot NULL)·cam 없음·카메라식 파일명도 아님 → 단순규칙 폴백
+    if iss is None and re.search(r"\d{8}[_-]\d{6}|dcim", fn, re.I):
+        return True
+    return False
+
+
+def _capture_pool(items: list) -> list:
+    """모든 신규 렌즈가 공유하는 '진짜 캡처' 풀. over-filter 금지 — 모호하면 살림."""
+    return [it for it in items if _is_capture(it)]
+
+
+def _cover_face_first(items: list, n: int = COVERS) -> list:
+    """표지 — faces_count 있으면 사람 많은 순, 없으면 품질순."""
+    has_faces = any(x.get("faces_count") for x in items)
+    if has_faces:
+        ranked = sorted(items, key=lambda x: ((x.get("faces_count") or 0), _q(x)), reverse=True)
+    else:
+        ranked = sorted(items, key=_q, reverse=True)
+    return ranked[:n]
+
+
+def _make_card_faces(card_id: str, card_type: str, title: str, items: list) -> dict:
+    """_make_card 와 동일 shape 이되 표지를 faces_count 우선으로."""
+    covers = _cover_face_first(items, COVERS)
+    return {
+        "id": card_id,
+        "type": card_type,
+        "title": title,
+        "coverIds": [str(c["id"]) for c in covers],
+        "itemIds": [str(it["id"]) for it in items],
+        "count": len(items),
+    }
+
+
+def _seed_pick(candidates: list, today, key=lambda c: c["id"]):
+    """상태 없는 결정론 회전 — 같은 ISO주=고정, 새 주=회전. 정렬 후 반환."""
+    if not candidates:
+        return candidates
+    wk = today.isocalendar()[1]
+    return sorted(candidates, key=lambda c: hashlib.sha1(
+        f"{key(c)}|{wk}".encode()).hexdigest())
+
+
+# ── 1. 명절 (설날·추석 음력→양력 정적표 2015~2030, +고정 명절) ──────────
+#   양력 환산일(실측). seollal=(월,일), chuseok=(월,일).
+_LUNAR_HOLIDAYS = {
+    2015: ((2, 19), (9, 27)), 2016: ((2, 8), (9, 15)), 2017: ((1, 28), (10, 4)),
+    2018: ((2, 16), (9, 24)), 2019: ((2, 5), (9, 13)), 2020: ((1, 25), (10, 1)),
+    2021: ((2, 12), (9, 21)), 2022: ((2, 1), (9, 10)), 2023: ((1, 22), (9, 29)),
+    2024: ((2, 10), (9, 17)), 2025: ((1, 29), (10, 6)), 2026: ((2, 17), (9, 25)),
+    2027: ((2, 7), (9, 15)), 2028: ((1, 27), (10, 3)), 2029: ((2, 13), (9, 22)),
+    2030: ((2, 3), (9, 12)),
+}
+_HOLIDAY_GOOD_MIN = 6
+
+
+# 카드 id 는 _공유 키_(/box/{key})로 쓰여 ASCII 여야 함 — 한글 명절명 → ASCII slug.
+_HOLIDAY_SLUG = {"설날": "seollal", "추석": "chuseok", "어린이날": "childrens",
+                 "크리스마스": "xmas", "연말": "newyear"}
+
+
+def _holiday_dates_for(year: int) -> list:
+    """그 해의 (name, month, day) 명절 앵커 목록."""
+    out = []
+    lun = _LUNAR_HOLIDAYS.get(year)
+    if lun:
+        out.append(("설날", lun[0][0], lun[0][1]))
+        out.append(("추석", lun[1][0], lun[1][1]))
+    out.append(("어린이날", 5, 5))
+    out.append(("크리스마스", 12, 25))
+    out.append(("연말", 12, 31))
+    return out
+
+
+def build_holiday_cards(items: list, today) -> list:
+    """명절 — 오늘이 D-7..D+3 창 안인 명절만, 과거 연도 ±1일 캡처를 묶음(≥6장)."""
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    # 오늘 근방(올해·내년 표) 명절 중 D-7..D+3 안에 드는 것 찾기
+    active = []   # (name, anchor_date)
+    for yr in (today.year, today.year + 1, today.year - 1):
+        for name, mo, dy in _holiday_dates_for(yr):
+            try:
+                anchor = _date_t(yr, mo, dy)
+            except ValueError:
+                continue
+            delta = (anchor - today).days
+            if -3 <= delta <= 7:        # D-7..D+3 (오늘 기준 명절이 7일 앞~3일 지남)
+                active.append((name, anchor))
+    if not active:
+        return []
+
+    cards = []
+    seen_dates = set()
+    for name, anchor in active:
+        # 과거 모든 연도에서 그 명절(±1일) 사진 모으기 (월/일 기준, 연도 무관)
+        by_year: dict = {}
+        for it in pool:
+            t = _ts(it, "taken")
+            if not t:
+                continue
+            d = datetime.fromtimestamp(t).date()
+            if d.year >= today.year:     # 올해(진행중)는 제외, 과거 추억만
+                continue
+            # 그 연도의 같은 명절 양력일을 구해 ±1일 비교
+            ha = None
+            for hn, hmo, hdy in _holiday_dates_for(d.year):
+                if hn == name:
+                    try:
+                        ha = _date_t(d.year, hmo, hdy)
+                    except ValueError:
+                        ha = None
+                    break
+            if ha is None:
+                continue
+            if abs((d - ha).days) <= 1:
+                by_year.setdefault(d.year, []).append(it)
+        for yr, arr in sorted(by_year.items(), reverse=True):
+            good = [x for x in arr if _q(x) > 0]
+            if len(good) < _HOLIDAY_GOOD_MIN:
+                continue
+            if yr in seen_dates:
+                continue
+            if name == "어린이날" and yr == today.year - 1:
+                title = "작년 어린이날"
+            else:
+                title = f"{yr}년 {name}"
+            sel = select_diverse(good, 40)
+            if len(sel) < _HOLIDAY_GOOD_MIN:
+                continue
+            cards.append(_make_card_faces(
+                f"hol-{_HOLIDAY_SLUG.get(name, 'h')}-{yr}", "holiday", title, sel))
+            seen_dates.add(yr)
+    return cards
+
+
+# ── 2. 계절 (현재 계절의 과거 연도) ───────────────────────────────────
+_SEASON_KR = {3: "봄", 6: "여름", 9: "가을", 12: "겨울"}
+
+
+def _season_of(month: int) -> tuple:
+    if month in (3, 4, 5):
+        return (3, "봄")
+    if month in (6, 7, 8):
+        return (6, "여름")
+    if month in (9, 10, 11):
+        return (9, "가을")
+    return (12, "겨울")
+
+
+def build_season_cards(items: list, today) -> list:
+    """계절 — 지금이 여름이면 과거 여름들만. good≥20, 연도는 day-seed 회전, ≤1장."""
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    skey, sname = _season_of(today.month)
+    season_months = {
+        3: {3, 4, 5}, 6: {6, 7, 8}, 9: {9, 10, 11}, 12: {12, 1, 2}}[skey]
+
+    def _season_year(d):
+        # 겨울(12,1,2)은 12월을 다음해 겨울로 묶음
+        if skey == 12 and d.month in (1, 2):
+            return d.year - 1
+        return d.year
+
+    by_year: dict = {}
+    for it in pool:
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        if d.month not in season_months:
+            continue
+        sy = _season_year(d)
+        if sy >= today.year:             # 올해 계절(진행중) 제외 → 과거만
+            continue
+        by_year.setdefault(sy, []).append(it)
+
+    cand = []
+    for sy, arr in by_year.items():
+        good = [x for x in arr if _q(x) > 0]
+        if len(good) < 20:
+            continue
+        sel = select_diverse(good, 40)
+        if len(sel) < 12:
+            continue
+        cand.append({"id": f"season-{skey}-{sy}", "year": sy, "sel": sel})   # id=ASCII(키 안전), 제목만 한글
+    if not cand:
+        return []
+    pick = _seed_pick(cand, today)[0]
+    return [_make_card_faces(pick["id"], "season",
+                             f"{pick['year']}년 {sname}", pick["sel"])]
+
+
+# ── 3. 주말/일요일 (토·일·월에만 노출) ────────────────────────────────
+def build_weekday_cards(items: list, today) -> list:
+    """주말의 기록 — 토/일 사진(최근 ~12개월), 토·일·월에만. per-day quota 3."""
+    if today.weekday() not in (5, 6, 0):    # Sat/Sun/Mon 만
+        return []
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    cutoff = (datetime.combine(today, datetime.min.time()) - timedelta(days=370)).timestamp()
+    per_day: dict = {}
+    target = {5, 6}                          # 토(5)·일(6)
+    for it in pool:
+        t = _ts(it, "taken")
+        if not t or t < cutoff:
+            continue
+        d = datetime.fromtimestamp(t)
+        if d.weekday() not in target:
+            continue
+        per_day.setdefault(d.date(), []).append(it)
+    chosen = []
+    for d, arr in per_day.items():
+        good = sorted((x for x in arr if _q(x) > 0), key=_q, reverse=True)[:3]
+        chosen.extend(good)
+    if len(chosen) < 12:
+        return []
+    sel = select_diverse(chosen, 40)
+    if len(sel) < 10:
+        return []
+    # 일요일이 더 많으면 '일요일의 기록', 아니면 '주말의 가족시간'
+    sun = sum(1 for x in sel if datetime.fromtimestamp(_ts(x, "taken")).weekday() == 6)
+    title = "일요일의 기록" if sun >= len(sel) * 0.6 else "주말의 가족시간"
+    return [_make_card_faces("weekend", "weekday", title, sel)]
+
+
+# ── 4. 월별 베스트 (과거 연도의 같은 달) ──────────────────────────────
+def build_month_best_cards(items: list, today) -> list:
+    """월별 베스트 — 과거 연도의 '이번 달'(예: 2026-06 이면 2024년 6월). good≥15."""
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    mo = today.month
+    by_year: dict = {}
+    for it in pool:
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        if d.month != mo or d.year >= today.year:
+            continue
+        by_year.setdefault(d.year, []).append(it)
+    cards = []
+    for yr, arr in sorted(by_year.items(), reverse=True):
+        good = [x for x in arr if _q(x) > 0]
+        if len(good) < 15:
+            continue
+        sel = select_diverse(good, 30)
+        if len(sel) < 10:
+            continue
+        cards.append(_make_card_faces(
+            f"mbest-{yr}-{mo:02d}", "month_best", f"{yr}년 {mo}월", sel))
+    return cards
+
+
+# ── 5. 모인 날 (faces_count 多 — 백필 필요) ───────────────────────────
+def build_gathering_cards(items: list, today, max_cards: int = 1) -> list:
+    """모인 날 — faces_count≥3 사진이 많았던 날(합≥5 또는 최대≥5). NULL뿐이면 []."""
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    if not any(x.get("faces_count") for x in pool):
+        return []                            # 백필 전 = 발화 불가
+    by_day: dict = {}
+    for it in pool:
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        by_day.setdefault(d, []).append(it)
+    stats = []
+    for d, arr in by_day.items():
+        crowd = [x for x in arr if (x.get("faces_count") or 0) >= 3]
+        if not crowd:
+            continue
+        face_sum = sum((x.get("faces_count") or 0) for x in crowd)
+        face_max = max((x.get("faces_count") or 0) for x in crowd)
+        if face_sum < 5 and face_max < 5:
+            continue
+        good = [x for x in arr if _q(x) > 0]
+        if len(good) < 6:
+            continue
+        stats.append({"date": d, "score": face_sum + face_max * 2,
+                      "items": good})
+    if not stats:
+        return []
+    stats.sort(key=lambda s: s["score"], reverse=True)
+    cards = []
+    for s in stats:
+        if len(cards) >= max_cards:
+            break
+        sel = select_diverse(s["items"], 40)
+        if len(sel) < 6:
+            continue
+        cards.append(_make_card_faces(
+            f"gather-{s['date'].isoformat()}", "gathering", "다 같이 모였던 날", sel))
+    return cards
+
+
+# ── 6. 연말 결산 (12월~1월에만) ───────────────────────────────────────
+def build_year_review_cards(items: list, today) -> list:
+    """연말 결산 — 12·1월에만. 월별 상위 5~8 + 즐겨찾기 전부 → select_diverse(60). good≥60."""
+    if today.month not in (12, 1):
+        return []
+    pool = _capture_pool(items)
+    if not pool:
+        return []
+    # 12월이면 올해, 1월이면 작년 = '돌아볼 해'
+    review_year = today.year if today.month == 12 else today.year - 1
+    by_month: dict = {}
+    favs = []
+    for it in pool:
+        t = _ts(it, "taken")
+        if not t:
+            continue
+        d = datetime.fromtimestamp(t).date()
+        if d.year != review_year:
+            continue
+        if _q(it) <= 0:
+            continue
+        by_month.setdefault(d.month, []).append(it)
+        if it.get("is_favorite"):
+            favs.append(it)
+    if not by_month:
+        return []
+    agg = list(favs)                         # 즐겨찾기는 항상 포함
+    seen = {id(x) for x in agg}
+    for m, arr in by_month.items():
+        top = sorted(arr, key=_q, reverse=True)[:8]
+        for x in top:
+            if id(x) not in seen:
+                agg.append(x)
+                seen.add(id(x))
+    good = [x for x in agg if _q(x) > 0]
+    if len(good) < 60:
+        return []
+    sel = select_diverse(good, 60)
+    if len(sel) < 40:
+        return []
+    title = (f"{review_year}년, 우리의 1년" if today.month == 12
+             else f"{review_year}년 돌아보기")
+    return [_make_card_faces(f"yreview-{review_year}", "year_review", title, sel)]
+
+
 def _suppress_overlap(cards: list, thr: float = 0.35) -> list:
     """카드 간 itemIds 겹침 ≥thr 면 낮은 우선순위 제거 (먼저 온 카드 우선)."""
     kept = []
@@ -440,18 +817,124 @@ def _suppress_overlap(cards: list, thr: float = 0.35) -> list:
     return kept
 
 
+def _id_to_date(item_index: dict, item_id: str):
+    """카드 itemId → 촬영 날짜 (date-collision 가드용)."""
+    it = item_index.get(item_id)
+    if not it:
+        return None
+    t = _ts(it, "taken")
+    return datetime.fromtimestamp(t).date() if t else None
+
+
+def _card_dates(card: dict, item_index: dict) -> set:
+    """카드가 '대표하는' 날짜 집합 (표지 4장 기준 — 카드끼리 같은 날 회피)."""
+    out = set()
+    for cid in card.get("coverIds", []):
+        d = _id_to_date(item_index, cid)
+        if d:
+            out.add(d)
+    return out
+
+
 def build_memories(items: list, today=None) -> list:
-    """최상단 회상 카드 (/api/main/memories). 우선순위: 몇 년 전 오늘 → 특별한 날 → 영상.
-    전부 GPS-free (장소/여행 카드는 Phase B — GPS 차면 자동 활성). 겹침 억제 후 최대 5장."""
+    """최상단 회상 피드 (/api/main/memories). 5슬롯에 다양한 렌즈를 섞음(온더데이 도배 방지).
+    슬롯: ①몇년전오늘 → ②달력이벤트(명절>연말>주말) → ③이벤트(모임/특별한날/계절/월베스트 회전)
+    → ④플레이버(영상/계절/월베스트) → ⑤채움. 규칙: 같은 렌즈 ≤2 · 겹침억제 · 같은날짜 카드 회피.
+    회전=hash((card_id, ISO주)) 무상태. 콜드스타트는 기존 동작 유지."""
     if today is None:
         today = datetime.now().date()
     dated = [it for it in items if not it.get("is_hidden")]
     for it in dated:
         it["_q"] = quality_score(it)
-    cards = []
-    cards += build_on_this_day_cards(dated, today)
-    cards += build_special_day_cards(dated, today)
-    cards += build_notable_video_cards(dated)
-    if not cards:
-        cards = _cold_start_cards(dated, today)
-    return _suppress_overlap(cards)[:5]
+    item_index = {str(it["id"]): it for it in dated}
+
+    # 각 렌즈 후보 산출 (실제 빌더 호출 — 게이팅은 빌더가 알아서)
+    otd = build_on_this_day_cards(dated, today)            # ① (최우선·첫카드)
+    holiday = build_holiday_cards(dated, today)
+    year_review = build_year_review_cards(dated, today)
+    weekend = build_weekday_cards(dated, today)
+    gathering = build_gathering_cards(dated, today)
+    special = build_special_day_cards(dated, today)
+    season = build_season_cards(dated, today)
+    month_best = build_month_best_cards(dated, today)
+    notable_vid = build_notable_video_cards(dated)
+
+    # ② 달력 이벤트 우선순위: 명절(창 안) > 연말결산(12-1월) > 주말(토일월)
+    calendar = (holiday or year_review or weekend)
+
+    # ③ 이벤트 후보 풀(회전) — 모임/특별한날/계절/월베스트
+    event_pool = []
+    event_pool += gathering
+    event_pool += special
+    event_pool += season
+    event_pool += month_best
+    event_pool = _seed_pick(event_pool, today)
+
+    # ④ 플레이버 — 영상/계절/월베스트(회전)
+    flavor_pool = []
+    flavor_pool += notable_vid
+    flavor_pool += season
+    flavor_pool += month_best
+    flavor_pool = _seed_pick(flavor_pool, today)
+
+    # 슬롯 순서대로 채우되: 렌즈타입 ≤2, itemId 겹침억제, 같은 날짜 카드 회피
+    selected = []
+    used_ids = []                  # 누적 itemId 집합 리스트(_suppress_overlap 재사용용)
+    used_dates: set = set()
+    type_count: dict = {}
+
+    def _try_add(card) -> bool:
+        if not card:
+            return False
+        if any(card["id"] == c["id"] for c in selected):
+            return False
+        if type_count.get(card["type"], 0) >= 2:
+            return False
+        cs = set(card["itemIds"])
+        # 겹침 억제(먼저 온 카드 우선)
+        for k in selected:
+            ks = set(k["itemIds"])
+            if (len(cs & ks) / max(1, min(len(cs), len(ks)))) >= 0.35:
+                return False
+        # 같은 날짜를 대표하는 카드 회피
+        cds = _card_dates(card, item_index)
+        if cds and (cds & used_dates):
+            return False
+        selected.append(card)
+        used_dates.update(cds)
+        type_count[card["type"]] = type_count.get(card["type"], 0) + 1
+        return True
+
+    # ① 첫 카드 = 몇 년 전 오늘 (있으면 우선, 기존 동작 유지)
+    for c in otd:
+        if len(selected) >= 5:
+            break
+        _try_add(c)
+
+    # ② 달력 이벤트
+    for c in calendar:
+        if len(selected) >= 5:
+            break
+        _try_add(c)
+
+    # ③ 이벤트
+    for c in event_pool:
+        if len(selected) >= 5:
+            break
+        _try_add(c)
+
+    # ④ 플레이버
+    for c in flavor_pool:
+        if len(selected) >= 5:
+            break
+        _try_add(c)
+
+    # ⑤ 채움 — 남은 모든 후보로 빈 슬롯만(억지로 5장 만들지 않음)
+    for c in (otd + calendar + event_pool + flavor_pool):
+        if len(selected) >= 5:
+            break
+        _try_add(c)
+
+    if not selected:
+        selected = _cold_start_cards(dated, today)
+    return selected[:5]

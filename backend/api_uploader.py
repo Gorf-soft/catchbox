@@ -46,6 +46,16 @@ from backend.uploader import (
 
 logger = logging.getLogger("catchbox.api.uploader")
 
+# 🔴 P2 (2026-06-10): multipart 파트 spool 임계값 ↑. Starlette 기본 1MB → 1MB 넘는 파트는
+#   %TEMP% 디스크 임시파일로 spool(쓰기 1회 추가) 됨. 16MB 청크·수MB 사진이 전부 디스크를
+#   거쳐 _쓰기 증폭_. 임계값을 20MB 로 올려 청크·사진이 RAM 에서 파싱되게 → 디스크 쓰기 절감.
+#   (영상 청크 + 사진 배치 모두 적용. 워커 6개×파트 → 피크 RAM 수백 MB 수준, 데스크탑 OK.)
+try:
+    import starlette.formparsers as _starlette_fp
+    _starlette_fp.MultiPartParser.spool_max_size = 20 * 1024 * 1024
+except Exception:
+    logger.debug("[uploader] spool_max_size tune skipped", exc_info=True)
+
 router = APIRouter()
 
 
