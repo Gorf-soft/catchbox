@@ -383,11 +383,11 @@ function _openEmptyChoice() {
       `<div class="cbx-sm-sub">어떻게 비울까요?</div>` +
       `<button class="cbx-empty-opt cbx-empty-hide" type="button">` +
         `<div class="cbx-empty-opt-t">캐치박스에서만 숨기기</div>` +
-        `<div class="cbx-empty-opt-d">원본 파일은 폴더에 그대로 둡니다. (안전)</div>` +
+        `<div class="cbx-empty-opt-d">원본 파일은 그대로 두고 캐치박스 목록에서만 숨깁니다.</div>` +
       `</button>` +
       `<button class="cbx-empty-opt cbx-empty-recycle" type="button">` +
         `<div class="cbx-empty-opt-t">Windows 휴지통으로 이동</div>` +
-        `<div class="cbx-empty-opt-d">원본 파일을 휴지통으로 옮깁니다. 비우기 전까진 복구할 수 있어요.</div>` +
+        `<div class="cbx-empty-opt-d">원본 파일을 휴지통으로 옮깁니다. 휴지통에서 복원하면 다시 표시됩니다.</div>` +
       `</button>` +
       `<div class="cbx-sm-acts"><button class="cbx-sm-cancel cbx-empty-cancel" type="button">취소</button></div>` +
     `</div>`;
@@ -412,9 +412,9 @@ function _openEmptyChoice() {
     close();
     _confirmDialog({
       title: "원본을 휴지통으로 옮길까요?",
-      body: `${n}개의 <b>원본 파일</b>을 Windows 휴지통으로 옮깁니다.<br>` +
-        `캐치박스는 평소 원본을 건드리지 않지만, 이건 회원님이 직접 선택한 동작이에요.<br>` +
-        `휴지통을 비우기 전까진 복구할 수 있어요.`,
+      body: `선택한 <b>원본 파일</b> ${n}개를 Windows 휴지통으로 옮깁니다.<br>` +
+        `휴지통에서 복원하면 원본이 다시 살아나 캐치박스에도 표시됩니다.<br>` +
+        `휴지통을 비우면 완전히 삭제됩니다.`,
       okLabel: "휴지통으로 이동",
       danger: true,
       onOk: async () => {

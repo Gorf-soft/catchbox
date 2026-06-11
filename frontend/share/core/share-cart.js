@@ -41,6 +41,28 @@ export const shareCart = {
     }
   },
   toggle(id) { this.has(id) ? this.remove(id) : this.add(id); return this.has(id); },
+  // 🔴 2026-06-12: 일괄 담기/해제 — 날짜 전체선택(900장+) 시 add() 낱개(매번 _save) = O(N²)·20초.
+  //   Set 멤버십 + _save·_notify _딱 한 번_ → 즉시. (낱개 add 는 _notify 안 해서 일괄 UI 갱신도 누락됐음.)
+  addMany(ids) {
+    if (!ids || !ids.length) return;
+    const have = new Set(_ids);
+    let changed = false;
+    for (const raw of ids) {
+      const id = String(raw);
+      if (!have.has(id)) { have.add(id); _ids.push(id); changed = true; }
+    }
+    if (changed) { _save(); _notify(); }
+  },
+  removeMany(ids) {
+    if (!ids || !ids.length) return;
+    const rm = new Set(ids.map(String));
+    const before = _ids.length;
+    _ids = _ids.filter(id => !rm.has(id));
+    if (_ids.length !== before) {
+      if (_ids.length === 0) _mode = false;
+      _save(); _notify();
+    }
+  },
   clear() { _mode = false; if (_ids.length) { _ids = []; _save(); } else { _notify(); } },
   ids() { return _ids.slice(); },
   count() { return _ids.length; },

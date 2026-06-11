@@ -108,10 +108,10 @@ function _onSecCheck(btn) {
   if (!ids.length) return;
   const allIn = ids.every(id => shareCart.has(id));
   if (allIn) {
-    ids.forEach(id => shareCart.remove(id));        // 모두 담김 → 그 날(묶음 포함) 해제
+    shareCart.removeMany(ids);                       // 모두 담김 → 그 날(묶음 포함) 해제 (일괄=즉시)
   } else {
-    shareCart.setMode(true);                        // 선택 모드 진입(하단 툴바 노출)
-    ids.forEach(id => shareCart.add(id));           // 그 날 전체(버스트 멤버까지) 담기
+    shareCart.setMode(true);                         // 선택 모드 진입(하단 툴바 노출)
+    shareCart.addMany(ids);                          // 그 날 전체(버스트 멤버까지) 일괄 담기 (즉시)
   }
   // 갱신은 shareCart.subscribe → _syncSecChecks 가 처리.
 }
