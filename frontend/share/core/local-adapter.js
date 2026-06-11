@@ -272,6 +272,22 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 삭제함 '캐치박스에서만 숨기기' (즉시 격리영구화, 원본 불변).
+  apiClient.bulkDismiss = async (idsLike) => {
+    const r = await fetch("/api/main/bulk-dismiss", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number) }),
+    });
+    return r.json();
+  };
+  // 🔴 삭제함 'Windows 휴지통으로 이동' (실제 파일 이동·복구가능). 사용자 명시 선택 시만.
+  apiClient.bulkRecycle = async (idsLike) => {
+    const r = await fetch("/api/main/bulk-recycle", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number) }),
+    });
+    return r.json();
+  };
   apiClient.getItemInfo = async (id) => {
     const r = await fetch(`/api/main/info?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
     return r.json();

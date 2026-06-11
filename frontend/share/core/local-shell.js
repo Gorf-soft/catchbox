@@ -77,25 +77,35 @@ function _installShareCartBar() {
       plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
       star: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>',
       trash: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zm3-9h2v7H9zm4 0h2v7h-2zM15.5 4l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
+      restore: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 3a9 9 0 00-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 117 7 6.94 6.94 0 01-4.95-2.05l-1.42 1.42A9 9 0 1013 3z"/></svg>',
+      empty: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15 16h4v2h-4zm0-8h7v2h-7zm0 4h6v2h-6zM3 18c0 1.1.9 2 2 2h6c1.1 0 2-.9 2-2V8H3zM14 5h-3l-1-1H6L5 5H2v2h12z"/></svg>',
     };
     bar.innerHTML =
       `<button class="cbx-cart-icon cbx-cart-clear" type="button" aria-label="선택 해제" title="선택 해제">${_ico.close}</button>` +
       `<span class="cbx-cart-count"><b>0</b>개 선택</span>` +
       `<div class="cbx-cart-acts">` +
+        // 일반 메뉴
         `<button class="cbx-cart-icon cbx-cart-make" type="button" aria-label="공유박스 만들기" title="공유박스 만들기">${_ico.plus}</button>` +
         `<button class="cbx-cart-icon cbx-cart-fav" type="button" aria-label="즐겨찾기에 추가" title="즐겨찾기에 추가">${_ico.star}</button>` +
         `<button class="cbx-cart-icon cbx-cart-trash" type="button" aria-label="삭제함으로 이동" title="삭제함으로 이동">${_ico.trash}</button>` +
+        // 삭제함 뷰 전용 (CSS 가 .is-trash 일 때만 노출)
+        `<button class="cbx-cart-icon cbx-cart-restore" type="button" aria-label="복원" title="복원 (다시 보이게)">${_ico.restore}</button>` +
+        `<button class="cbx-cart-icon cbx-cart-empty" type="button" aria-label="비우기" title="비우기 (캐치박스에서만 숨김 / 휴지통으로 이동)">${_ico.empty}</button>` +
       `</div>`;
     document.body.appendChild(bar);
     bar.querySelector(".cbx-cart-clear").addEventListener("click", () => shareCart.clear());
     bar.querySelector(".cbx-cart-make").addEventListener("click", () => _openShareCreate());
     bar.querySelector(".cbx-cart-fav").addEventListener("click", _bulkFavorite);
     bar.querySelector(".cbx-cart-trash").addEventListener("click", _bulkTrash);
+    bar.querySelector(".cbx-cart-restore").addEventListener("click", _bulkRestore);
+    bar.querySelector(".cbx-cart-empty").addEventListener("click", _openEmptyChoice);
   }
   const countEl = bar.querySelector(".cbx-cart-count b");
   shareCart.subscribe((ids, mode) => {
     if (countEl) countEl.textContent = ids.length;
     bar.classList.toggle("show", ids.length > 0);
+    // 삭제함 뷰 = 복원/비우기 노출(일반 액션 숨김). 그 외 = 일반 액션.
+    bar.classList.toggle("is-trash", document.body.dataset.hubView === "trash");
     // 선택 모드 = body 클래스 (격자 셀 전체 클릭 토글 커서). grid-view 가 클릭 처리.
     document.body.classList.toggle("cbx-cart-mode", !!mode);
   });
@@ -336,6 +346,87 @@ function _bulkTrash() {
         _refreshStorageWidget();   // 삭제로 수량/용량 변함 → 메뉴 배지·여유공간 갱신
       } catch (e) { _toast("삭제 실패"); }
     },
+  });
+}
+
+// 삭제함/복원/비우기 후 공통 새로고침 — 인덱스 변함 → 캐시 무효 + 현재 뷰 재렌더 + 용량 배지.
+function _afterTrashRefresh() {
+  try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+  const cur = stateStore.get("view");
+  viewRouter.switch(cur && cur !== "fullscreen" ? cur : "grid");
+  _refreshStorageWidget();
+}
+
+// 🔴 2026-06-12 삭제함 뷰: ↩ 복원 = 다시 보이게 (is_hidden=false).
+async function _bulkRestore() {
+  const ids = shareCart.ids();
+  if (!ids.length) { _toast("먼저 선택하세요"); return; }
+  try {
+    const r = await apiClient.bulkSetHidden(ids, false);
+    shareCart.clear();
+    _toast(`복원했어요 · ${(r && r.count) || 0}개`);
+    _afterTrashRefresh();
+  } catch (e) { _toast("복원 실패"); }
+}
+
+// 🔴 2026-06-12 삭제함 뷰: 비우기 = _사용자 선택_ (캐치박스에서만 숨김 / Windows 휴지통 이동).
+function _openEmptyChoice() {
+  const ids = shareCart.ids();
+  if (!ids.length) { _toast("먼저 선택하세요"); return; }
+  const n = ids.length;
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card cbx-empty-card">` +
+      `<div class="cbx-sm-title">삭제함 비우기 · ${n}개</div>` +
+      `<div class="cbx-sm-sub">어떻게 비울까요?</div>` +
+      `<button class="cbx-empty-opt cbx-empty-hide" type="button">` +
+        `<div class="cbx-empty-opt-t">캐치박스에서만 숨기기</div>` +
+        `<div class="cbx-empty-opt-d">원본 파일은 폴더에 그대로 둡니다. (안전)</div>` +
+      `</button>` +
+      `<button class="cbx-empty-opt cbx-empty-recycle" type="button">` +
+        `<div class="cbx-empty-opt-t">Windows 휴지통으로 이동</div>` +
+        `<div class="cbx-empty-opt-d">원본 파일을 휴지통으로 옮깁니다. 비우기 전까진 복구할 수 있어요.</div>` +
+      `</button>` +
+      `<div class="cbx-sm-acts"><button class="cbx-sm-cancel cbx-empty-cancel" type="button">취소</button></div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-empty-cancel").addEventListener("click", close);
+  // ① 캐치박스에서만 숨기기 (원본 불변, 안전)
+  m.querySelector(".cbx-empty-hide").addEventListener("click", async () => {
+    close();
+    try {
+      const r = await apiClient.bulkDismiss(ids);
+      shareCart.clear();
+      _toast(`캐치박스에서 숨겼어요 · ${(r && r.count) || 0}개 (원본은 그대로)`);
+      _afterTrashRefresh();
+    } catch (e) { _toast("처리 실패"); }
+  });
+  // ② Windows 휴지통으로 이동 (원본 이동 → 2차 강한 확인)
+  m.querySelector(".cbx-empty-recycle").addEventListener("click", () => {
+    close();
+    _confirmDialog({
+      title: "원본을 휴지통으로 옮길까요?",
+      body: `${n}개의 <b>원본 파일</b>을 Windows 휴지통으로 옮깁니다.<br>` +
+        `캐치박스는 평소 원본을 건드리지 않지만, 이건 회원님이 직접 선택한 동작이에요.<br>` +
+        `휴지통을 비우기 전까진 복구할 수 있어요.`,
+      okLabel: "휴지통으로 이동",
+      danger: true,
+      onOk: async () => {
+        try {
+          const r = await apiClient.bulkRecycle(ids);
+          shareCart.clear();
+          const moved = (r && r.count) || 0, failed = (r && r.failed) || 0;
+          _toast(failed ? `휴지통으로 ${moved}개 이동 (${failed}개 실패)` : `휴지통으로 옮겼어요 · ${moved}개`);
+          _afterTrashRefresh();
+        } catch (e) { _toast("휴지통 이동 실패"); }
+      },
+    });
   });
 }
 

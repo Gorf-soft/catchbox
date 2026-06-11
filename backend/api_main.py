@@ -1691,6 +1691,37 @@ async def main_bulk_hidden(
     return {"ok": True, "count": n, "isHidden": bool(value)}
 
 
+@router.post("/main/bulk-dismiss")
+async def main_bulk_dismiss(request: Request, ids: list = Body(..., embed=True)):
+    """삭제함 '캐치박스에서만 숨기기' = _즉시_ 격리 영구화. 원본 파일 0 영향(is_hidden 유지 +
+    hidden_at backdate → 30일 필터 밖 → 어떤 뷰에도 안 뜸·로드 안 함). (2026-06-12)"""
+    idx = _get_index(request)
+    n = idx.dismiss_hidden(ids or [])
+    return {"ok": True, "count": n}
+
+
+@router.post("/main/bulk-recycle")
+async def main_bulk_recycle(request: Request, ids: list = Body(..., embed=True)):
+    """🔴 삭제함 'Windows 휴지통으로 이동' — 원본을 _복구 가능한_ 휴지통으로(FOF_ALLOWUNDO).
+    캐치박스 원본 삭제 금지의 _유일한 예외_: 사용자가 삭제함에서 명시적으로 선택했을 때만.
+    영구삭제(os.remove)는 절대 안 씀. 이동 성공분만 인덱스 행 정리(파일 사라짐 = 정상). (2026-06-12)"""
+    from backend import recycle as _recycle
+    idx = _get_index(request)
+    rows = idx.paths_for_ids(ids or [])
+    if not rows:
+        return {"ok": True, "count": 0, "failed": 0}
+    paths = [r["path"] for r in rows]
+    res = _recycle.to_recycle_bin(paths)
+    moved = res.get("moved", [])
+    failed = res.get("failed", [])
+    if moved:
+        try:
+            idx.remove_items_by_paths(moved)   # 휴지통으로 간 파일 = 인덱스 행 제거(재스캔 재등장 0)
+        except Exception:
+            logger.warning("[recycle] 행 정리 실패", exc_info=True)
+    return {"ok": True, "count": len(moved), "failed": len(failed), "error": res.get("error")}
+
+
 @router.get("/main/info")
 async def main_info(request: Request, id: int = Query(...)):
     """파일 정보 패널용 메타. DB 값 + 사진이면 _현재 1장만_ 파일 열어 EXIF/치수.

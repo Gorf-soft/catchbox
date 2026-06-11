@@ -773,7 +773,10 @@ class HubIndex:
         """
         where, params = [], {}
         if only_hidden:
-            where.append("is_hidden = 1")
+            # 🔴 2026-06-12: 삭제함 뷰 = _최근 30일_ 숨김만. 30일 지난 건 행·파일 보존하되
+            #   모든 뷰·로드에서 제외(영구 격리). 'dismiss'(즉시 격리영구화)도 hidden_at backdate 로 여기 걸러짐.
+            where.append("is_hidden = 1 AND (hidden_at IS NULL OR hidden_at >= :hcut)")
+            params["hcut"] = int(time.time()) - 86400 * 30
         elif not include_hidden:
             where.append("is_hidden = 0")
         if types:
@@ -802,7 +805,8 @@ class HubIndex:
                     include_hidden: bool = False) -> int:
         where, params = [], {}
         if only_hidden:
-            where.append("is_hidden = 1")
+            where.append("is_hidden = 1 AND (hidden_at IS NULL OR hidden_at >= :hcut)")
+            params["hcut"] = int(time.time()) - 86400 * 30
         elif not include_hidden:
             where.append("is_hidden = 0")
         if types:
@@ -826,7 +830,8 @@ class HubIndex:
         썸네일이 id 기반이라 path 불필요 → 1만 장도 수백 KB. 정렬은 query_items 와 동일."""
         where, params = [], {}
         if only_hidden:
-            where.append("is_hidden = 1")
+            where.append("is_hidden = 1 AND (hidden_at IS NULL OR hidden_at >= :hcut)")
+            params["hcut"] = int(time.time()) - 86400 * 30
         else:
             where.append("is_hidden = 0")
         if types:
@@ -896,13 +901,47 @@ class HubIndex:
         return total
 
     def purge_hidden(self, older_than_days: int = 30) -> int:
-        """삭제함 30일 경과분 = 인덱스 행만 제거 (원본 파일은 절대 안 건드림)."""
+        """삭제함 30일 경과분 = 인덱스 행만 제거 (원본 파일은 절대 안 건드림).
+        🔴 2026-06-12: 호출 안 함(행 삭제 시 파일 잔존→재스캔 재등장). 격리는 hidden_at 30일 필터로.
+        쿼리가 30일 지난 행을 이미 제외하므로 행 삭제 불필요. (참조용 보존)"""
         cutoff = int(time.time()) - 86400 * older_than_days
         with self._conn() as c:
             cur = c.execute(
                 "DELETE FROM items WHERE is_hidden=1 AND hidden_at IS NOT NULL AND hidden_at < ?",
                 (cutoff,))
             return cur.rowcount
+
+    def dismiss_hidden(self, item_ids: list) -> int:
+        """삭제함 '캐치박스에서만 숨기기' = _즉시_ 격리 영구화 (행·원본 파일 보존, 모든 뷰에서 제외).
+        hidden_at 을 과거(1=1970)로 backdate → 30일 필터 밖 → 삭제함 뷰에도 안 뜨고 로드 안 됨.
+        is_hidden=1 유지 → 재스캔에도 안 보임. 원본 절대 안 건드림."""
+        n = 0
+        with self._conn() as c:
+            for raw in (item_ids or []):
+                try:
+                    iid = int(raw)
+                except (TypeError, ValueError):
+                    continue
+                cur = c.execute("UPDATE items SET is_hidden=1, hidden_at=1 WHERE id=?", (iid,))
+                n += cur.rowcount
+        return n
+
+    def paths_for_ids(self, item_ids: list) -> list:
+        """ids → [{id, path}] (숨김 무관). 휴지통 이동용. (query_items_by_ids 는 숨김 제외라 부적합)"""
+        ids = []
+        for raw in (item_ids or []):
+            try:
+                ids.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        if not ids:
+            return []
+        out = []
+        with self._conn() as c:
+            ph = ",".join("?" * len(ids))
+            for r in c.execute(f"SELECT id, path FROM items WHERE id IN ({ph})", ids).fetchall():
+                out.append({"id": r["id"], "path": r["path"]})
+        return out
 
     # ── 통계 (홈/디버그) ─────────────────────────────────────
     def stats(self) -> dict:

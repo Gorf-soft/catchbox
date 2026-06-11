@@ -468,6 +468,28 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 .cbx-cart-icon:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
 .cbx-cart-trash:hover { background: rgba(232, 17, 35, 0.85); color: #fff; }   /* 삭제만 hover=빨강 경고 */
 
+/* 🔴 2026-06-12: 삭제함 뷰 = 복원/비우기만(일반 액션 숨김). 그 외 = 일반 액션(복원/비우기 숨김). */
+.cbx-cart-restore, .cbx-cart-empty { display: none; }
+#cbx-cart-bar.is-trash .cbx-cart-make,
+#cbx-cart-bar.is-trash .cbx-cart-fav,
+#cbx-cart-bar.is-trash .cbx-cart-trash { display: none; }
+#cbx-cart-bar.is-trash .cbx-cart-restore,
+#cbx-cart-bar.is-trash .cbx-cart-empty { display: inline-flex; }
+
+/* 비우기 선택 다이얼로그 — 두 옵션(캐치박스만 숨김 / 휴지통 이동) */
+.cbx-empty-card .cbx-empty-opt {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  border: 1px solid var(--rail-border); border-radius: 12px;
+  background: transparent; color: var(--rail-text);
+  padding: 12px 14px; margin-top: 10px;
+  transition: background .12s ease, border-color .12s ease;
+}
+.cbx-empty-card .cbx-empty-opt:hover { background: var(--rail-hover-bg); }
+.cbx-empty-opt-t { font-size: 15px; font-weight: 650; }
+.cbx-empty-opt-d { font-size: 12.5px; color: var(--rail-sub); margin-top: 3px; line-height: 1.5; }
+.cbx-empty-card .cbx-empty-recycle:hover { border-color: #E5675C; }
+.cbx-empty-recycle .cbx-empty-opt-t { color: #E5675C; }
+
 /* 공유박스 만들기 모달 + 확인창 + 저장공간 패널(공용) */
 #cbx-share-modal, #cbx-confirm-modal, #cbx-storage-modal {
   position: fixed; inset: 0; z-index: 1300; background: rgba(0,0,0,0.5);
