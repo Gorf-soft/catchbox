@@ -1038,33 +1038,8 @@ class _V4WindowBridge:
             logger.exception("pick_for_mobile_send failed")
             return {"success": False, "error": str(e)}
 
-    # Phase 5-R15 (2026-05-23): ＋ 만들기 버튼 — 파일/폴더 선택 → 우클릭과 동일한 액션 시트.
-    #   want_folder=True: FOLDER_DIALOG (단일 폴더)
-    #   want_folder=False: OPEN_DIALOG (다중 파일 가능)
-    #   선택 후 _dispatch_shell_share(paths) → 트레이뷰의 액션 시트로 흡수.
-    def pick_for_share(self, want_folder: bool = False):
-        """＋ 만들기 → 다이얼로그 → action sheet (우클릭과 동일)."""
-        w = self._w()
-        # 트레이뷰가 _대상 윈도우_. 메인이 아닐 수 있으므로 _tray_view_window 우선.
-        target = _tray_view_window if _tray_view_window is not None else w
-        if not target:
-            return {"success": False, "error": "window unavailable"}
-        try:
-            import webview
-            if want_folder:
-                result = target.create_file_dialog(webview.FOLDER_DIALOG, allow_multiple=False)
-            else:
-                result = target.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True)
-            if not result:
-                return {"success": False, "cancelled": True}
-            paths = list(result) if isinstance(result, (list, tuple)) else [str(result)]
-            logger.info(f"[pick_for_share] selected {len(paths)} path(s)")
-            # 우클릭/드롭과 동일한 진입점 — 액션 시트
-            _dispatch_shell_share(paths)
-            return {"success": True, "count": len(paths)}
-        except Exception as e:
-            logger.exception("pick_for_share failed")
-            return {"success": False, "error": str(e)}
+    # 🔴 2026-06-12: pick_for_share(공유 pane ＋만들기 → 액션시트) 제거 — 우클릭 공유 폐기 + 공유 pane 삭제.
+    #   채팅 파일선택은 pick_for_mobile_send(채팅 모드)가 담당 — 무관.
 
     # Phase 5-R21d (2026-05-23): 트레이뷰 헤더의 커스텀 — / ✕ 버튼.
     # frameless=True 라 OS 컨트롤 없음. 헤더 안에 직접 그린 버튼이 호출.
@@ -1087,6 +1062,33 @@ class _V4WindowBridge:
         except Exception as e:
             logger.debug(f"[tray-view] hide failed: {e}")
         return {"ok": False}
+
+    def popout_chat(self):
+        """hub '새창' 버튼 — 채팅을 미니 채팅창으로 빼고 hub 본체는 트레이로 닫음.
+        🔴 2026-06-12 사용자 요청: 나에게 보내기 옆 ⧉. hub 안 채팅 iframe 대신 독립 미니창.
+        순서가 중요 — 미니창을 _먼저_ 생성(공존)해야 hub destroy 시 webview.start 가 안 끝남."""
+        try:
+            global _hub_window
+            # 1. 미니 채팅창 확보 (없으면 생성 — hub 와 잠시 공존). _gui_alive 라 직접 생성 OK.
+            if _chat_window is not None:
+                try:
+                    _chat_window.restore(); _chat_window.show()
+                except Exception:
+                    pass
+            else:
+                _make_chat_window()
+            # 2. hub 창 닫기 (destroy → 트레이 standby). 미니가 떠있어 webview.start 유지.
+            hub = _hub_window if _hub_window is not None else getattr(app_state, "webview_window", None)
+            if hub is not None:
+                try:
+                    hub.destroy()
+                except Exception:
+                    logger.debug("[popout-chat] hub destroy failed", exc_info=True)
+                _hub_window = None
+            return {"ok": True}
+        except Exception:
+            logger.exception("popout_chat failed")
+            return {"ok": False}
 
     def set_dark_titlebar(self, is_dark: bool = True):
         """Phase D-2a (2026-06-01): hub 라이트/다크 테마 시 OS 타이틀바 색 동기화.
@@ -1158,36 +1160,6 @@ def _extract_drop_paths(e) -> list:
     return paths
 
 
-def _submit_paths_for_share(paths: list) -> dict:
-    """공유 모드 drop — /api/system/share-popup/create-link 에 paths 직접 전송.
-
-    Phase 5-R3 (2026-05-23): tray-view 의 _아래 영역_ drop 또는 우클릭 path 가 호출.
-    백엔드가 자동 source 등록 + share 발급 → 응답에 share_url 반환. 결과는
-    catchlink 채팅에 push 되어 사용자가 트레이뷰의 share pane 또는 채팅에서 확인.
-    """
-    if not paths:
-        return {"ok": False, "error": "no_paths"}
-    try:
-        import json as _json
-        import urllib.request as _urlreq
-        port = getattr(app_state, "port", None) or 8080
-        url = f"http://127.0.0.1:{port}/api/system/share-popup/create-link"
-        body = _json.dumps({"paths": list(paths)}).encode("utf-8")
-        req = _urlreq.Request(
-            url, data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with _urlreq.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            try:
-                return _json.loads(raw)
-            except Exception:
-                return {"ok": True, "raw": raw}
-    except Exception as e:
-        logger.exception("[drop-share] submit failed")
-        return {"ok": False, "error": str(e)}
-
 
 def _on_pywebview_drop(e):
     """pywebview 의 OS-level drop 이벤트 핸들러 (기본 — 채팅 모드).
@@ -1205,61 +1177,6 @@ def _on_pywebview_drop(e):
     except Exception:
         logger.exception("on_pywebview_drop failed")
 
-
-def _open_action_sheet_js(paths: list, attempt: int = 0) -> None:
-    """Phase 5-R9 (2026-05-23): 트레이뷰의 JS 액션 시트 호출.
-
-    Python drop 핸들러 / 우클릭 dispatch 모두 이 함수로 paths 를 _JS 사이드_ 로 넘김.
-    JS 가 카드 띄우고 [📱 폰] / [🔗 공유링크] 두 액션 중 사용자 선택.
-
-    Phase 6-D8 (2026-05-24) — 콜드 스타트 fix:
-      탐색기 우클릭 → 캐치박스 _종료_ 상태 → 새 부팅 시 watcher 가 발화하는 시점에
-      tray-view 페이지가 _아직 splash html_ 단계 (Chromium init + 서버 ready 대기 중).
-      splash 안엔 `window._cbxOpenActionSheet` 함수 _없음_ → silent fail.
-      이전엔 `window.fn && window.fn(...)` short-circuit 으로 _조용히 무시_ 되어
-      사용자가 "트레이뷰만 켜지고 다음 동작 안 함" 보고.
-      해결: typeof 로 ready 확인 + 500ms 간격 retry (최대 12회 = 6초). tray-view
-      페이지가 loaded 되는 즉시 다음 시도가 성공.
-    """
-    if not paths or _tray_view_window is None:
-        return
-    try:
-        import json as _json
-        # tray-view JS 함수 준비 여부 확인 — splash 단계엔 없음.
-        is_ready = False
-        try:
-            is_ready = bool(_tray_view_window.evaluate_js(
-                "typeof window._cbxOpenActionSheet === 'function'"
-            ))
-        except Exception:
-            # evaluate_js 자체가 fail (Chromium 초기화 전 등) — retry 대상
-            is_ready = False
-
-        if not is_ready:
-            if attempt < 12:  # 최대 6초 (500ms × 12)
-                logger.info(
-                    f"[actsheet-bridge] tray-view JS not ready (attempt={attempt}), "
-                    f"retry in 500ms"
-                )
-                threading.Timer(
-                    0.5,
-                    lambda: _open_action_sheet_js(paths, attempt + 1),
-                ).start()
-                return
-            logger.warning(
-                "[actsheet-bridge] _cbxOpenActionSheet not ready after 6s — give up. "
-                "tray-view 가 loaded 안 됐거나 JS 함수가 정의 안 됨."
-            )
-            return
-
-        js = "window._cbxOpenActionSheet(" + _json.dumps(list(paths)) + ")"
-        _tray_view_window.evaluate_js(js)
-        logger.info(
-            f"[actsheet-bridge] dispatched {len(paths)} path(s) "
-            f"(attempt={attempt})"
-        )
-    except Exception:
-        logger.exception("[actsheet-bridge] evaluate_js failed")
 
 
 def _submit_paths_to_hub(paths: list) -> dict:
@@ -1351,28 +1268,11 @@ def _bind_hub_drop_handler(window) -> None:
         logger.exception("[drop] hub bind failed")
 
 
-def _on_pywebview_drop_actsheet(e):
-    """Phase 5-R7 (2026-05-23): tray-view 드롭 → 액션 시트 카드 (split 폐기).
 
-    Python 핸들러는 paths 만 추출 → JS bridge 로 넘김. UI 동선 (어느 액션 선택)
-    은 JS 카드 안에서 사용자가 결정.
-    """
-    try:
-        paths = _extract_drop_paths(e)
-        if not paths:
-            logger.warning("[drop-actsheet] no paths")
-            return
-        logger.info(f"[drop-actsheet] {len(paths)} path(s) → action sheet")
-        _open_action_sheet_js(paths)
-    except Exception:
-        logger.exception("on_pywebview_drop_actsheet failed")
+def _bind_pywebview_dom_drop_handlers(window) -> None:
+    """현재 로드된 document 에 drop 핸들러 바인딩 — 채팅 모드(드롭 → 채팅 첨부).
 
-
-def _bind_pywebview_dom_drop_handlers(window, split_mode: bool = False) -> None:
-    """현재 로드된 document 에 drop 핸들러 바인딩.
-
-    Phase 5-R7 (2026-05-23): split_mode=True 면 tray-view 전용 _액션 시트_ 핸들러 사용
-    (drop = JS 카드 띄움, 사용자가 액션 선택). False = 기본 채팅 모드 (옛 메인 / mobile).
+    🔴 2026-06-12: 옛 split_mode(액션시트) 분기 제거 — 우클릭 공유 폐기로 actsheet 핸들러 삭제.
 
     2026-05-21 (Phase 2.1, 외부 검수 통합):
       - dragover 는 _JS 사이드_ preventDefault 로 충분. Python 으로 바인딩 시
@@ -1385,10 +1285,8 @@ def _bind_pywebview_dom_drop_handlers(window, split_mode: bool = False) -> None:
         return
     try:
         from webview.dom import DOMEventHandler
-        handler = _on_pywebview_drop_actsheet if split_mode else _on_pywebview_drop
-        window.dom.document.events.drop += DOMEventHandler(handler, True, True)
-        mode_label = "actsheet (tray-view)" if split_mode else "chat (default)"
-        logger.debug(f"[drop] pywebview DOM drop handler registered ({mode_label})")
+        window.dom.document.events.drop += DOMEventHandler(_on_pywebview_drop, True, True)
+        logger.debug("[drop] pywebview DOM drop handler registered (chat)")
     except ImportError as e:
         logger.error(f"[drop] ❌ webview.dom import failed — pywebview version may not support DOMEventHandler: {e}")
     except Exception:
@@ -2260,333 +2158,10 @@ def _compute_tray_bottom_right(win_w: int, win_h: int):
         return _compute_safe_position(win_w, win_h)
 
 
-def _create_tray_view_window():
-    """트레이 미니 윈도우 생성 — pywebview 의 두 번째 윈도우.
-
-    Phase 5-R21 (2026-05-23): OS 타이틀바 사용 (frameless=False).
-      - 사용자 요청: 최소화/닫기 버튼 즉시 필요 + 자유 resize 가능.
-      - frameless=True + 커스텀 컨트롤 + custom resize handle 은 WebView2 한계로 매우 복잡.
-      - 가장 단순 = OS 가 모든 윈도우 컨트롤 제공.
-    Phase 5-R21b (2026-05-23): 시작 위치 좌표 _안전 검증_ + pywebview 가 못 받는 음수/비정상 차단.
-      - 좌표 못 잡으면 _기본 위치_ (pywebview 중앙) — 안 보이는 사고 방지.
-    on_loaded 마다 drop handler 재바인딩 (splash→app document 패턴과 동일).
-    """
-    global _tray_view_window
-    try:
-        port = app_state.port
-        url = f"http://127.0.0.1:{port}/tray-view"
-        WIN_W, WIN_H = 480, 820
-        # Phase 5-R21f (2026-05-23): 옛 메인 검증된 패턴 사용.
-        #   _compute_tray_bottom_right() = DPI scale 보정된 logical 좌표.
-        #   create_window(x=, y=) 인자로 전달 (옛 메인과 동일 방식).
-        #   안전하지 않으면 _compute_safe_position 폴백 (화면 중앙).
-        _start_x, _start_y = _compute_tray_bottom_right(WIN_W, WIN_H)
-        logger.info(
-            f"[tray-view] start pos: ({_start_x},{_start_y}) {WIN_W}x{WIN_H} "
-            f"(DPI scale={_get_dpi_scale():.2f})"
-        )
-
-        # Phase 6-D9-q (2026-05-25): easy_drag=False + resizable=False (재생성 케이스도 동일)
-        _tray_view_window = webview.create_window(
-            title="CatchBox",
-            url=url,
-            width=WIN_W,
-            height=WIN_H,
-            x=_start_x,
-            y=_start_y,
-            min_size=(380, 600),
-            frameless=True,
-            easy_drag=False,
-            resizable=False,
-            on_top=False,
-            js_api=_v4_bridge,
-        )
-
-        def _on_tray_view_loaded():
-            """events.loaded 마다 drop handler + V4 bridge JS 재바인딩."""
-            try:
-                # Phase 5-R3: tray-view 는 split drop mode (상=채팅, 하=공유)
-                _bind_pywebview_dom_drop_handlers(_tray_view_window, split_mode=True)
-            except Exception as _e:
-                logger.warning(f"[tray-view] drop bind failed: {_e}")
-            try:
-                _tray_view_window.evaluate_js(_V4_BIND_JS)
-            except Exception as _e:
-                logger.warning(f"[tray-view] V4 bridge bind failed: {_e}")
-
-        _tray_view_window.events.loaded += _on_tray_view_loaded
-
-        # Phase 6-D9-n (2026-05-25): 좌측/상단 리사이즈 anchor fix.
-        #   사용자 진단 (정확): "우측/하단 드래그 = 위치 유지 + 크기 변경 (정상),
-        #     좌측/상단 드래그 = 우측 하단으로 순간이동 + 크기 변경 (버그)".
-        #   원인: OS 가 좌측/상단 드래그 시 _move + resize_ 동시 발화 → frameless
-        #     WebView2 의 _move 좌표 계산_ 버그로 화면 밖.
-        #   해결: events.moved 발화 시 _크기 변화 동반_ 이면 좌측/상단 리사이즈 →
-        #     x/y 만 _이전 위치_ 로 즉시 복구 → 우측/하단처럼 _위치 유지 + 크기만 변경_.
-        #   _anchor_ 가 _마지막 정상 위치/크기_ 추적.
-        _anchor = {"x": None, "y": None, "w": None, "h": None}
-        # 첫 anchor 설정 — events.shown 발화 직후 가능 (창이 실제 보이는 시점)
-        def _init_anchor():
-            try:
-                _anchor["x"] = _tray_view_window.x
-                _anchor["y"] = _tray_view_window.y
-                _anchor["w"] = _tray_view_window.width
-                _anchor["h"] = _tray_view_window.height
-            except Exception:
-                pass
-        try:
-            _tray_view_window.events.shown += lambda *a: _init_anchor()
-        except Exception:
-            pass
-
-        def _on_tray_view_moved(*_args):
-            try:
-                if _anchor["x"] is None:
-                    _init_anchor()
-                    return
-                cur_x = _tray_view_window.x
-                cur_y = _tray_view_window.y
-                cur_w = _tray_view_window.width
-                cur_h = _tray_view_window.height
-                if cur_x is None or cur_y is None or cur_w is None or cur_h is None:
-                    return
-
-                size_changed = (cur_w != _anchor["w"] or cur_h != _anchor["h"])
-                moved = (cur_x != _anchor["x"] or cur_y != _anchor["y"])
-
-                if size_changed and moved:
-                    # 좌측/상단 리사이즈 — x/y 만 복구, 새 크기 유지.
-                    # Phase 6-D9-o (2026-05-25): window.move() 가 _논리 픽셀_ 받는데
-                    #   window.x 는 _물리 픽셀_ 반환 → DPI 1.5 환경에서 1.5배 더 멀리
-                    #   이동 ("범위가 더 커짐" 버그). 대신 SetWindowPos 직접 호출 (물리).
-                    #   추가 효과: SetWindowPos 는 events.moved 발화 X → 재귀 차단.
-                    try:
-                        import ctypes
-                        hwnd = ctypes.windll.user32.FindWindowW(None, "CatchBox")
-                        if hwnd:
-                            SWP_NOSIZE = 0x0001
-                            SWP_NOZORDER = 0x0004
-                            SWP_NOACTIVATE = 0x0010
-                            ctypes.windll.user32.SetWindowPos(
-                                hwnd, 0,
-                                int(_anchor["x"]), int(_anchor["y"]),
-                                0, 0,
-                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
-                            )
-                    except Exception:
-                        pass
-                    _anchor["w"] = cur_w
-                    _anchor["h"] = cur_h
-                elif moved:
-                    # 단순 이동 (헤더 드래그) — 새 좌표 anchor 갱신
-                    _anchor["x"] = cur_x
-                    _anchor["y"] = cur_y
-                elif size_changed:
-                    # 우측/하단 리사이즈 — 크기만 anchor 갱신
-                    _anchor["w"] = cur_w
-                    _anchor["h"] = cur_h
-            except Exception:
-                pass
-
-        try:
-            _tray_view_window.events.moved += _on_tray_view_moved
-        except Exception:
-            pass  # pywebview 버전 호환
-        try:
-            _tray_view_window.events.resized += _on_tray_view_moved
-        except Exception:
-            pass  # resized 도 같은 핸들러 — moved 미발화 환경 대비
-
-        logger.info("[tray-view] window created at %s", url)
-    except Exception:
-        logger.exception("[tray-view] window create failed")
-        _tray_view_window = None
-
-
-def _ensure_tray_view_visible(window):
-    """창이 _화면 밖_ 이거나 비정상 크기면 안전 위치/크기로 강제 복구.
-
-    Phase 6-D9-k (2026-05-25): 심각한 버그 fix.
-      사용자 보고: "왼쪽 테두리 잡고 크기 변경하면 트레이뷰 전체가 숨겨짐,
-      다시 클릭해도 안 보임".
-      원인: pywebview frameless + WebView2 는 _왼쪽 가장자리 리사이즈_ 를 OS
-      WM_NCHITTEST 응답 없이 처리 → 사용자가 _가장자리 드래그_ 시 _리사이즈_
-      대신 _move_ 로 해석되어 창이 화면 밖으로 이동. show + restore 해도
-      _가시 영역에 없음_ = 안 보임.
-      해결: 토글 시 위치 sanity check → 화면 밖이면 _기본 위치/크기_ 로 강제.
-    """
-    if window is None:
-        return
-    try:
-        WIN_W, WIN_H = 480, 820
-        scale = _get_dpi_scale()
-
-        # pywebview 가 반환하는 좌표는 _물리 픽셀_ — virtual screen bounds 와 동일 단위
-        x = window.x
-        y = window.y
-        w = window.width
-        h = window.height
-
-        bad = False
-        reason = ""
-        if x is None or y is None or w is None or h is None:
-            bad = True
-            reason = "geometry_none"
-        elif w < 200 or h < 200:
-            bad = True
-            reason = f"too_small({w}x{h})"
-        elif x <= -30000 or y <= -30000:
-            bad = True
-            reason = f"minimized_coord({x},{y})"
-        else:
-            try:
-                vb = _get_virtual_screen_bounds()
-                if not _is_position_visible(x, y, w, h, vb):
-                    bad = True
-                    reason = f"off_screen(x={x},y={y},w={w},h={h},vb={vb})"
-            except Exception:
-                pass
-
-        if not bad:
-            return
-
-        # 안전 위치/크기로 강제 복구 — _compute_tray_bottom_right 는 _논리 픽셀_ 반환
-        sx, sy = _compute_tray_bottom_right(WIN_W, WIN_H)
-        logger.warning(
-            f"[tray-view] off-screen detected ({reason}) → reset to "
-            f"({sx},{sy}) {WIN_W}x{WIN_H}"
-        )
-        # pywebview window.move/resize 는 _논리 픽셀_ 입력 (4.x+)
-        try:
-            window.resize(WIN_W, WIN_H)
-        except Exception as e:
-            logger.debug(f"[tray-view] resize failed: {e}")
-        try:
-            window.move(sx, sy)
-        except Exception as e:
-            logger.debug(f"[tray-view] move failed: {e}")
-    except Exception as e:
-        logger.debug(f"[tray-view] ensure_visible exception: {e}")
-
-
-def _toggle_tray_view_window():
-    """트레이 좌클릭 default action — _허브 창_ show/restore.
-
-    2026-06-05: 별도 트레이뷰 미니 창 폐기(사용자 결정 A). 캐치박스의 유일한 창 = 허브(/main).
-    트레이 좌클릭/"캐치박스 열기" = 그 창을 앞으로 가져오기만.
-    """
-    win = app_state.webview_window
-    if win is None:
-        return
-    try:
-        win.show()
-        win.restore()
-    except Exception:
-        logger.debug("[tray] hub window show failed", exc_info=True)
-
-
-# ---------------------------------------------------------------------------
-# Phase 5 (2026-05-23): 공유 모달 윈도우 — 탐색기 우클릭 "캐치박스로 공유"
-# ---------------------------------------------------------------------------
-# watcher thread 가 app_state.share_request_queue 폴링 → 발견 시 webview 모달 생성.
-# 메인 thread 외에서 webview.create_window() 호출 — pywebview 4.x+ thread-safe.
-# 모달은 380×580 (명세 320×480 보다 약간 여유), 일반 윈도우 (frameless 는 다음 단계).
-# ---------------------------------------------------------------------------
-
-def _dispatch_shell_share(paths: list) -> None:
-    """Phase 5-R9 (2026-05-23): 우클릭 path → 트레이뷰 액션 시트.
-
-    드롭과 동일하게 _카드만 띄움_ (auto_action 제거). 사용자가 [폰] / [공유] 선택.
-
-    Phase 5-R12c (2026-05-23): 옛 메인은 부팅 시 한 번 hide() 했으므로 _영원히_ hidden.
-    여기서 다시 hide() 호출 시 pywebview/Win32 ShowWindow 가 _show+hide flicker_ 일으킴
-    (사용자 보고 — "옛 메인 잠깐 떴다 사라짐"). 중복 hide 제거.
-    """
-    if not paths:
-        return
-    global _tray_view_window
-    try:
-        if _tray_view_window is None:
-            _create_tray_view_window()
-            # 새로 만든 윈도우 — JS 가 준비될 때까지 잠시 대기 후 호출
-            import threading as _th
-            def _delayed_bridge():
-                import time as _t
-                _t.sleep(2.0)  # JS bridge ready 대기 (events.loaded 발화 후)
-                _open_action_sheet_js(paths)
-            _th.Thread(target=_delayed_bridge, daemon=True, name="ActsheetDispatch").start()
-        else:
-            try:
-                _tray_view_window.show()
-                _tray_view_window.restore()
-            except Exception:
-                _tray_view_window = None
-                _create_tray_view_window()
-                import threading as _th
-                def _delayed_bridge2():
-                    import time as _t
-                    _t.sleep(2.0)
-                    _open_action_sheet_js(paths)
-                _th.Thread(target=_delayed_bridge2, daemon=True, name="ActsheetDispatch").start()
-                return
-            _open_action_sheet_js(paths)
-    except Exception:
-        logger.exception("[shell-share] dispatch failed")
-
-
-def _share_popup_watcher():
-    """app_state.share_request_queue 와 pending_share_path 를 폴링 + sliding-debounce batch.
-
-    Phase 5-8 (2026-05-23): _마지막 push 시각_ 기준 sliding 디바운스. 새 path 가 들어올
-    때마다 `share_request_last_ts` 가 갱신되어 만료 시점이 _연장_ 됨. 실측에서 사용자가
-    4개 파일 우클릭 시 Windows 가 ~1.7초에 걸쳐 호출 → fixed 500ms 로는 첫 모달이 일찍
-    떠 paths=1 로 분리됐음. sliding 1200ms 로 충분히 누적 → 1개 모달로 묶임.
-    """
-    import time as _t
-    pending_consumed = False
-
-    while not app_state.shutdown_event.is_set():
-        try:
-            # pending (1회) → queue 로 옮김 + last_ts 도 갱신해서 debounce 출발선 설정
-            if not pending_consumed:
-                pp = getattr(app_state, "pending_share_path", None)
-                if pp:
-                    app_state.share_request_queue.insert(0, pp)
-                    app_state.pending_share_path = None
-                    app_state.share_request_last_ts = _t.time()
-                    pending_consumed = True
-                    logger.info(f"[share-popup] pending path → queue: {pp!r}")
-
-            # 메인 윈도우 준비 + 큐에 path 있고 + last_ts 기준 debounce 만료시 batch 생성
-            if (
-                app_state.share_request_queue
-                and getattr(app_state, "webview_window", None) is not None
-            ):
-                last_ts = getattr(app_state, "share_request_last_ts", 0.0) or 0.0
-                now = _t.time()
-                if last_ts > 0 and (now - last_ts) * 1000 >= _SHELL_SHARE_DEBOUNCE_MS:
-                    # sliding 디바운스 만료 → 큐 전체 pop → 1개 모달
-                    paths = list(app_state.share_request_queue)
-                    app_state.share_request_queue.clear()
-                    app_state.share_request_last_ts = 0.0
-                    # 중복 path 제거 (사용자가 같은 파일 두 번 우클릭 등)
-                    seen = set()
-                    deduped = []
-                    for x in paths:
-                        if x not in seen:
-                            seen.add(x)
-                            deduped.append(x)
-                    if deduped:
-                        logger.info(
-                            f"[shell-share] batch flush: {len(deduped)} path(s) "
-                            f"after sliding debounce"
-                        )
-                        _dispatch_shell_share(deduped)
-        except Exception:
-            logger.exception("[share-popup] watcher iteration failed")
-        # 100ms 폴링 — 디바운스 정확성 ±100ms
-        time.sleep(0.1)
-    logger.info("[share-popup] watcher exited (shutdown)")
+# 🔴 2026-06-12: 우클릭 공유 폐기(2026-06-05 결정·레지스트리 uninstall) 후속 — 죽은 dispatch 체인 제거.
+#   삭제: _create_tray_view_window / _ensure_tray_view_visible / _toggle_tray_view_window /
+#         _dispatch_shell_share / _share_popup_watcher(스레드 시작도 없던 완전 死코드).
+#   (액션시트 JS·마크업은 tray-view 정리에서 제거됨. --share 부팅 분기는 inert-dead 로 잔존.)
 
 
 # 🔴 2026-06-12 트레이 미니창 — hub(전체) + 채팅(/tray-view) _동시_ 가능. 둘 다 webview.start 하에 관리.
@@ -2717,15 +2292,14 @@ def _make_chat_window():
         global _chat_window
         _chat_window = None
     # 🔴 매 load 마다 drop 핸들러 재바인딩(splash→앱 document 교체로 사라짐).
-    #   채팅 미니창 = split_mode=False (드롭 → 채팅에 바로 첨부/전송, /api/pc-to-mobile/drop-paths).
-    #   split_mode=True 는 옛 액션시트(폰으로 보내기/공유링크)라 채팅창엔 부적합. + V4 win-btn 바인딩.
+    #   채팅 미니창 드롭 → 채팅에 바로 첨부/전송(/api/pc-to-mobile/drop-paths). + V4 win-btn 바인딩.
     def _on_chat_loaded():
         try:
             win.evaluate_js(_V4_BIND_JS)
         except Exception:
             pass
         try:
-            _bind_pywebview_dom_drop_handlers(win, split_mode=False)
+            _bind_pywebview_dom_drop_handlers(win)
         except Exception:
             logger.debug("[chat] drop rebind failed", exc_info=True)
     try:
@@ -2806,37 +2380,59 @@ def _tray_show_window():
 
 
 def _summon_hub_for_chat():
-    """채팅 도착(폰→PC, 게스트 박스 업로드) 시 알림 (칸5-S-2 개편).
-    🔴 창을 띄우거나 포커스를 뺏지 _않음_ — 작업표시줄 깜빡(messenger式)만. 사용자가
-       누르면 그때 오고, 포커스 복귀 시 hub 가 자동 rescan → 새 내용 표시.
-    설정 `chat_notify_enabled`(기본 ON)=OFF 면 아무것도 안 함."""
+    """채팅 도착(폰→PC, 게스트 박스 업로드) 시 처리.
+
+    🔴 2026-06-12 (미니 채팅 우선): 사용자 결정 —
+      ① 미니 채팅창이 이미 있으면 → 앞으로(restore/show) + 작업표시줄 깜빡.
+      ② hub(본체)가 살아있으면 → 본체 채팅뷰 전환 + 깜빡 (미니 추가로 안 띄움 — 사용자가 이미 앱 안).
+      ③ standby/닫힘 → 미니 채팅창 팝업(슈퍼바이저 open_request). ← '알림 연결' 갭 해결.
+    설정 chat_notify_enabled(기본 ON)=OFF 면 무동작.
+    ⚠️ 이 콜백은 uvicorn 이벤트루프 스레드에서 동기 호출됨 → create_window 직접 호출 금지
+       (블로킹 위험). standby 창 생성은 Event(open_request)로 _슈퍼바이저(메인스레드)_ 에 위임."""
     # 알림 설정 게이트 (기본 ON)
     try:
         if not bool(app_state.config.get("chat_notify_enabled", True)):
             return
     except Exception:
         pass
-    win = app_state.webview_window
-    if not win:
+
+    def _flash():
+        try:
+            import ctypes
+            from backend.native_notify import _find_catchbox_hwnd, flash_taskbar
+            u = ctypes.windll.user32
+            hwnd = _find_catchbox_hwnd()
+            if hwnd and int(u.GetForegroundWindow() or 0) != int(hwnd):
+                flash_taskbar()
+        except Exception:
+            pass
+
+    # ① 미니 채팅창이 이미 있으면 → 앞으로 + 깜빡
+    if _chat_window is not None:
+        try:
+            _chat_window.restore(); _chat_window.show()
+        except Exception:
+            logger.debug("[chat-arrival] mini raise failed", exc_info=True)
+        _flash()
         return
-    # 채팅 뷰 전환 (숨김 상태 DOM 도 살아있음 → 다음에 열 때 채팅 보임). 창은 안 띄움.
+
+    # ② hub(본체)가 살아있으면 → 본체 채팅뷰 전환 + 깜빡 (창은 안 띄움 = 방해 0)
     try:
-        win.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
+        import webview
+        hub_alive = _hub_window is not None and _hub_window in list(webview.windows)
     except Exception:
-        pass
-    # 작업표시줄 깜빡만 (창이 앞이 아니면). show()/restore()/bring_to_front 안 함 = 방해 0.
-    try:
-        import ctypes
-        from backend.native_notify import _find_catchbox_hwnd, flash_taskbar
-        u = ctypes.windll.user32
-        hwnd = _find_catchbox_hwnd()
-        if not hwnd:
-            return
-        if int(u.GetForegroundWindow() or 0) == int(hwnd):
-            return  # 이미 앞 — 조용히
-        flash_taskbar()
-    except Exception as e:
-        logger.debug(f"_summon_hub_for_chat failed: {e}")
+        hub_alive = False
+    if hub_alive:
+        try:
+            _hub_window.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
+        except Exception:
+            pass
+        _flash()
+        return
+
+    # ③ standby/닫힘 → 미니 채팅창 팝업 (슈퍼바이저가 메인스레드에서 _make_chat_window).
+    app_state.open_target = "chat"
+    app_state.open_request.set()
 
 
 def _tray_toggle_ontop() -> bool:

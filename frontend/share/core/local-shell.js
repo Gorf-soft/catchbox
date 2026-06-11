@@ -633,9 +633,26 @@ function _navItem({ id, ico, label, soon }) {
   btn.title = label;
   // 사진/영상/음악/문서 = 저장공간 데이터 기준 수량 배지(우측). _refreshStorageWidget 가 채움.
   const countable = ["photo", "video", "audio", "doc"].includes(id);
+  // 🔴 2026-06-12: '나에게 보내기'(chat) 우측 ⧉ 새창 버튼 — 채팅을 미니창으로 빼고 본체는 트레이로.
+  const popout = (id === "chat");
   btn.innerHTML =
     `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>` +
-    (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "");
+    (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "") +
+    (popout ? `<span class="cbx-nav-popout" role="button" tabindex="-1" aria-label="새 창으로 빼기" title="새 창으로 — 채팅만 띄우고 본체는 트레이로">⧉</span>` : "");
+  if (popout) {
+    const po = btn.querySelector(".cbx-nav-popout");
+    if (po) {
+      const _fire = (e) => {
+        e.stopPropagation(); e.preventDefault();
+        try {
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.popout_chat) {
+            window.pywebview.api.popout_chat();
+          }
+        } catch (_) {}
+      };
+      po.addEventListener("click", _fire);
+    }
+  }
   return btn;
 }
 

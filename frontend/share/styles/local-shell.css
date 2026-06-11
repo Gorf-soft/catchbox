@@ -137,6 +137,21 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 .cbx-nav-item:hover .cbx-nav-count { opacity: .9; }
 .cbx-nav-item.is-active .cbx-nav-count { color: var(--rail-active-text); opacity: .6; }
 
+/* 🔴 2026-06-12: '나에게 보내기' 우측 ⧉ 새창 버튼 — 채팅을 미니창으로 빼고 본체는 트레이로.
+   평소 은은히(.4) 보여 발견 가능, hover 시 또렷 + 칩 배경. */
+.cbx-nav-popout {
+  flex: 0 0 auto; margin-left: 8px;
+  width: 22px; height: 22px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px; line-height: 1;
+  color: var(--rail-sub); opacity: .4;
+  cursor: pointer;
+  transition: opacity .14s ease, background .14s ease, color .14s ease;
+}
+.cbx-nav-item:hover .cbx-nav-popout { opacity: .7; }
+.cbx-nav-popout:hover { opacity: 1; background: var(--rail-active-bg); color: var(--rail-text); }
+.cbx-nav-item.is-active .cbx-nav-popout { opacity: .65; }
+
 /* 미배선(soon) 항목 — 항상 노출(절대규칙), 살짝 흐리게 */
 .cbx-nav-item.is-soon { color: var(--rail-sub); }
 
@@ -152,6 +167,7 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 /* ── 접힘 상태 — 밀도 ~50% 축소 (2026-06-01 사용자) ── */
 body.cbx-local.cbx-rail-collapsed .cbx-nav-label,
 body.cbx-local.cbx-rail-collapsed .cbx-nav-count,
+body.cbx-local.cbx-rail-collapsed .cbx-nav-popout,
 body.cbx-local.cbx-rail-collapsed .cbx-brand-text { display: none; }
 body.cbx-local.cbx-rail-collapsed .cbx-sidebar { padding: 6px 5px 8px; }
 body.cbx-local.cbx-rail-collapsed .cbx-nav { gap: 0; }
