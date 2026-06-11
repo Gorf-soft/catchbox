@@ -241,6 +241,9 @@ class AppState:
         self.lan_ip: str = ""
         self.webview_window: webview.Window | None = None
         self.shutdown_event = threading.Event()
+        # 🔴 2026-06-12 트레이 standby: 창 열기 요청 신호 (트레이'열기'/2차실행 IPC/채팅소환/--share 가 set).
+        #   메인스레드 슈퍼바이저 루프가 wait → 창 생성 + webview.start. standby 중엔 WebView2 0개.
+        self.open_request = threading.Event()
         self.safe_mode: bool = False
         # v4.11.8 (2026-04-24): --tray 플래그 → 윈도우 숨김 시작 (자동 실행 시 트레이-전용 모드)
         self.start_hidden: bool = False
@@ -2577,11 +2580,21 @@ def _share_popup_watcher():
 
 
 def _tray_show_window():
-    """트레이 좌클릭 / "캐치박스 열기" 메뉴 — tray-view 윈도우 토글.
-
-    Phase 6-D5 (2026-05-24): legacy main window 폐기 — tray-view 가 유일한 윈도우.
-    """
-    _toggle_tray_view_window()
+    """트레이 좌클릭 / "캐치박스 열기".
+    🔴 2026-06-12 standby: 창이 없으면(standby) open_request 로 _창 생성 요청_(슈퍼바이저가 만듦),
+       이미 있으면 앞으로 가져옴. (옛 toggle=show/hide 는 destroy 모델에선 부적합 → bring-front.)"""
+    win = app_state.webview_window
+    if win is None:
+        app_state.open_request.set()
+        return
+    try:
+        win.restore()   # 최소화 상태면 복원
+    except Exception:
+        pass
+    try:
+        win.show()       # 뒤에 있으면 앞으로
+    except Exception:
+        app_state.open_request.set()   # show 실패(파괴 직후 등) → 새로 열기
 
 
 def _summon_hub_for_chat():
@@ -2690,6 +2703,19 @@ def _shutdown_all():
         return  # already shutting down
     app_state.shutdown_event.set()
     logger.info("Shutdown sequence started.")
+
+    # 🔴 2026-06-12 트레이 standby: 창 없이 open_request.wait() 로 잠든 메인스레드(슈퍼바이저)를
+    #   깨워 루프를 탈출시킴 (창 열린 상태면 아래 window.destroy 가 webview.start() 반환 유발).
+    try:
+        app_state.open_request.set()
+    except Exception:
+        pass
+    # 🔴 강제종료 안전망 부활(2026-06-12): 정리 중 uvicorn/스레드 행이 남아도 3초 뒤 프로세스 확실 종료.
+    #   (옛 _register_win32_ctrl_handler 안의 force-exit 가 미호출 죽은코드였음 — Fable5 발견.)
+    try:
+        threading.Timer(3.0, lambda: os._exit(0)).start()
+    except Exception:
+        pass
 
     # 🔴 진행 중 영상 변환(ffmpeg) 즉시 정리 — 안 그러면 변환 큐 join 으로 종료가 2~3분 지연 (2026-06-05).
     try:
@@ -2904,35 +2930,31 @@ def on_window_closing():
     # (1) 프로그램 종료 중이면 풍선 없이 창 닫음 — 트레이 → 종료 경로
     if app_state.shutdown_event.is_set():
         return True
+    # 🔴 2026-06-12 트레이 standby: X = 창 _destroy_ → WebView2 회수 → 트레이 standby 복귀.
+    #   옛 hide()(return False)는 WebView2 가 안 죽어 메모리 절감 0 이라 폐기. destroy 후
+    #   on_window_closed → webview.start() 반환 → 슈퍼바이저 루프가 reset_video 후 다시 대기.
     if _tray_manager:
-        window = app_state.webview_window
-        if window:
+        # 최초 1회 교육용 토스트 — "앱이 사라졌다" 오해 방지. DND 면 생략.
+        if not _x_hidden_toast_shown and app_state.config.get("notifications_enabled", True):
+            _x_hidden_toast_shown = True
             try:
-                window.hide()
-            except Exception:
-                pass
-            # 최초 1회 교육용 토스트 — 사용자가 "앱이 사라졌다" 고 오해하지 않도록
-            # (2) DND 모드면 이 교육용 토스트도 생략
-            if not _x_hidden_toast_shown and app_state.config.get("notifications_enabled", True):
-                _x_hidden_toast_shown = True
-                try:
-                    from backend.native_notify import desktop_mini_popup
-                    desktop_mini_popup(
-                        title="캐치박스가 트레이에 숨어있어요",
-                        body="오른쪽 아래 트레이 아이콘을 클릭하면 다시 열려요. 완전 종료는 트레이 → 종료.",
-                        channel="tray",
-                    )
-                except Exception as _toast_err:
-                    logger.debug(f"first-hide toast skipped: {_toast_err}")
-            return False  # prevent actual close
-    return True  # allow close → triggers on_window_closed
+                from backend.native_notify import desktop_mini_popup
+                desktop_mini_popup(
+                    title="캐치박스가 트레이에 숨어있어요",
+                    body="오른쪽 아래 트레이 아이콘을 클릭하면 다시 열려요. 완전 종료는 트레이 → 종료.",
+                    channel="tray",
+                )
+            except Exception as _toast_err:
+                logger.debug(f"first-hide toast skipped: {_toast_err}")
+    return True  # destroy 허용 → on_window_closed → 슈퍼바이저 루프 standby 복귀
 
 
 def on_window_closed():
-    """Called when pywebview window is actually destroyed."""
-    logger.info("Window closed.")
-    if not app_state.shutdown_event.is_set():
-        _shutdown_all()
+    """창 destroy 시. 🔴 2026-06-12 standby 모델: 창 닫힘 ≠ 앱 종료.
+    webview.start() 가 반환 → 슈퍼바이저 루프가 reset_video 후 다시 open_request 대기(standby).
+    진짜 종료(트레이 '종료')는 _shutdown_all 이 shutdown_event 를 set 해 루프가 탈출한다."""
+    logger.info("Window closed (→ 트레이 standby, 종료 아님).")
+    # 🔴 _shutdown_all() 호출 _제거_ — 옛 모델(창=앱 수명)의 잔재. standby 에선 종료 트리거 X.
 
 # ---------------------------------------------------------------------------
 # Application entry point
@@ -3088,6 +3110,33 @@ def _send_share_request_ipc(path: str) -> bool:
     return False
 
 
+def _send_open_request_ipc() -> bool:
+    """🔴 2026-06-12 standby: 2차 인스턴스 → 기존 인스턴스에게 '창 열어줘' (POST /api/system/open-request).
+    standby(창 없음)에선 FindWindowW 활성화가 안 되므로 이 IPC 가 유일한 '앱 띄우기' 경로."""
+    import urllib.request
+    candidates = []
+    rp = _read_runtime_port()
+    if rp:
+        candidates.append(rp)
+    for p in (8080, 8000):
+        if p not in candidates:
+            candidates.append(p)
+    for port in candidates:
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/system/open-request",
+                data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                if resp.status == 200:
+                    logger.info(f"[open-ipc] requested existing instance to open window on :{port}")
+                    return True
+        except Exception as e:
+            logger.debug(f"[open-ipc] :{port} failed: {e}")
+            continue
+    return False
+
+
 def start():
     """Main entry point. pywebview runs on the main thread."""
     global _tray_manager
@@ -3117,7 +3166,10 @@ def start():
                     "이 프로세스도 종료. 사용자가 다시 시도해야 함."
                 )
         else:
-            logger.info("[single-instance] 이미 실행 중 — 이 프로세스 종료.")
+            # 🔴 2026-06-12 standby: 인자 없는 2차 실행(더블클릭) = "창 열어줘". standby 엔 창이 없어
+            #   _acquire_lock 의 FindWindowW 활성화가 실패하므로, open IPC 로 기존 인스턴스에게 창 생성 요청.
+            ok = _send_open_request_ipc()
+            logger.info(f"[single-instance] 이미 실행 중 — open 요청 전송({'성공' if ok else '실패'}) 후 종료.")
         sys.exit(0)
 
     # mutex 획득 성공 = 첫 인스턴스. --share path 가 있으면 app_state 에 stash.
@@ -3301,36 +3353,34 @@ def start():
         f"center=({_hub_x},{_hub_y}) (DPI scale={_get_dpi_scale():.2f})"
     )
 
-    # 4. 윈도우 즉시 생성 (서버 불필요 — 인라인 splash HTML)
-    # Phase 6-D9-q (2026-05-25): ChatGPT + Gemini 자문 통합.
-    #   resizable=False + easy_drag=False + DRAG_REGION_SELECTOR 패턴.
-    #   - resizable=False : OS resize 차단 (D9-p 그대로)
-    #   - easy_drag=False : 전체 창 drag 비활성 → .cm-rz 핸들이 mousedown 가로채기 보장 (ChatGPT)
-    #   - 헤더 이동은 DRAG_REGION_SELECTOR 로 별도 등록 (.cb-drag-region)
-    window = webview.create_window(
-        title="CatchBox",
-        html=_splash_html,
-        width=_HUB_WIN_W,
-        height=_HUB_WIN_H,
-        x=_hub_x,                         # ★ Phase D-1: 화면 정중앙 (None 이면 OS 기본)
-        y=_hub_y,
-        min_size=(900, 600),             # 사이드바+격자 최소 가독 폭
-        frameless=False,                  # ★ Phase D-1: OS 테두리 (닫기/최소화/최대화/이동)
-        resizable=True,                   # ★ 표준 창 — 사용자가 자유롭게 크기 조절
-        on_top=False,
-        background_color="#000000",        # 🔴 흰색 네이티브 창 플래시 제거 (앱 격자 배경 #000 과 동일)
-        js_api=_v4_bridge,
-    )
-    app_state.webview_window = window
-    _v4_bridge._window = window
-    # Phase 6-D5: 첫 윈도우 = tray-view alias.
-    #   _toggle_tray_view_window 가 보는 module-level _tray_view_window 를 갱신해
-    #   "이미 만들어진 윈도우" 상태로 인식 → 트레이 좌클릭 시 show/restore 만.
-    global _tray_view_window
-    _tray_view_window = window
+    # ════════════════════════════════════════════════════════════════════
+    # 🔴 2026-06-12 트레이 standby (직렬 webview.start 슈퍼바이저 루프).
+    #   부팅 = 서버+트레이+콜백 _1회_ 시작(데몬 스레드, 창과 무관). 메인스레드는 아래(Edit B)
+    #   open_request 를 wait → standby(WebView2 0개). 트레이'열기'/2차실행IPC/--share/채팅이
+    #   open_request.set() → _window_cycle()(창 생성 + webview.start 블록). X(destroy) → 반환 →
+    #   reset_video → 다시 standby. 트레이'종료' → shutdown_event + open_request 로 루프 탈출.
+    # ════════════════════════════════════════════════════════════════════
 
-    # v5.1 (2026-04-26): 토스트 클릭 후속 콜백 — 캐치링크 뷰 자동 전환.
-    #   knock / share_link 채널 토스트를 클릭하면 bring_to_front 후 이 콜백 실행.
+    # 5-a. FastAPI 서버 시작 + bind probe (1회). nav_host 는 dict 로 _window_cycle 에 공유.
+    _nav_host_holder = {"host": "127.0.0.1"}
+    server_thread = threading.Thread(target=run_server, args=(port,), daemon=True)
+    server_thread.start()
+    time.sleep(0.05)
+    _probe_ok = False
+    for _ in range(60):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                _probe_ok = True
+                break
+        except (ConnectionRefusedError, OSError):
+            pass
+        time.sleep(0.05)
+    if not _probe_ok:
+        logger.warning(f"[server] probe 실패 (port {port}) — localhost 폴백")
+        _nav_host_holder["host"] = "localhost"
+    logger.info(f"[server] runtime ready (port {port}, nav_host={_nav_host_holder['host']}, probe_ok={_probe_ok})")
+
+    # 5-b. 토스트 클릭/채팅 도착 콜백 등록 (1회) — app_state.webview_window 를 읽어 사이클 무관 동작.
     try:
         from backend.native_notify import set_post_focus_callback
         def _on_post_focus(channel: str):
@@ -3346,71 +3396,11 @@ def start():
         set_post_focus_callback(_on_post_focus)
     except Exception as e:
         logger.debug(f"[v5.1] post_focus callback registration failed: {e}")
-
-    # 2026-06-01: 채팅 도착 시 hub 소환 콜백 등록 (창 show + 채팅뷰 전환).
     try:
         from backend.native_notify import set_chat_arrival_callback
         set_chat_arrival_callback(_summon_hub_for_chat)
     except Exception as e:
         logger.debug(f"[chat] arrival callback registration failed: {e}")
-
-    # 5. 서버 + 트레이를 백그라운드에서 병렬 시작
-    _gui_ready = threading.Event()  # webview GUI 루프 시작 대기
-
-    def _background_init():
-        """윈도우 표시 후 백그라운드에서 모든 초기화 수행."""
-        global _tray_manager
-
-        # 5-a. FastAPI 서버 시작
-        server_thread = threading.Thread(target=run_server, args=(port,), daemon=True)
-        server_thread.start()
-
-        # 5-b. 서버 바인딩 대기 (빠른 폴링)
-        time.sleep(0.05)
-        # 서버가 0.0.0.0에 바인드 → 127.0.0.1 로 접속 확인
-        _nav_host = "127.0.0.1"
-        _probe_ok = False
-        for _ in range(60):
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.1):
-                    _probe_ok = True
-                    break
-            except (ConnectionRefusedError, OSError):
-                pass
-            time.sleep(0.05)
-
-        if not _probe_ok:
-            # 모든 probe 실패 — localhost 로 시도 (브라우저가 Happy Eyeballs 로 해결)
-            logger.warning(
-                f"[server] All probe attempts failed for port {port}, "
-                f"falling back to localhost"
-            )
-            _nav_host = "localhost"
-
-        # 5-c. GUI 루프가 시작될 때까지 대기 (load_url 호출 안전 보장)
-        _gui_ready.wait(timeout=10)
-
-        # 5-d. 서버 준비 완료 → hub(/main) 페이지로 네비게이트.
-        #   Phase D-1 (2026-06-01): 트레이뷰 폐기 → hub 가 얼굴. 옛 `/tray-view` 대신 `/main`.
-        #   /main = share/index.html + local-adapter (Phase C 검증된 격자/풀스크린 재사용).
-        logger.info(
-            f"Server ready — navigating hub window to /main "
-            f"(port {port}, nav_host={_nav_host}, probe_ok={_probe_ok})"
-        )
-        try:
-            window.load_url(f"http://{_nav_host}:{port}/main")
-        except Exception as e:
-            logger.warning(f"load_url failed: {e}")
-
-        # Phase 6-D5: hide() + _create_tray_view_window() 호출 모두 제거.
-        #   - hide() 는 옛 큰 메인을 숨기는 임시방편이었음 (탐색기 우클릭 z-order 버그).
-        #   - 첫 윈도우 자체가 tray-view 라 그대로 보이면 됨.
-        #   - _create_tray_view_window() 2번 호출 시 _이중 윈도우_ 발생 → 호출 제거.
-        logger.info("[boot] hub (/main) active as primary window")
-
-        # Phase 6-D7 (2026-05-24): 트레이 시작 코드 _제거_ — webview.create_window 직후
-        #   별도 thread (_start_tray_async) 가 _이미_ 띄움. background_init 종료 시점엔
-        #   트레이 아이콘이 _이미_ 사용자에게 보이는 상태.
 
     def _start_tray_async():
         """Phase 6-D7 (2026-05-24): Chromium 초기화 _전_ 에 트레이 아이콘 즉시 띄움.
@@ -3461,143 +3451,107 @@ def start():
     tray_thread = threading.Thread(target=_start_tray_async, name="TrayInit", daemon=True)
     tray_thread.start()
 
-    # 백그라운드 초기화 스레드 시작 (서버 + tray-view navigation)
-    init_thread = threading.Thread(target=_background_init, name="BackgroundInit", daemon=True)
-    init_thread.start()
-
-    # 2026-06-05: 탐색기 우클릭 공유(Phase 5) 폐기 → 공유 모달 watcher 스레드 시작 제거.
-
-    # v3.2: 디바운싱 타이머 — 0.5초 내 연속 이벤트 묶어서 1회 저장
-    _geom_timer: threading.Timer | None = None
-
-    def _save_window_geometry():
-        """현재 창 위치/크기를 config.json에 저장 (DPI 보정 적용)."""
-        try:
-            w = window.width
-            h = window.height
-            x = window.x
-            y = window.y
-            # 최소화 상태 감지
-            if x <= -30000 or y <= -30000:
-                logger.debug(f"Window minimized ({x},{y}) — skipping geometry save.")
-                return
-            if w < 100 or h < 100:
-                logger.debug(f"Window too small ({w}x{h}) — skipping geometry save.")
-                return
-
-            # v4.2: pywebview는 물리 픽셀을 반환하지만 create_window는 논리 픽셀을 기대
-            # DPI 스케일로 나눠서 논리 픽셀로 저장
-            scale = _get_dpi_scale()
-
-            # v4.5: 화면 밖 좌표 저장 방지 — 공통 헬퍼 사용
-            try:
-                _vbounds = _get_virtual_screen_bounds()
-                if not _is_position_visible(x, y, w, h, _vbounds):
-                    logger.debug(f"Window off-screen ({x},{y} {w}x{h}) — skipping geometry save.")
-                    return
-            except Exception:
-                pass
-
-            app_state.config.set("window_state", {
-                "x":      int(x / scale),
-                "y":      int(y / scale),
-                "width":  int(w / scale),
-                "height": int(h / scale),
-                "scale":  scale,
-            })
-            logger.debug(f"Window state saved: {x},{y} {w}x{h} (logical: {int(x/scale)},{int(y/scale)} {int(w/scale)}x{int(h/scale)}, scale={scale})")
-        except Exception as e:
-            logger.warning(f"Failed to save window geometry: {e}")
-
-    def _schedule_geom_save(*_args):
-        """resized / moved 이벤트 핸들러 — 0.5s 디바운싱."""
-        nonlocal _geom_timer
-        if _geom_timer and _geom_timer.is_alive():
-            _geom_timer.cancel()
-        _geom_timer = threading.Timer(0.5, _save_window_geometry)
-        _geom_timer.daemon = True
-        _geom_timer.start()
-
-    def _on_window_closed():
-        # 타이머가 남아있으면 즉시 실행 후 종료
-        nonlocal _geom_timer
-        if _geom_timer and _geom_timer.is_alive():
-            _geom_timer.cancel()
-        _save_window_geometry()
-        on_window_closed()
-
-    def _on_gui_ready():
-        """스플래시 HTML이 표시되면 GUI 준비 완료 시그널 발생."""
-        _gui_ready.set()
-
-    def _on_window_loaded():
-        """페이지 로드 완료 시 .win-btn 바인딩 JS 주입 + pywebview drop 핸들러 재바인딩.
-
-        2026-05-21 (Phase 2.1): webview.start(_bind_pywebview_dom) 은 splash document
-        에 핸들러 등록. load_url 로 실제 앱 document 가 교체되면 _splash 핸들러는 사라짐_.
-        매 load 후 새 document 에 다시 부착해야 OS-level drop 이벤트가 발화된다.
-        Phase 6-D5 (2026-05-24): 첫 윈도우 = tray-view 라 split_mode=True.
-        """
-        try:
-            window.evaluate_js(_V4_BIND_JS)
-        except Exception as _e:
-            logger.warning(f"[v4] bridge bind failed: {_e}")
-        try:
-            # 🔴 primary 창 = HUB(/main) → 트레이뷰 액션시트가 아니라 _라이브러리 추가_ 핸들러.
-            _bind_hub_drop_handler(window)
-        except Exception as _e:
-            logger.warning(f"[drop] hub rebind on load failed: {_e}")
-
-    # Phase 6-D5 (2026-05-24): _enforce_initial_size (1280x820 강제) 폐기.
-    #   legacy 큰 창 전용 보정 — 첫 윈도우가 480x820 tray-view 라 불필요.
-
-    # 이벤트 바인딩
-    try:
-        window.events.shown += _on_gui_ready       # pywebview 4.x+ GUI 루프 시작 감지
-    except AttributeError:
-        window.events.loaded += _on_gui_ready      # fallback: loaded 이벤트
-    window.events.loaded   += _on_window_loaded    # 매 load 시 bridge + drop 재주입
-    # v4.8 (2026-04-21): 창 크기 복원 기능 비활성화에 따라, 저장 이벤트도 무력화.
-    #   resized/moved 에서 config 에 write 하지 않음 → 재시작 시 항상 1440x926 시작.
-    # window.events.resized  += _schedule_geom_save
-    # window.events.moved    += _schedule_geom_save
-    window.events.closing  += on_window_closing    # v3.9.1: X버튼 → 트레이로 숨김
-    window.events.closed   += _on_window_closed
-
-    # PR-6 step 5 (2026-05-12): Windows shutdown/logoff/Ctrl+C 등 비정상 종료 시에도
-    # KV OFFLINE 신호가 전달되도록 system-level shutdown hook 등록.
-    # 등록 시점은 모든 초기화 완료 후 (webview.start 직전) — 시작 단계 race 회피.
-    try:
-        _register_shutdown_hooks()
-    except Exception as e:
-        logger.warning(f"shutdown hook registration failed: {e}")
-
-    # 6. Start pywebview (blocks main thread until window destroyed)
-    #    스플래시 HTML이 즉시 표시되고, 서버 준비 후 자동 네비게이트됨
-    # 2026-05-12: v2 자산으로 교체 (app.ico = pywebview 창 아이콘)
-    _icon_path = str(BUNDLE_DIR / "assets" / "v2" / "system" / "app.ico")
-    # STAGE 3-E: 개발자 도구(F12) 활성화 — DevTools 로 UI/네트워크/콘솔 실시간 확인.
-    # 2026-05-21 (Phase 2): _bind_pywebview_dom — OS-level drop 이벤트 핸들러 등록.
-    #   브라우저 보안 우회해서 사용자 디스크 _실제 경로_ 를 받는다 (우리가 데스크탑이라 가능).
-
-    # Phase 6-D9-q (2026-05-25, ChatGPT): easy_drag=False 로 바꾸면 헤더 이동도 죽음.
-    #   pywebview 공식 drag region selector 로 헤더만 이동 영역 지정.
-    #   .cb-drag-region 클래스 가진 요소에서만 mousedown 시 창 이동.
+    # DRAG_REGION (1회) + 창 아이콘
     try:
         webview.settings['DRAG_REGION_SELECTOR'] = '.cb-drag-region'
         webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = True
     except Exception as _e:
         logger.debug(f"[v4] DRAG_REGION_SELECTOR set failed: {_e}")
+    _icon_path = str(BUNDLE_DIR / "assets" / "v2" / "system" / "app.ico")
 
-    # Phase 6-U37 (2026-05-26): debug=True → False — DevTools 자동 오픈 차단.
-    #   사용자 보고: "콘솔로그창이 느린 속도의 원인일 수 있어".
-    #   F12 키는 여전히 동작 (필요 시 수동 오픈) — 개발/디버깅 영향 0.
-    webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
+    # shutdown hooks (1회) — Windows shutdown/logoff/Ctrl+C 시 KV OFFLINE 신호.
+    try:
+        _register_shutdown_hooks()
+    except Exception as e:
+        logger.warning(f"shutdown hook registration failed: {e}")
 
-    # 6. Ensure clean shutdown when webview.start() returns
+    # ── per-window 사이클: open_request 마다 1회. 창 destroy 시 webview.start() 반환. ──
+    def _window_cycle():
+        global _tray_view_window
+        window = webview.create_window(
+            title="CatchBox",
+            html=_splash_html,
+            width=_HUB_WIN_W,
+            height=_HUB_WIN_H,
+            x=_hub_x,
+            y=_hub_y,
+            min_size=(900, 600),
+            frameless=False,
+            resizable=True,
+            on_top=False,
+            background_color="#000000",
+            js_api=_v4_bridge,
+        )
+        app_state.webview_window = window
+        _v4_bridge._window = window
+        _tray_view_window = window   # 트레이 좌클릭 show/restore 대상
+
+        _gui_ready = threading.Event()
+
+        def _on_gui_ready():
+            _gui_ready.set()
+
+        def _navigate_when_ready():
+            # GUI 루프 시작(shown) 후 /main 로드 — 서버는 이미 떠 있음(부팅 시 1회 시작).
+            _gui_ready.wait(timeout=10)
+            host = _nav_host_holder["host"]
+            logger.info(f"[window] navigating to /main (nav_host={host}, port {port})")
+            try:
+                window.load_url(f"http://{host}:{port}/main")
+            except Exception as e:
+                logger.warning(f"load_url failed: {e}")
+
+        def _on_window_loaded():
+            # 매 load 후 새 document 에 bridge + OS-level drop 핸들러 재주입.
+            try:
+                window.evaluate_js(_V4_BIND_JS)
+            except Exception as _e:
+                logger.warning(f"[v4] bridge bind failed: {_e}")
+            try:
+                _bind_hub_drop_handler(window)
+            except Exception as _e:
+                logger.warning(f"[drop] hub rebind on load failed: {_e}")
+
+        try:
+            window.events.shown += _on_gui_ready
+        except AttributeError:
+            window.events.loaded += _on_gui_ready
+        window.events.loaded  += _on_window_loaded
+        window.events.closing += on_window_closing   # X = destroy → standby
+        window.events.closed  += on_window_closed     # 모듈레벨(종료 안 함, standby 복귀)
+
+        threading.Thread(target=_navigate_when_ready, name="NavWhenReady", daemon=True).start()
+
+        # 🔴 이 창이 destroy 될 때까지 메인스레드 블록. 반환 = 창 닫힘.
+        webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
+        app_state.webview_window = None
+
+    # ── 부팅: 일반 = 즉시 창 / --tray = standby(창 없이 대기) ──
+    if not app_state.start_hidden:
+        app_state.open_request.set()
+    else:
+        logger.info("[boot] --tray standby — 창 없이 트레이만 상주 (WebView2 미기동, 메모리 최소)")
+
+    # ════════════════ 메인스레드 슈퍼바이저 루프 ════════════════
+    while not app_state.shutdown_event.is_set():
+        app_state.open_request.wait()
+        app_state.open_request.clear()
+        if app_state.shutdown_event.is_set():
+            break
+        try:
+            _window_cycle()
+        except Exception:
+            logger.exception("[supervisor] window cycle 예외")
+        # 창 닫힘 → mpv 풀 정리 (다음 사이클 = 깨끗한 재초기화). standby 복귀.
+        try:
+            from backend import native_player
+            native_player.reset_video()
+        except Exception:
+            logger.debug("[supervisor] reset_video 예외", exc_info=True)
+
+    # 루프 탈출 = 진짜 종료
     if not app_state.shutdown_event.is_set():
         _shutdown_all()
-
     logger.info("CatchBox exited.")
 
 

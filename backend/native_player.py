@@ -65,6 +65,9 @@ if sys.platform == "win32":
     _u32.SetFocus.argtypes = [wintypes.HWND]
     _u32.SetForegroundWindow.argtypes = [wintypes.HWND]
     _u32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    # 🔴 2026-06-12: 트레이 standby — 창 사이클마다 _window_thread 메시지루프를 WM_QUIT 로 종료(누수 방지).
+    _u32.PostThreadMessageW.restype = wintypes.BOOL
+    _u32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     _k32.GetModuleHandleW.restype = wintypes.HMODULE
     _k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
     _k32.GetCurrentThreadId.restype = wintypes.DWORD
@@ -460,6 +463,59 @@ def cmd(action: str, value=None):
                     _u32.ShowWindow(_child_hwnd, SW_SHOW)
         except Exception:
             logger.debug("[mpv] cmd 실패: %s", action, exc_info=True)
+
+
+def reset_video():
+    """🔴 2026-06-12 트레이 standby: 창(CatchBox HWND) destroy 후 mpv 풀 정리.
+    다음 창 사이클에서 _ensure_player 가 새 부모를 찾아 깨끗이 재초기화하도록 전역을 비운다.
+
+    핵심 (데드락/누수 방지 — 순서가 곧 안전):
+      1) 자식창은 부모 destroy 시 OS가 _이미_ 파괴 → 여기서 자식 HWND 대상 Win32 동기호출 _금지_.
+      2) mpv terminate 를 _메시지루프가 살아있는 동안_ 먼저 — vo 종료가 자식창에 SendMessage 할 수 있어,
+         루프를 먼저 죽이면 그게 행(hang). terminate → 그 다음 루프 종료.
+      3) _window_thread 의 GetMessageW(hwnd=None) 은 _스레드 메시지_ 를 받으므로 PostThreadMessageW(WM_QUIT)
+         로 0 반환시켜 루프 탈출(PostQuitMessage/DestroyWindow 는 소유 스레드 전용이라 교차스레드 불가).
+      보존: _available(DLL판정), _class_atom + _wndproc_keepalive(클래스 1회 등록·GC크래시 방지), _audio.
+    """
+    global _player, _parent_hwnd, _child_hwnd, _win_thread, _win_tid, _nav_request, _close_request
+    # mpv terminate (루프 살아있는 동안 먼저)
+    with _lock:
+        p = _player
+        _player = None
+    if p is not None:
+        try:
+            p.terminate()
+        except Exception:
+            logger.debug("[mpv] reset terminate 예외", exc_info=True)
+    # 메시지루프 스레드 종료
+    WM_QUIT = 0x0012
+    tid = _win_tid
+    if tid and _u32 is not None:
+        try:
+            _u32.PostThreadMessageW(tid, WM_QUIT, 0, 0)
+        except Exception:
+            logger.debug("[mpv] reset PostThreadMessage 예외", exc_info=True)
+    th = _win_thread
+    if th is not None:
+        try:
+            th.join(timeout=2.0)
+            if th.is_alive():
+                logger.warning("[mpv] reset: window thread join timeout (잔존 — 메인 루프는 진행)")
+        except Exception:
+            pass
+    # 전역 리셋 (다음 사이클 = 깨끗한 재초기화)
+    _parent_hwnd = 0
+    _child_hwnd = 0
+    _win_thread = None
+    _win_tid = 0
+    _nav_request = 0
+    _close_request = False
+    # 창 없는 standby 에선 음악도 정지(인스턴스 _audio 는 보존 — 다음 오픈 시 재사용).
+    try:
+        audio_stop()
+    except Exception:
+        pass
+    logger.info("[mpv] reset_video — 영상 플레이어 정리 완료 (standby)")
 
 
 # ── 🎵 오디오 전용 재생 (음악) — 창 없음, 영상용 wid 인스턴스와 별개 ───────────

@@ -1110,10 +1110,31 @@ async def system_share_request(req: ShareRequestEvent, request: Request):
 
     logger.info(f"[share-ipc] enqueued: {raw_path!r} (queue size={len(state.share_request_queue)})")
 
-    # Phase 5-R12c (2026-05-23): 옛 메인 hide 호출 제거 — 부팅 시 이미 hidden.
-    # 중복 hide() 가 Win32 ShowWindow flicker 일으켜 _옛 메인 잠깐 떴다 사라짐_ 증상.
+    # 🔴 2026-06-12: --share 도 _창을 열게_ (트레이 standby). 옛 공유모달은 폐기됐지만 최소한
+    #   "앱이 뜨게" — 큐만 쌓고 아무 일 없던 블랙홀 해소. (레거시 우클릭 메뉴 잔존 사용자 대비.)
+    try:
+        if getattr(state, "open_request", None) is not None:
+            state.open_request.set()
+    except Exception:
+        pass
 
     return {"success": True, "queued": len(state.share_request_queue)}
+
+
+@router.post("/system/open-request")
+async def system_open_request(request: Request):
+    """🔴 2026-06-12 트레이 standby: 2차 인스턴스(인자 없는 더블클릭) 또는 외부 트리거가
+    '창 열어줘' 신호. standby 엔 창이 없어 FindWindowW 활성화가 실패하므로 이 IPC 가 대체.
+    메인스레드 슈퍼바이저 루프가 open_request 를 wait → 창 생성."""
+    from backend.api import _get_app_state
+    state = _get_app_state(request)
+    try:
+        if getattr(state, "open_request", None) is not None:
+            state.open_request.set()
+        return {"success": True}
+    except Exception as e:
+        logger.exception("[open-ipc] set failed")
+        return {"success": False, "error": str(e)}
 
 
 # ---------------------------------------------------------------------------
