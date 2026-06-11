@@ -554,12 +554,22 @@ class _V4WindowBridge:
         self._is_maximized = False
 
     def _w(self):
-        if self._window is None:
-            try:
-                self._window = app_state.webview_window
-            except Exception:
-                pass
-        return self._window
+        # 🔴 2026-06-12: _살아있는_ 창 반환 (파일다이얼로그·close 등). self._window 가 stale(파괴된
+        #   hub)일 수 있음 — 채팅 미니창만 떠 있을 때. webview.windows(live 목록)로 검증·폴백.
+        try:
+            import webview
+            live = list(webview.windows)
+            w = self._window
+            if w is not None and w in live:
+                return w
+            aw = getattr(app_state, "webview_window", None)
+            if aw is not None and aw in live:
+                return aw
+            if live:
+                return live[0]   # 채팅/음악 미니창 등 살아있는 첫 창
+        except Exception:
+            pass
+        return self._window if self._window is not None else getattr(app_state, "webview_window", None)
 
     def close(self):
         w = self._w()
@@ -2616,6 +2626,7 @@ def _build_chat_window():
         width=W, height=H, x=x, y=y,
         min_size=(360, 520), frameless=False, resizable=True, on_top=False,
         background_color="#000000",
+        js_api=_v4_bridge,   # 🔴 파일/폴더 선택(pywebview.api) — hub 와 동일 브릿지 재사용
     )
 
 def _gui_alive():
@@ -2705,6 +2716,21 @@ def _make_chat_window():
     def _on_chat_closed():
         global _chat_window
         _chat_window = None
+    # 🔴 매 load 마다 drop 핸들러 재바인딩(splash→앱 document 교체로 사라짐).
+    #   tray-view = split_mode=True (드롭 → 액션시트: 사진/파일 보내기). + V4 win-btn 바인딩.
+    def _on_chat_loaded():
+        try:
+            win.evaluate_js(_V4_BIND_JS)
+        except Exception:
+            pass
+        try:
+            _bind_pywebview_dom_drop_handlers(win, split_mode=True)
+        except Exception:
+            logger.debug("[chat] drop rebind failed", exc_info=True)
+    try:
+        win.events.loaded += _on_chat_loaded
+    except Exception:
+        pass
     try:
         win.events.closing += on_window_closing
     except Exception:
