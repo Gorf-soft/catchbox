@@ -68,7 +68,74 @@ shareCart.subscribe(() => {
       _syncFavStar(cell, !!(p && p.isFavorite));
     }
   });
+  _syncSecChecks();   // 날짜 헤더 원형 체크(그 날 전체 담김 여부) 갱신
 });
+
+// ── 🔴 2026-06-12: 날짜별 전체 선택 (구글 포토식) ─────────────────────────
+//   사진 격자의 날짜 헤더에 원형 체크 → 클릭하면 _그 날 전체_ 를 담기(shareCart).
+//   묶음(버스트) 100장을 한 번에 삭제함/공유로 보낼 때 핵심(낱장 클릭 = 날샘).
+//   로컬 허브 전용. 기존 shareCart 에 통합 → 하단 선택 툴바·삭제·공유 그대로 재사용.
+const _SECCHK_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const _SECCHK_ON_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-1.3 14.4L6.3 12l1.4-1.4 2.99 2.99 5.4-5.4 1.41 1.42-6.79 6.79z"/></svg>';
+
+// 날짜 섹션 헤더 마크업 — 로컬 허브면 원형 체크 동반(공유 게스트엔 미렌더).
+function _secHeadHtml(label) {
+  const chk = _isLocalHub()
+    ? `<button class="gv-sec-check" type="button" aria-label="이 날 전체 선택" title="이 날 사진 전체 선택">${_SECCHK_SVG}</button>`
+    : "";
+  return `<div class="gv-sec-head">${chk}<span class="gv-sec-day">${_esc(label)}</span>` +
+    `<span class="gv-sec-loc"></span></div>`;
+}
+
+// 한 셀의 실제 photo id 들 — 버스트(묶음)면 멤버 _전체_ 펼침(100장 묶음 한방 삭제의 핵심).
+//   _burst = members 배열(대표 members[0] 포함). 일반 셀 = 대표 1개.
+function _cellAllIds(repId) {
+  const p = (window._gridState || []).find(x => String(x.id) === String(repId));
+  if (p && Array.isArray(p._burst) && p._burst.length) {
+    return p._burst.map(m => String((m && m.id != null) ? m.id : m)).filter(Boolean);
+  }
+  return [String(repId)];
+}
+
+// 한 날짜 섹션의 모든 사진 id(버스트 펼침) → 전부 담겼으면 해제, 아니면 전부 담기(모드 진입).
+function _onSecCheck(btn) {
+  const sec = btn.closest(".gv-sec");
+  if (!sec) return;
+  const ids = [];
+  sec.querySelectorAll(".gv-cell").forEach(c => {
+    if (c.dataset.photoId) ids.push(..._cellAllIds(c.dataset.photoId));
+  });
+  if (!ids.length) return;
+  const allIn = ids.every(id => shareCart.has(id));
+  if (allIn) {
+    ids.forEach(id => shareCart.remove(id));        // 모두 담김 → 그 날(묶음 포함) 해제
+  } else {
+    shareCart.setMode(true);                        // 선택 모드 진입(하단 툴바 노출)
+    ids.forEach(id => shareCart.add(id));           // 그 날 전체(버스트 멤버까지) 담기
+  }
+  // 갱신은 shareCart.subscribe → _syncSecChecks 가 처리.
+}
+
+// 각 날짜 섹션 원형 체크 상태 = 그 섹션 셀이 _전부_ 담겼는지.
+function _syncSecChecks() {
+  document.querySelectorAll(".gv-sec").forEach(sec => {
+    const btn = sec.querySelector(".gv-sec-check");
+    if (!btn) return;
+    const cells = sec.querySelectorAll(".gv-cell");
+    let all = cells.length > 0;
+    cells.forEach(c => { if (!shareCart.has(c.dataset.photoId)) all = false; });
+    btn.classList.toggle("on", all);
+    btn.innerHTML = all ? _SECCHK_ON_SVG : _SECCHK_SVG;
+  });
+}
+
+// 위임(capture) — 재렌더/이어붙이기에도 안전. 셀 클릭과 충돌 없음(헤더 영역).
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest(".gv-sec-check");
+  if (!btn) return;
+  e.preventDefault(); e.stopPropagation();
+  _onSecCheck(btn);
+}, true);
 
 // 1x1 투명 GIF — unmount 시 <img> 를 이걸로 덮어써 디코딩 비트맵 즉시 해제(src="" 는 페이지
 //   URL 로 해석돼 헛 요청이 나가므로 데이터 URI 사용). 메뉴 전환 메모리 회수의 핵심 레버.
@@ -354,8 +421,7 @@ function _appendCells(container, token, key, photos, state) {
       lastSec.className = "gv-sec";
       lastSec.dataset.label = label;
       // .gv-sec-loc = 위치(장소) 자리 — 역지오코딩 도입 시 채움 (지금은 비어 렌더 0).
-      lastSec.innerHTML = `<div class="gv-sec-head"><span class="gv-sec-day">${_esc(label)}</span>` +
-        `<span class="gv-sec-loc"></span></div><div class="gv-sec-grid"></div>`;
+      lastSec.innerHTML = _secHeadHtml(label) + `<div class="gv-sec-grid"></div>`;
       gridEl.appendChild(lastSec);
       lastLabel = label;
     }
@@ -819,8 +885,7 @@ function _buildSkeletonSections(container, list) {
       curSec = document.createElement("div");
       curSec.className = "gv-sec";
       curSec.dataset.label = label;
-      curSec.innerHTML = `<div class="gv-sec-head"><span class="gv-sec-day">${_esc(label)}</span>` +
-        `<span class="gv-sec-loc"></span></div><div class="gv-sec-grid"></div>`;
+      curSec.innerHTML = _secHeadHtml(label) + `<div class="gv-sec-grid"></div>`;
       gridEl.appendChild(curSec);
       curLabel = label; curItems = []; curStart = i; curPlace = place;
     }

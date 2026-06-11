@@ -144,7 +144,7 @@ def build_highlights(items: list, mode: str = "taken") -> list:
             if len(sel) >= 6:
                 stories.append(_make_card(
                     f"hlm-trip-{y}{m:02d}-{str(c).lower().replace(':', '')}",
-                    "month_trip", f"{_country_kr(c)} 여행", sel))
+                    "month_trip", f"{y}년 {_country_kr(c)} 여행", sel))
 
         # 2) 이 달의 _특별한 날_ (하루 사진 많고 점수 높은 날) — 최대 2개
         by_day: dict = {}
@@ -161,13 +161,13 @@ def build_highlights(items: list, mode: str = "taken") -> list:
             sel = select_diverse(dgood, 30)
             if len(sel) >= 5:
                 stories.append(_make_card(
-                    f"hlm-day-{dd.isoformat()}", "month_day", f"{m}월 {dd.day}일", sel))
+                    f"hlm-day-{dd.isoformat()}", "month_day", f"{y}년 {m}월 {dd.day}일", sel))
 
         # 3) 이 달 _최고의 사진_ (항상, 마지막) — 그 달 대표 묶음
         sel = select_diverse(good, MONTH_BEST_N)
         if len(sel) >= 4:
             stories.append(_make_card(
-                f"hlm-best-{y}{m:02d}", "month_best", f"{m}월 최고의 사진", sel))
+                f"hlm-best-{y}{m:02d}", "month_best", f"{y}년 {m}월 최고의 사진", sel))
 
         if stories:
             result.append({"year": y, "month": m, "key": f"{y}-{m}", "stories": stories})
