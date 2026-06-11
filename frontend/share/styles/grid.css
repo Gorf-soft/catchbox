@@ -417,15 +417,33 @@
 .gv-scrub-bubble.show { opacity: 1; }
 
 /* ── 월별 하이라이트 카드 (월 구분선 아래, 가로 스크롤) ──────────── */
-.gv-hl { margin: 2px 0 16px; }
-.gv-mem { margin: 2px 0 18px; }   /* 🧠 회상 카드 줄(격자 맨 위) — .gv-hl 미러 (2026-06-10) */
+.gv-hl { margin: 2px 0 16px; position: relative; }   /* 🔴 화살표 절대배치 기준 (2026-06-11) */
+.gv-mem { margin: 2px 0 18px; position: relative; }  /* 🧠 회상 카드 줄(격자 맨 위) — .gv-hl 미러 (2026-06-10) */
 .gv-grid.gv-packed > .gv-mem { flex: 0 0 100%; width: 100%; }
 .gv-hl-scroll {
   display: flex; gap: 12px;
   overflow-x: auto; overflow-y: hidden;
   padding: 2px 2px 8px;
-  scrollbar-width: thin;
+  /* 🔴 2026-06-11 #2: 스크롤바 숨김(카드 얼굴 가로지름 방지) → 화살표 버튼으로 이동(구글 포토식) */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
 }
+.gv-hl-scroll::-webkit-scrollbar { display: none; }
+/* 슬라이딩 화살표 — hover 시 노출(구글 포토). 시작/끝에선 해당 방향 숨김. */
+.gv-hl-arrow {
+  position: absolute; top: calc(50% - 4px); transform: translateY(-50%); z-index: 4;
+  width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95); color: #202124;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+  display: grid; place-items: center; font-size: 24px; line-height: 1; font-weight: 700;
+  cursor: pointer; opacity: 0; transition: opacity .15s ease, background .12s;
+}
+.gv-hl:hover .gv-hl-arrow, .gv-mem:hover .gv-hl-arrow { opacity: 1; }
+.gv-hl-arrow:hover { background: #fff; }
+.gv-hl-arrow.is-hidden { display: none; }
+.gv-hl-arrow-l { left: 4px; }
+.gv-hl-arrow-r { right: 4px; }
 .gv-hl-card {
   position: relative; flex: 0 0 auto;
   width: 230px; height: 150px;

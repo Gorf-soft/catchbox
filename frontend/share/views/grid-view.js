@@ -1202,9 +1202,10 @@ function _renderHighlights(container, groups) {
     }
     const row = document.createElement("div");
     row.className = "gv-hl";
-    row.innerHTML = `<div class="gv-hl-scroll">${cards}</div>`;
+    row.innerHTML = _hlRowHtml(cards);
     month.insertAdjacentElement("afterend", row);   // 월 divider 바로 아래(첫 날짜 섹션 앞)
     row.querySelectorAll(".gv-hl-card").forEach(b => b.addEventListener("click", () => _hlOpen(b.dataset.story)));
+    _bindHlArrows(row);
   }
   _scrubRecalc();   // 카드 줄 삽입으로 섹션 위치 바뀜 → 스크러버 오프셋 재계산
 }
@@ -1227,9 +1228,33 @@ function _renderMemories(container, cards) {
   }
   const row = document.createElement("div");
   row.className = "gv-mem";
-  row.innerHTML = `<div class="gv-hl-scroll">${html}</div>`;
+  row.innerHTML = _hlRowHtml(html);
   gridEl.insertBefore(row, gridEl.firstChild);   // 격자 맨 위
   row.querySelectorAll(".gv-hl-card").forEach(b => b.addEventListener("click", () => _hlOpen(b.dataset.story)));
+  _bindHlArrows(row);
+}
+
+// 🔴 2026-06-11 #2: 하이라이트 배너 = 구글 포토식 _슬라이딩 화살표_ (스크롤바 폐기).
+//   스크롤바가 카드 하단(얼굴)을 가로질러 보기 싫던 문제 → 스크롤바 숨김 + hover 시 ‹ › 노출.
+function _hlRowHtml(cards) {
+  return '<button class="gv-hl-arrow gv-hl-arrow-l is-hidden" type="button" aria-label="이전" tabindex="-1">‹</button>'
+    + `<div class="gv-hl-scroll">${cards}</div>`
+    + '<button class="gv-hl-arrow gv-hl-arrow-r" type="button" aria-label="다음" tabindex="-1">›</button>';
+}
+function _bindHlArrows(row) {
+  const sc = row.querySelector(".gv-hl-scroll");
+  if (!sc) return;
+  const l = row.querySelector(".gv-hl-arrow-l"), r = row.querySelector(".gv-hl-arrow-r");
+  const upd = () => {
+    const max = sc.scrollWidth - sc.clientWidth - 2;
+    if (l) l.classList.toggle("is-hidden", sc.scrollLeft <= 2);
+    if (r) r.classList.toggle("is-hidden", max <= 0 || sc.scrollLeft >= max);
+  };
+  const step = () => Math.max(160, Math.round(sc.clientWidth * 0.8));
+  if (l) l.addEventListener("click", (e) => { e.stopPropagation(); sc.scrollBy({ left: -step(), behavior: "smooth" }); });
+  if (r) r.addEventListener("click", (e) => { e.stopPropagation(); sc.scrollBy({ left: step(), behavior: "smooth" }); });
+  sc.addEventListener("scroll", upd, { passive: true });
+  upd(); requestAnimationFrame(upd);   // 초기 + 레이아웃 후
 }
 
 async function _hlOpen(storyId) {

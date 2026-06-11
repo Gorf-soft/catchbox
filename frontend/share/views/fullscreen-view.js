@@ -275,7 +275,11 @@ function _toggleUiTouch() {
 
 // Phase G-2 decode-based preload + LRU
 const _decoded = new Map();  // url → Promise<HTMLImageElement>
-const DECODE_RADIUS = 2;
+// 🔴 2026-06-11: 로컬 사용자(대역폭0·디스크직결)는 빠른 전진 스크롤이 잦음 → 프리페치 윈도우
+//   확대 + _전진 비대칭_. 옛 ±2(3장)는 빠른 스크롤서 매번 미디코드 셀에 막혔음.
+//   프리뷰 AVIF(~200~400KB) 디코드라 8+3 장도 메모리 부담 적음(_trimDecodedCache 가 경계).
+const DECODE_AHEAD = 8;
+const DECODE_BEHIND = 3;
 
 function _preloadDecoded(url) {
   if (!url) return null;
@@ -298,8 +302,8 @@ function _trimDecodedCache(keepUrls) {
 function _updatePreloadWindow() {
   if (!_state) return;
   const keep = new Set();
-  const start = Math.max(0, _idx - DECODE_RADIUS);
-  const end = Math.min(_photos.length - 1, _idx + DECODE_RADIUS);
+  const start = Math.max(0, _idx - DECODE_BEHIND);
+  const end = Math.min(_photos.length - 1, _idx + DECODE_AHEAD);
   for (let i = start; i <= end; i++) {
     const p = _photos[i];
     if (!p || p.type === "video") continue;
@@ -672,6 +676,13 @@ async function _mpvPlay(p) {
     seek.dataset.dur = s.duration;
     if (!_mpvDragging && s.duration > 0) seek.value = Math.round((s.time / s.duration) * 1000);
     pp.textContent = s.pause ? "▶" : "❚❚";
+    // 🔴 2026-06-11 #3c: mpv _영상 위_ 휠/ESC 신호 처리. mpv 네이티브 창이 HTML stage 위에
+    //   떠 있어 영상 위 휠이 stage 핸들러에 안 닿음 → mpv 가 WHEEL_UP/DOWN·ESC 를 받아
+    //   _nav_request/_close_request 로 신호(player-state.nav/close)하는데, 옛 폴링은 이를
+    //   _읽지 않아_(게다가 state()가 읽고 리셋하니 영영 유실) 영상 위 휠로 넘기기가 안 됐음.
+    //   이제 신호를 실제로 실행 → 영상 화면 위에서도 휠로 다음/이전, ESC 로 닫기 동작.
+    if (s.nav) { if (s.nav > 0) _goNext(); else _goPrev(); return; }
+    if (s.close) { _onAction("close"); return; }
   }, 250);
   return true;
 }

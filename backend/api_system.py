@@ -169,14 +169,14 @@ async def update_config(req: ConfigUpdateRequest, request: Request):
                 pass
 
             # (b) 트레이 메뉴 체크박스 라이브 갱신
+            # 🔴 2026-06-11 ROOT FIX: 옛 코드는 `import main`._tray_manager 였는데, frozen/dev
+            #   모두 entry script 는 __main__ 으로 돌아 _tray_manager 가 __main__ 에만 있고
+            #   `import main` 은 _별도 모듈_(=None)이라 tm=None → update_menu() 영영 미호출
+            #   → 본체→트레이 동기화가 _절대_ 안 됐음(5회+ 재발 원인). app_state._tray_manager
+            #   (main.py:3442 에서 설정)를 직접 쓴다. (게터는 라이브 config 읽으므로 refresh 만 하면 됨.)
             try:
-                import main as _main_mod
-                tm = getattr(_main_mod, "_tray_manager", None)
+                tm = getattr(state, "_tray_manager", None)
                 if tm is not None:
-                    if key == "notifications_enabled":
-                        tm._notifications_enabled = bool(val)
-                    elif key == "autostart_enabled":
-                        tm._autostart_enabled = bool(val)
                     tm._refresh_menu()
             except Exception as _tm_err:
                 logger.debug(f"tray sync skipped: {_tm_err}")
@@ -489,16 +489,16 @@ async def set_autostart_api(req: AutostartRequest, request: Request):
         actual = bool(is_autostart_enabled())
 
         # config + 트레이 + WS 동기화
+        state = _get_app_state(request)          # 🔴 try 밖 — 트레이 동기화에서 항상 정의
         try:
-            state = _get_app_state(request)
             state.config.set("autostart_enabled", bool(req.enabled))
         except Exception:
             pass
         try:
-            import main as _main_mod
-            tm = getattr(_main_mod, "_tray_manager", None)
+            # 🔴 2026-06-11 ROOT FIX: import main._tray_manager 는 frozen/dev 모두 None
+            #   (entry=__main__). app_state._tray_manager 사용 → 본체→트레이 갱신 작동.
+            tm = getattr(state, "_tray_manager", None)
             if tm is not None:
-                tm._autostart_enabled = bool(req.enabled)
                 tm._refresh_menu()
         except Exception as _tm_err:
             logger.debug(f"tray sync skipped: {_tm_err}")
