@@ -280,26 +280,37 @@ function _downloadDoneDialog(r) {
 
 // 선택분 일괄 즐겨찾기 추가 — 🔴 즐겨찾기 = 사진·영상 앨범 전용 (2026-06-05).
 //   미디어만 별표, 파일(문서·음악·기타)은 건너뜀. 미디어가 하나도 없으면 안내만(버튼은 살아있되 헛돌지 않음).
+// 🔴 2026-06-12: 즐겨찾기 = _토글_. 선택분이 _전부_ 즐겨찾기면 전체 해제, 아니면(섞임/없음) 전체 추가.
+//   → 첫 클릭=전체 추가 → 다시=전체 해제 → 다시=전체 추가 (사용자 결정). 섞인 경우는 추가로 정렬.
 async function _bulkFavorite() {
   const ids = shareCart.ids();
   if (!ids.length) { _toast("먼저 선택하세요"); return; }
+  const idset = new Set(ids.map(String));
+  const media = (window._gridState || []).filter(
+    p => idset.has(String(p.id)) && (p.type === "photo" || p.type === "video"));
+  const allFav = media.length > 0 && media.every(p => p.isFavorite);
+  const toFav = !allFav;   // 전부 즐겨찾기 → 해제 / 섞임·없음 → 전체 추가
   try {
-    const r = await apiClient.bulkSetFavorite(ids, true);
+    const r = await apiClient.bulkSetFavorite(ids, toFav);
     const n = (r && r.count) || 0;
     const skipped = (r && r.skipped) || 0;
-    if (n === 0) { _toast("사진·영상만 즐겨찾기할 수 있어요"); return; }
-    const idset = new Set(ids.map(String));
+    if (n === 0 && toFav) { _toast("사진·영상만 즐겨찾기할 수 있어요"); return; }
     (window._gridState || []).forEach(p => {
-      if (idset.has(String(p.id)) && (p.type === "photo" || p.type === "video")) p.isFavorite = true;
+      if (idset.has(String(p.id)) && (p.type === "photo" || p.type === "video")) p.isFavorite = toFav;
     });
     document.querySelectorAll(".gv-cell").forEach(el => {
-      if (idset.has(String(el.dataset.photoId)) && !el.querySelector(".gv-fav-star")) {
-        const star = document.createElement("div");
-        star.className = "gv-fav-star"; star.textContent = "★";
-        el.appendChild(star);
+      if (!idset.has(String(el.dataset.photoId))) return;
+      const star = el.querySelector(".gv-fav-star");
+      if (toFav && !star) {
+        const s = document.createElement("div");
+        s.className = "gv-fav-star"; s.textContent = "★";
+        el.appendChild(s);
+      } else if (!toFav && star) {
+        star.remove();
       }
     });
-    _toast(skipped ? `⭐ 사진·영상 ${n}개 즐겨찾기 (파일 ${skipped}개 제외)` : `⭐ 즐겨찾기에 추가 · ${n}개`);
+    if (toFav) _toast(skipped ? `⭐ 사진·영상 ${n}개 즐겨찾기 (파일 ${skipped}개 제외)` : `⭐ 즐겨찾기에 추가 · ${n}개`);
+    else _toast(`☆ 즐겨찾기 해제 · ${n}개`);
   } catch (e) { console.warn("[bulk-fav]", e); _toast("즐겨찾기 실패"); }
 }
 

@@ -449,17 +449,22 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   opacity: 0; transition: opacity .18s ease, transform .18s ease;
 }
 #cbx-cart-bar.show { display: flex; opacity: 1; transform: translateX(-50%) translateY(0); }
-.cbx-cart-count { font-size: 14px; font-weight: 600; color: rgba(255,255,255,0.95);
-  margin: 0 6px; white-space: nowrap; }
-.cbx-cart-acts { display: flex; gap: 2px; }
+.cbx-cart-count { font-size: 18px; font-weight: 600; color: rgba(255,255,255,0.95);
+  margin: 0 6px 0 2px; white-space: nowrap; }
+/* X·N개선택 | +★🗑 — 두 그룹 사이 구분선 + 간격(사용자 요청). */
+.cbx-cart-acts {
+  display: flex; gap: 2px;
+  margin-left: 10px; padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.20);
+}
 /* 모든 액션 = _동일 크기·무채색_ 아이콘 버튼 (X · + · ★ · 🗑 통일). */
 .cbx-cart-icon {
   border: 0; cursor: pointer; border-radius: 50%; padding: 0;
-  width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: rgba(255, 255, 255, 0.82);
   transition: background .12s ease, color .12s ease;
 }
-.cbx-cart-icon svg { display: block; }
+.cbx-cart-icon svg { display: block; width: 26px; height: 26px; }
 .cbx-cart-icon:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
 .cbx-cart-trash:hover { background: rgba(232, 17, 35, 0.85); color: #fff; }   /* 삭제만 hover=빨강 경고 */
 
