@@ -398,6 +398,15 @@ export function installLocalAdapter() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled: !!enabled }) }); return r.json();
   };
+  // 자동 업데이트 — GitHub 최신 릴리즈 대조(/api/check-update) + 설치(/api/do-update).
+  apiClient.checkUpdate = async () => {
+    const r = await fetch("/api/check-update", { cache: "no-store" }); return r.json();
+  };
+  apiClient.doUpdate = async (download_url) => {
+    const r = await fetch("/api/do-update", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ download_url }) }); return r.json();
+  };
   apiClient.exportLogs = async () => {
     const r = await fetch("/api/export-logs", { method: "POST" }); return r.json();
   };

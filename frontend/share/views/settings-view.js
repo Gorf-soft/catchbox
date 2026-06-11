@@ -41,7 +41,8 @@ async function _render() {
   const inboxDefault = !!(paths.default && paths.default.is_default);
   const chatDefault = !!(paths.chat && paths.chat.is_default);
   const autostart = !!cfg.autostart_enabled;
-  const notify = cfg.chat_notify_enabled !== false;   // 기본 ON
+  const notify = cfg.notifications_enabled !== false;   // 기본 ON. 🔴 트레이 메뉴와 _같은 키_
+                                                        //   (옛 chat_notify_enabled=유령키 → 트레이 미동기화 버그). /api/config 가 트레이 자동 갱신.
   const theme = (document.body.dataset.hubTheme === "light") ? "light" : "dark";
 
   _c.innerHTML = `
@@ -139,13 +140,17 @@ async function _render() {
       </section>
 
       <section class="cbx-set-sec">
-        <h3 class="cbx-set-sec-title">ℹ️ 정보</h3>
+        <h3 class="cbx-set-sec-title">ℹ️ 정보 · 업데이트</h3>
         <div class="cbx-set-row">
           <div class="cbx-set-main">
-            <div class="cbx-set-label">앱 버전</div>
-            <div class="cbx-set-desc">자동 업데이트는 정식 설치본 출시 후 제공돼요.</div>
+            <div class="cbx-set-label">앱 버전 <span id="set-cur-ver">v1.0.0</span></div>
+            <div class="cbx-set-desc">GitHub 최신 릴리즈와 대조해 새 버전이 있으면 바로 설치할 수 있어요.</div>
+            <div class="cbx-set-path" id="set-update-status" style="display:none"></div>
           </div>
-          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" type="button" disabled>준비 중</button></div>
+          <div class="cbx-set-acts">
+            <button class="cbx-set-btn ghost" id="set-check-update" type="button">업데이트 확인</button>
+            <button class="cbx-set-btn" id="set-do-update" type="button" style="display:none">지금 설치</button>
+          </div>
         </div>
       </section>
     </div>`;
@@ -180,7 +185,7 @@ function _bind() {
   // 알림
   const notify = _c.querySelector("#set-notify");
   if (notify) notify.addEventListener("change", async () => {
-    try { await apiClient.setAppConfig({ chat_notify_enabled: notify.checked });
+    try { await apiClient.setAppConfig({ notifications_enabled: notify.checked });
       _toast(notify.checked ? "알림 켜짐" : "알림 꺼짐");
     } catch (e) { _toast("실패"); notify.checked = !notify.checked; }
   });
@@ -210,6 +215,41 @@ function _bind() {
   // 공식 카페
   const cafe = _c.querySelector("#set-cafe");
   if (cafe) cafe.addEventListener("click", () => { try { window.open(CAFE_URL, "_blank"); } catch (e) {} });
+
+  // 업데이트 확인 — GitHub 최신 릴리즈 대조 (/api/check-update → /api/do-update)
+  const chk = _c.querySelector("#set-check-update");
+  const doBtn = _c.querySelector("#set-do-update");
+  const upStatus = _c.querySelector("#set-update-status");
+  const curVer = _c.querySelector("#set-cur-ver");
+  let _updateUrl = "";
+  if (chk) chk.addEventListener("click", async () => {
+    chk.disabled = true; chk.textContent = "확인 중…";
+    if (upStatus) upStatus.style.display = "none";
+    if (doBtn) doBtn.style.display = "none";
+    try {
+      const r = await apiClient.checkUpdate();
+      if (curVer && r && r.current_version) curVer.textContent = r.current_version;
+      if (!r || r.success === false) {
+        if (upStatus) { upStatus.style.display = ""; upStatus.style.color = ""; upStatus.textContent = "확인 실패 — 잠시 후 다시 시도해 주세요"; }
+      } else if (r.update_available && r.download_url) {
+        _updateUrl = r.download_url;
+        if (upStatus) { upStatus.style.display = ""; upStatus.style.color = "var(--accent, #FF8A65)"; upStatus.textContent = `🎉 새 버전 ${r.latest_version} 이 나왔어요 (현재 ${r.current_version})`; }
+        if (doBtn) doBtn.style.display = "";
+      } else {
+        if (upStatus) { upStatus.style.display = ""; upStatus.style.color = ""; upStatus.textContent = `✓ 최신 버전이에요 (${r.current_version || "v1.0.0"})`; }
+      }
+    } catch (e) { if (upStatus) { upStatus.style.display = ""; upStatus.textContent = "확인 실패"; } }
+    chk.disabled = false; chk.textContent = "업데이트 확인";
+  });
+  if (doBtn) doBtn.addEventListener("click", async () => {
+    if (!_updateUrl) return;
+    doBtn.disabled = true; doBtn.textContent = "다운로드 중…";
+    try {
+      const r = await apiClient.doUpdate(_updateUrl);
+      if (r && r.success) { _toast("설치 프로그램을 실행했어요 — 곧 자동으로 업데이트됩니다"); doBtn.textContent = "설치 시작됨"; }
+      else { _toast((r && r.error) || "업데이트 실패"); doBtn.disabled = false; doBtn.textContent = "지금 설치"; }
+    } catch (e) { _toast("업데이트 실패"); doBtn.disabled = false; doBtn.textContent = "지금 설치"; }
+  });
 
   // 캐시 용량 조회 + 비우기
   const sizeEl = _c.querySelector("#set-cache-size");

@@ -21,6 +21,7 @@ body.cbx-local {
   --rail-active-text: #ffffff;        /* 다크 = 흰 포인트 */
   --rail-hover-bg: rgba(255, 255, 255, 0.055);
   --rail-border: rgba(255, 255, 255, 0.08);
+  --gv-cell-bg: #0B1424;              /* 격자 셀 플레이스홀더 (다크=네이비) */
 }
 
 body.cbx-local[data-hub-theme="light"] {
@@ -37,6 +38,7 @@ body.cbx-local[data-hub-theme="light"] {
   --cb-ink: #202124;
   --cb-sub: #5f6368;
   --cb-surface: #f1f3f4;
+  --gv-cell-bg: #e8eaed;              /* 격자 셀 플레이스홀더 (라이트=연회색) */
 }
 
 /* 콘텐츠를 사이드바 폭만큼 밀기 (사이드바 fixed) */
@@ -831,7 +833,7 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 .bx-foot { margin-top: 18px; font-size: 12px; color: var(--rail-sub); }
 
 /* 칸5-S-2: 허브 설정 뷰 (무채색 content-first) */
-.cbx-set-view { padding: 24px 28px 60px; max-width: 720px; }
+.cbx-set-view { padding: 24px 32px 60px; max-width: 1400px; }
 .cbx-set-head { margin-bottom: 18px; }
 .cbx-set-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; color: var(--rail-active-text); }
 .cbx-set-sec { margin-bottom: 22px; }

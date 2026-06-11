@@ -128,7 +128,7 @@
 .gv-cell {
   position: absolute;
   overflow: hidden;
-  background: #0B1424;
+  background: var(--gv-cell-bg, #0B1424);   /* 테마별 플레이스홀더 (라이트=연회색) */
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -186,7 +186,7 @@
 
 /* 영상 sprite 실패 cell — img 숨김, 검정 배경 + ▶ 만 (2026-05-29 fix) */
 .gv-cell.is-video.is-sprite-fail {
-  background: #0B1424;
+  background: var(--gv-cell-bg, #0B1424);
   min-height: 120px;
   display: flex;
   align-items: center;
