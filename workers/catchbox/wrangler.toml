@@ -30,6 +30,8 @@ compatibility_date = "2026-04-29"
 # 라우트 — catchbox.co.kr 메인 도메인만. *.catchbox.co.kr 와일드카드 _제거_ (봇 자석 폐기).
 routes = [
   { pattern = "catchbox.co.kr/*", zone_name = "catchbox.co.kr" },
+  # www → apex 301 (2026-06-11). Worker route 가 www 의 Pages 커스텀도메인보다 우선.
+  { pattern = "www.catchbox.co.kr/*", zone_name = "catchbox.co.kr" },
 ]
 
 # KV 바인딩

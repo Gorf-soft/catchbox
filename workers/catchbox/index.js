@@ -85,6 +85,19 @@ function formatSize(sizeMB) {
   return `${(sizeMB / 1024).toFixed(1)} GB`;
 }
 
+// 🔴 2026-06-11: apex 가 Pages 홈페이지를 _직결_ 서빙 (리다이렉트 0, 단일 정식 도메인).
+//   동적 라우트(api/album/box/og-image)에 안 걸린 GET/HEAD 는 전부 Pages 로 프록시 →
+//   홈페이지 index.html + 자산(favicon/assets/og/privacy/terms/offline)이 catchbox.co.kr 에서 그대로.
+async function proxyToPages(url) {
+  const upstream = `https://catchbox.pages.dev${url.pathname}${url.search}`;
+  try {
+    const r = await fetch(upstream, { cf: { cacheTtl: 300, cacheEverything: true } });
+    return new Response(r.body, { status: r.status, headers: r.headers });
+  } catch (e) {
+    return new Response('Page proxy failed', { status: 502 });
+  }
+}
+
 /**
  * SHA-256 hex hash — Worker 의 register_secret 검증용.
  * PC 측에 raw secret 만 보관, Worker KV 에는 hash 만 저장.
@@ -269,47 +282,19 @@ export default {
     const pathname = url.pathname;
     const method = request.method;
 
-    // 0. 봇 path scanner 즉시 차단 (KV / fetch 비용 0)
+    // 0. www → apex 301 (단일 정식 도메인 catchbox.co.kr — 사용자 결정 2026-06-11).
+    //   광고/SEO 정식 호스트 = apex. www 로 들어온 사람만 1회 redirect (광고는 apex 직결이라 무영향).
+    if (url.hostname === 'www.catchbox.co.kr') {
+      return Response.redirect(`https://catchbox.co.kr${pathname}${url.search}`, 301);
+    }
+
+    // 0-a. 봇 path scanner 즉시 차단 (KV / fetch 비용 0)
     if (isScannerProbe(pathname)) {
       return new Response('Not found', { status: 404 });
     }
 
-    // 0-b. Pages 자산 proxy (2026-05-28 v1).
-    //   backend 가 catchbox.co.kr/expired 등 redirect 사용 중 → Worker route 가
-    //   catchbox.co.kr/* 가로채므로 명시적 화이트리스트로 Pages 자산 응답.
-    //   목적: PC OFF / 만료 / 비밀번호 잘못 / 약관 / 개인정보 페이지 유지.
-    //   확장: Pages 에 새 자산 추가 시 이 화이트리스트에 추가.
-    const PAGES_PROXY_PATHS = new Set([
-      // 안내 페이지
-      '/expired', '/offline', '/privacy', '/terms',
-      '/privacy.html', '/terms.html',
-      // 정적 이미지 자산 (OG fallback 로고 등) — 2026-05-28 v1
-      //   영상/파일/혼합 분기 OG 카드의 og:image 폴백.
-      //   사진 분기는 KV thumb_b64 → /og-image 라우트로 동적 응답.
-      '/og-share.png', '/og.png', '/logo.png', '/favicon.ico',
-    ]);
-    if (PAGES_PROXY_PATHS.has(pathname)) {
-      const upstream = `https://catchbox.pages.dev${pathname}`;
-      try {
-        const r = await fetch(upstream, {
-          cf: { cacheTtl: 300, cacheEverything: true },
-        });
-        // 응답 헤더 유지 (Content-Type 등) — Pages 가 정확한 헤더 보냄
-        return new Response(r.body, { status: r.status, headers: r.headers });
-      } catch (e) {
-        return new Response('Page proxy failed', { status: 502 });
-      }
-    }
-
-    // 1. 메인 페이지
-    if (pathname === '/' || pathname === '') {
-      return new Response(LANDING_HTML, {
-        headers: {
-          'content-type': 'text/html; charset=UTF-8',
-          'cache-control': 'public, max-age=300',
-        },
-      });
-    }
+    // (apex `/` 홈페이지 + 모든 정적 자산 = 맨 아래 catch-all 에서 Pages 로 프록시.
+    //   동적 라우트(register/og-meta/og-image/album/box/probe)를 _먼저_ 매칭한 뒤 폴백.)
 
     // 2. POST /api/register — PC 가 token+IP 등록 (secret 검증)
     if (pathname === '/api/register' && method === 'POST') {
@@ -404,7 +389,7 @@ export default {
     //   edge cache 7일 → 카톡 캐시 7일과 정합, 재요청 시 KV read 0.
     //   썸네일 없으면 404 → 카톡이 og:image fallback (정적 로고) 사용.
     const ogImageMatch = pathname.match(/^\/og-image\/([a-z0-9]+)\/([a-zA-Z0-9_-]+)$/);
-    if (ogImageMatch && method === 'GET') {
+    if (ogImageMatch && (method === 'GET' || method === 'HEAD')) {
       const [, token, key] = ogImageMatch;
       if (!TOKEN_PATTERN.test(token) || !KEY_PATTERN.test(key)) {
         return new Response('Invalid token/key', { status: 400 });
@@ -591,7 +576,13 @@ export default {
       }
     }
 
-    // 6. 그 외 → 404
+    // 6. 그 외 GET/HEAD → Pages 직결 프록시 (홈페이지 `/` + favicon/assets/og/privacy/terms/offline).
+    //   동적 라우트에 안 걸린 정적 요청만 여기 도달. Pages 가 없는 경로는 자체 404 응답.
+    if (method === 'GET' || method === 'HEAD') {
+      return proxyToPages(url);
+    }
+
+    // 7. 그 외 메서드 → 404
     return new Response('Not found', { status: 404 });
   },
 };
