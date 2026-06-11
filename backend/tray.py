@@ -553,7 +553,6 @@ class TrayManager:
                     pystray.Menu(
                         pystray.MenuItem("음악 열기", lambda icon, item: manager._action_open_music()),
                         pystray.MenuItem("재생 / 정지", lambda icon, item: manager._action_toggle_music()),
-                        pystray.MenuItem("음악 끄기", lambda icon, item: manager._action_stop_music()),
                     ),
                 ),
                 pystray.Menu.SEPARATOR,

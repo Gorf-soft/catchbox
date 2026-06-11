@@ -588,8 +588,9 @@
      (미니창은 OS 프레임이라 제목줄 중복). 본체 hub 와 동일 SPA 재사용, 보여주기만 축소. */
   body.mini-chat > header { display: none !important; }
   body.mini-chat .side { display: none !important; }
-  body.mini-chat .body { flex: 1 1 auto; min-height: 0; height: 100vh; }
-  body.mini-chat .main { margin: 0 !important; }
+  /* 🔴 .body 는 grid(side-w + 1fr) — side 숨겨도 컬럼이 남아 main 이 좁은 side-w 칸에 갇힘.
+     1컬럼으로 바꿔 채팅이 풀폭 차지하게. */
+  body.mini-chat .body { grid-template-columns: 1fr !important; }
   /* Phase 6-D9-s (2026-05-25): .chat-main 의 _프레임 노이즈_ 제거.
      app.css 의 `border:1px solid var(--border); border-radius:18px; box-shadow`
      가 트레이 480px 폭 안에서 _또 다른 사각형 프레임_ 을 만들어 흰색 노이즈 선 + fit 손상.
