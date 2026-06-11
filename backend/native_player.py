@@ -155,6 +155,17 @@ def _register_class(hinst):
         return _MPV_CLASS
     try:
         def _wndproc(hwnd, msg, wparam, lparam):
+            # 🔴 2026-06-12: 영상 위 _휠_ = 이전/다음 사진(프론트 nav 신호).
+            #   mpv(임베드 창)는 마우스 입력을 안 받아 mpv WHEEL_UP/DOWN 바인딩이 죽어 있음
+            #   (2026-06-06 확인). 대신 _우리_ 컨테이너 창이 WM_MOUSEWHEEL 을 받으므로
+            #   (Win10+ '비활성 창 스크롤' 기본 ON → 커서 밑 창이 휠 수신) 여기서 가로채
+            #   _nav_request 로 변환. state() 가 읽어 player-state.nav → 프론트 폴링이 실행.
+            if msg == 0x020A:  # WM_MOUSEWHEEL
+                global _nav_request
+                delta = ctypes.c_short((wparam >> 16) & 0xFFFF).value  # HIWORD = 부호있는 델타
+                if delta:
+                    _nav_request = -1 if delta > 0 else 1   # 위로=이전 / 아래로=다음
+                return 0
             return _u32.DefWindowProcW(hwnd, msg, wparam, lparam)
         _wndproc_keepalive = _WNDPROC(_wndproc)   # 🔴 전역 보존 (GC 시 크래시)
         wc = _WNDCLASSEXW()

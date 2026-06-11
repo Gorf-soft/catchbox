@@ -164,31 +164,38 @@
 }
 .fs-video[hidden] { display: none; }
 
-/* ── 좌/우 invisible navigation area (사용자 명시 2026-05-30) ─────
- * "안 보이는 화살표. 영역을 5배 정도 크게 카카오톡 앨범 공유처럼"
- * → 좌/우 30% width, 100% height, _완전 투명_. 클릭/탭만 받음. */
+/* ── 좌/우 floating 화살표 (구글 포토식, 2026-06-12 재설계) ─────
+ * 🔴 옛 구현(30%폭 전체높이 invisible, z-index:30)은 헤더(z-index:20) _위_ 를 덮어
+ *    좌상단 뒤로가기·우상단 기능버튼 클릭을 막던 문제(사용자 지적).
+ * 새: 세로 _중앙_ 의 작은 보이는 버튼. z-index 는 헤더 _아래_ → 헤더 절대 안 가림.
+ *    기본 숨김 → 마우스가 좌/우 30% 존에 있고(.is-hover-prev/next) UI 표시 중일 때만 노출
+ *    → 헤더가 사라질 때 함께 사라짐. (존 판정은 JS mousemove 가 담당.) */
 .fs-arrow {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 30%;
-  height: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
   border: 0;
-  background: transparent;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.42);
+  color: #fff;
+  font-size: 30px;
+  line-height: 1;
   cursor: pointer;
-  z-index: 5;
+  z-index: 15;                 /* 헤더(20) _아래_ → 헤더 클릭 절대 안 막음 */
+  opacity: 0;                  /* 기본 숨김 */
+  pointer-events: none;
+  transition: opacity 0.18s ease, background 0.15s ease;
   -webkit-tap-highlight-color: transparent;
-  /* 아이콘 텍스트 완전 숨김 — element 자체는 살아있고 click 받음 */
-  font-size: 0;
-  color: transparent;
-  padding: 0;
-  transform: none;
 }
-.fs-arrow-prev { left: 0; }
-.fs-arrow-next { right: 0; }
-.fs-arrow:hover, .fs-arrow:active { background: transparent; transform: none; }
+.fs-arrow-prev { left: 16px; }
+.fs-arrow-next { right: 16px; }
+.fs-arrow:hover { background: rgba(0, 0, 0, 0.62); }
 
-/* 헤더 자동 숨김. 화살표는 invisible 항상 클릭 가능 (영역만). */
+/* 헤더 자동 숨김. */
 .view-container.is-fullscreen .fs-header {
   opacity: 0;
   pointer-events: none;
@@ -197,10 +204,11 @@
   opacity: 1;
   pointer-events: auto;
 }
-.fs-arrow {
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  z-index: 30 !important;
+/* 화살표 = UI(헤더) 표시 중 + 마우스가 해당 30% 존에 있을 때만 노출 (헤더와 함께 사라짐). */
+.view-container.is-fullscreen.is-ui-visible.is-hover-prev .fs-arrow-prev,
+.view-container.is-fullscreen.is-ui-visible.is-hover-next .fs-arrow-next {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* 게스트 회전/풀스크린 버튼 — 기본 숨김. cbx-box(게스트 박스)에서만 노출(box-adapter).

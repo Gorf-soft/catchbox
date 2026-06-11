@@ -1469,12 +1469,13 @@ function _showUiAutoHide() {
   // 2026-06-02 사용자: 헤더 기본 숨김 + 마우스 hover 시 표시, 무동작 2.5초 후 자동숨김
   //   (영상플레이어식 — show-on-move + idle-hide. 옛 toggle-on-move 버그와 다름.)
   _hideTimer = setTimeout(() => {
-    if (_container) _container.classList.remove("is-ui-visible");
+    // 헤더 숨길 때 화살표 hover 존 클래스도 같이 정리(헤더와 함께 사라짐).
+    if (_container) _container.classList.remove("is-ui-visible", "is-hover-prev", "is-hover-next");
   }, 2500);
 }
 function _hideUi() {
   clearTimeout(_hideTimer);
-  _container?.classList.remove("is-ui-visible");
+  _container?.classList.remove("is-ui-visible", "is-hover-prev", "is-hover-next");
 }
 function _toggleUiPersistent() {
   if (!_container) return;
@@ -1784,9 +1785,17 @@ export const fullscreenView = {
     // 2026-06-02 (사용자): 마우스 움직이면 헤더 표시 + 무동작 2.5초 후 자동숨김 (PC 전용).
     //   🔴 터치 직후 합성 mousemove(≈800ms 내) 는 무시 → 헤더 깜빡임 버그 차단.
     const fsRoot = container.querySelector(".fs-root");
-    if (fsRoot) fsRoot.addEventListener("mousemove", () => {
+    if (fsRoot) fsRoot.addEventListener("mousemove", (e) => {
       if (Date.now() - _lastTouchTs < 800) return;   // 터치 합성 이벤트 차단
       _showUiAutoHide();
+      // 🔴 2026-06-12: 구글 포토식 화살표 — 마우스가 좌/우 30% 존에 있을 때 해당 화살표 노출.
+      //   (CSS 가 .is-hover-prev/next + .is-ui-visible 둘 다일 때만 표시 → 헤더와 함께 사라짐.)
+      //   메뉴를 토글하지 _않고_ 클래스만 바꿈(옛 'mousemove=toggle' 버그와 무관).
+      if (!_container || _photos.length < 2) return;
+      const r = stage.getBoundingClientRect();
+      const x = r.width ? (e.clientX - r.left) / r.width : 0.5;
+      _container.classList.toggle("is-hover-prev", x < 0.30);
+      _container.classList.toggle("is-hover-next", x > 0.70);
     });
 
     // ── 키보드 ─────────────────────────────────────────────
