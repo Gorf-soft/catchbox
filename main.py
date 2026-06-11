@@ -2612,7 +2612,7 @@ def _build_chat_window():
         x = y = None
     return webview.create_window(
         title="CatchBox 채팅",
-        url=f"http://127.0.0.1:{port}/tray-view",
+        url=f"http://127.0.0.1:{port}/tray-view?mini=chat",   # 🔴 채팅만(사이드바·중복헤더 숨김)
         width=W, height=H, x=x, y=y,
         min_size=(360, 520), frameless=False, resizable=True, on_top=False,
         background_color="#000000",
@@ -2733,11 +2733,16 @@ def _tray_open_chat():
 
 # ── 트레이 '음악플레이어' 서브메뉴 콜백 ──
 def _tray_open_music():
-    """음악 미니창 열기 (bridge 재사용)."""
-    try:
-        _v4_bridge.open_music_window()
-    except Exception:
-        logger.debug("[music] tray open failed", exc_info=True)
+    """음악 미니창 열기. 🔴 2026-06-12 먹통 fix: standby(webview.start 안 도는 중)에서 직접
+       create_window 하면 'Main window failed to start' 먹통 → gui_alive 면 직접, 아니면 슈퍼바이저."""
+    if _gui_alive():
+        try:
+            _v4_bridge.open_music_window()
+            return
+        except Exception:
+            logger.debug("[music] direct open failed → supervisor", exc_info=True)
+    app_state.open_target = "music"
+    app_state.open_request.set()
 
 def _tray_toggle_music():
     """재생/정지 토글 (백그라운드 mpv)."""
@@ -3655,6 +3660,12 @@ def start():
         app_state.open_target = "hub"
         if target == "chat":
             _make_chat_window()
+        elif target == "music":
+            try:
+                _v4_bridge.open_music_window()   # 음악 미니창만 단독(standby → 슈퍼바이저 경로)
+            except Exception:
+                logger.exception("[supervisor] music window 생성 실패")
+                _make_hub_window()               # 실패 시 hub 폴백
         else:
             _make_hub_window()
         webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)

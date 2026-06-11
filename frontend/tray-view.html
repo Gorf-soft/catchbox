@@ -584,6 +584,12 @@
     flex-direction: column;
     min-height: 0;
   }
+  /* 🔴 2026-06-12: 트레이 미니 채팅창(?mini=chat) — 채팅 페인만. 사이드바·커스텀헤더 숨김
+     (미니창은 OS 프레임이라 제목줄 중복). 본체 hub 와 동일 SPA 재사용, 보여주기만 축소. */
+  body.mini-chat > header { display: none !important; }
+  body.mini-chat .side { display: none !important; }
+  body.mini-chat .body { flex: 1 1 auto; min-height: 0; height: 100vh; }
+  body.mini-chat .main { margin: 0 !important; }
   /* Phase 6-D9-s (2026-05-25): .chat-main 의 _프레임 노이즈_ 제거.
      app.css 의 `border:1px solid var(--border); border-radius:18px; box-shadow`
      가 트레이 480px 폭 안에서 _또 다른 사각형 프레임_ 을 만들어 흰색 노이즈 선 + fit 손상.
@@ -3497,6 +3503,16 @@
       }
     });
   });
+
+  // 🔴 2026-06-12: 트레이 미니 채팅창 (?mini=chat) — 채팅 _페인만_ + 사이드바·커스텀헤더 숨김.
+  //   본체와 동일 SPA 재사용하되, 미니창은 OS 프레임이라 커스텀 헤더 중복 → 숨김. (사용자 요청)
+  try {
+    if (new URLSearchParams(location.search).get("mini") === "chat") {
+      document.body.classList.add("mini-chat");
+      var _navChat = document.querySelector('.nav-item[data-pane="chat"]');
+      if (_navChat) _navChat.click();
+    }
+  } catch (e) {}
 
   // ───── Phase 6-D4 (2026-05-24): 설정 pane — 옛 V4.Settings _패턴 그대로_ 이식 ─────
   //   사용자: "오류가 너무 많아서 2시간 넘게 고생한 기억" → 옛 패턴 _그대로_ 가져옴.
