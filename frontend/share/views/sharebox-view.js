@@ -34,31 +34,17 @@ function _toast(msg) {
   t._timer = setTimeout(() => t.classList.remove("show"), 1600);
 }
 
-async function _render() {
-  if (!_container) return;
-  let data = { shares: [] };
-  try { data = await apiClient.listShares(); }
-  catch (e) { console.warn("[sharebox] load failed", e); }
-  const all = (data && data.shares) || [];
-  // 탭 필터 (공개여부로 분리 — 구글식). all=전부 / mine=비공개 manual / auto=하이라이트 / pub=공개.
-  const f = {
-    all: () => true,
-    mine: s => !s.isAuto && !s.isPublic,
-    auto: s => !!s.isAuto,
-    pub: s => !!s.isPublic,
-  };
-  const cnt = k => all.filter(f[k]).length;
-  const shares = all.filter(f[_tab] || f.all);
-
-  const cards = shares.map(s => {
-    const pub = !!s.isPublic;
-    const badges = `${s.count}개${pub ? " · 🌐 공개" : ""}${s.hasPassword ? " · 🔒" : ""}${s.allowUpload ? " · 📤" : ""}`;
-    // 카드 전체에 데이터 부착 → 클릭(열기)·⋮메뉴 모두 여기서 읽음 (기존 핸들러 그대로 재사용).
-    return `
-    <div class="sb-card${pub ? " is-public" : ""}" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}"
-         data-pub="${pub ? 1 : 0}" data-haspw="${s.hasPassword ? 1 : 0}" data-upload="${s.allowUpload ? 1 : 0}" data-auto="${s.isAuto ? 1 : 0}">
+// 🔴 2026-06-11 #4: 사진 메뉴의 _가상_ 하이라이트(getHighlights/getMemories)도 공유박스에 모음.
+//   하이라이트는 클릭 전엔 실제 share 가 없어(클릭 시 /highlight-share 로 생성) listShares 에 안 잡힘.
+//   → 여기서 가상 스토리를 직접 불러와 '하이라이트' 탭에 표시. 클릭=사진 메뉴와 _똑같이_ materialize→새창.
+function _shareCardHtml(s) {
+  const pub = !!s.isPublic;
+  const badges = `${s.count}개${pub ? " · 🌐 공개" : ""}${s.hasPassword ? " · 🔒" : ""}${s.allowUpload ? " · 📤" : ""}`;
+  return `
+    <div class="sb-card${pub ? " is-public" : ""}" data-kind="share" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}"
+         data-pub="${pub ? 1 : 0}" data-haspw="${s.hasPassword ? 1 : 0}" data-upload="${s.allowUpload ? 1 : 0}">
       <button class="sb-cover" type="button" aria-label="${_esc(s.name)} 열기">
-        ${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : `<span>${s.isAuto ? "✨" : "📦"}</span>`}
+        ${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : `<span>📦</span>`}
         ${pub ? `<span class="sb-cover-badge" title="외부 공개">🌐</span>` : ""}
       </button>
       <div class="sb-cardfoot">
@@ -69,12 +55,84 @@ async function _render() {
         <button class="sb-menu-btn" type="button" aria-label="더보기">⋮</button>
       </div>
     </div>`;
-  }).join("");
+}
+function _hlCardHtml(c) {
+  const cover = c.coverId != null ? `/api/main/thumb?id=${c.coverId}&size=preview` : "";
+  // data-id/key 는 아직 없음(클릭/메뉴 시 materialize 로 채움). 항목 id 는 data-ids 에 보관.
+  return `
+    <div class="sb-card sb-card-hl" data-kind="hl" data-story="${_esc(c.storyId)}" data-name="${_esc(c.name)}"
+         data-ids="${_esc(JSON.stringify(c.ids || []))}">
+      <button class="sb-cover" type="button" aria-label="${_esc(c.name)} 열기">
+        ${cover ? `<img src="${cover}" alt="" loading="lazy" onerror="this.style.opacity=0">` : `<span>✨</span>`}
+        <span class="sb-cover-badge" title="자동 하이라이트">✨</span>
+      </button>
+      <div class="sb-cardfoot">
+        <div class="sb-cardinfo">
+          <div class="sb-name">${_esc(c.name)}</div>
+          <div class="sb-meta">✨ 하이라이트 ${c.count}장</div>
+        </div>
+        <button class="sb-menu-btn" type="button" aria-label="더보기">⋮</button>
+      </div>
+    </div>`;
+}
+
+// 사진 메뉴와 _똑같은_ 하이라이트를 받음: 촬영일(view=taken) 월별 스토리 + 회상 카드.
+//   apiClient.getHighlights()는 stale _filter(삭제함 등 갔다오면 trash) 의존 → 명시 파라미터로 직접 fetch.
+async function _fetchStories() {
+  const stories = [];
+  try {
+    const r = await fetch("/api/main/highlights?type=media&view=taken", { cache: "no-store" });
+    const j = await r.json();
+    (j.groups || []).forEach(g => (g.stories || []).forEach(s => stories.push(s)));
+  } catch (_) {}
+  try {
+    const r = await fetch("/api/main/memories", { cache: "no-store" });
+    const j = await r.json();
+    (j.cards || []).forEach(c => stories.push(c));
+  } catch (_) {}
+  return stories;
+}
+
+async function _render() {
+  if (!_container) return;
+  let shareCards = [], hlCards = [];
+  try {
+    const [sd, stories] = await Promise.all([
+      Promise.resolve(apiClient.listShares?.()).catch(() => ({ shares: [] })),
+      _fetchStories(),
+    ]);
+    // 실제 share: 자동(isAuto)은 제외 — 가상 스토리로 대표 표시(중복 방지). 수동(내박스·공개)만.
+    shareCards = (((sd && sd.shares) || []).filter(s => !s.isAuto))
+      .map(s => ({ ...s, isPublic: !!s.isPublic }));
+    // 가상 하이라이트 스토리(월별 + 회상), id 중복 제거.
+    const seen = new Set();
+    for (const s of stories) {
+      if (!s || s.id == null || seen.has(s.id)) continue;
+      seen.add(s.id);
+      hlCards.push({
+        storyId: String(s.id), name: s.title || "하이라이트",
+        count: s.count || (s.itemIds ? s.itemIds.length : 0),
+        coverId: (s.coverIds && s.coverIds[0]) != null ? s.coverIds[0] : null,
+        ids: s.itemIds || [],
+      });
+    }
+  } catch (e) { console.warn("[sharebox] load failed", e); }
+
+  // 탭별 목록 (구글식). 모두=하이라이트+수동 / 내박스=비공개 수동 / 하이라이트=가상 전부 / 공유박스=공개 수동.
+  const lists = {
+    all:  [...hlCards.map(c => ["hl", c]), ...shareCards.map(s => ["share", s])],
+    mine: shareCards.filter(s => !s.isPublic).map(s => ["share", s]),
+    auto: hlCards.map(c => ["hl", c]),
+    pub:  shareCards.filter(s => s.isPublic).map(s => ["share", s]),
+  };
+  const cnt = k => lists[k].length;
+  const list = lists[_tab] || lists.all;
+  const cards = list.map(([kind, c]) => kind === "hl" ? _hlCardHtml(c) : _shareCardHtml(c)).join("");
 
   const emptyMsg = {
-    auto: "자동 하이라이트가 아직 없어요.<br>사진 타임라인의 <b>추억 카드</b>를 열면 여기 모여요.",
+    auto: "자동 하이라이트가 아직 없어요.<br>사진이 쌓이면 캐치박스가 알아서 묶어줘요.",
     pub: "외부 공개된 박스가 없어요.<br>박스의 <b>⋮ → 공개로</b> 로 외부 인터넷에 열 수 있어요.",
-    mine: "비공개 박스가 없어요.<br>사진·파일에서 <b>＋담기</b>로 만들어보세요.",
+    mine: "비공개 박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.",
     all: "아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.",
   }[_tab] || "아직 없어요.";
 
@@ -88,7 +146,6 @@ async function _render() {
         <button class="sb-tab${_tab === "pub" ? " on" : ""}" data-tab="pub" type="button">🌐 공유박스 ${cnt("pub")}</button>
       </div>
       <div class="sb-grid">${cards || `<div class="sb-empty">${emptyMsg}</div>`}</div>
-      <div class="sb-foot">🔒 비공개 = 같은 Wi-Fi 에서만 · 🌐 공개 = 외부 인터넷에서도 열려요 · 삭제해도 원본은 그대로.</div>
     </div>`;
   _bind();
   _container.querySelectorAll(".sb-tab").forEach(b =>
@@ -302,11 +359,41 @@ function _openSettings(id, name, hasPw, allowUpload) {
   });
 }
 
+// 스토리당 고정 hl_ 키로 _실제_ 공유박스 생성(idempotent). 카드 dataset 에 id/key 채움.
+async function _materializeHl(card) {
+  const d = card.dataset;
+  if (d.key) return d.key;
+  let ids = [];
+  try { ids = JSON.parse(d.ids || "[]"); } catch (_) {}
+  try {
+    const r = await (await fetch("/api/main/highlight-share", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ storyId: d.story, name: d.name, ids }),
+    })).json();
+    if (r && r.ok && r.key) { d.key = r.key; if (r.id != null) d.id = String(r.id); return r.key; }
+  } catch (_) {}
+  return null;
+}
+// 하이라이트 카드 열기 = 사진 메뉴 _hlOpen 과 _동일_ (materialize → 박스 새창).
+async function _hlOpenCard(card) {
+  const key = await _materializeHl(card);
+  if (!key) { _toast("이 하이라이트를 열 수 없어요"); return; }
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.open_box_window) {
+      window.pywebview.api.open_box_window(key);
+    } else {
+      window.open(`/box/${encodeURIComponent(key)}`, "cbxBox", "width=1100,height=820");
+    }
+  } catch (_) {}
+}
+
 function _bind() {
   if (!_container) return;
-  // 표지 클릭 = 박스(앨범) _새창_ 으로 열기 (구글 포토식). 게스트 박스 라우트 재사용.
+  // 표지 클릭 = 박스(앨범) _새창_ 으로 열기 (구글 포토식). hl=materialize 후 열기 / share=박스 라우트.
   _container.querySelectorAll(".sb-card .sb-cover").forEach(b => b.addEventListener("click", () => {
-    const key = b.closest(".sb-card")?.dataset.key;
+    const card = b.closest(".sb-card"); if (!card) return;
+    if (card.dataset.kind === "hl") { _hlOpenCard(card); return; }
+    const key = card.dataset.key;
     if (key) { try { window.open("/box/" + encodeURIComponent(key), "_blank"); } catch (_) {} }
   }));
   // ⋮ 더보기 = 카드 액션 메뉴 (공개로/링크/QR/설정/이름변경/삭제 — _기존 로직 그대로_).
@@ -320,24 +407,31 @@ function _openCardMenu(card) {
   if (!card) return;
   document.querySelectorAll(".sb-menu").forEach(el => el.remove());
   const d = card.dataset;
+  const isHl = d.kind === "hl";
   const pub = d.pub === "1";
   const menu = document.createElement("div");
   menu.className = "sb-menu";
-  menu.innerHTML =
-    `<button data-a="vis">${pub ? "🔒 비공개로 전환" : "🌐 공개로 전환"}</button>` +
-    `<button data-a="copy">🔗 링크 복사</button>` +
-    `<button data-a="qr">📱 QR 코드</button>` +
-    `<button data-a="set">⚙️ 설정 (비번·올리기)</button>` +
-    `<button data-a="rename">✏️ 이름 변경</button>` +
-    `<button data-a="del" class="sb-menu-del">🗑️ 삭제</button>`;
+  // 하이라이트(자동)는 공유/링크만 — 이름변경·삭제·설정은 메타로 자동 재생성돼 의미 없음.
+  menu.innerHTML = isHl
+    ? `<button data-a="vis">🌐 공개로 전환</button>` +
+      `<button data-a="copy">🔗 링크 복사</button>` +
+      `<button data-a="qr">📱 QR 코드</button>`
+    : `<button data-a="vis">${pub ? "🔒 비공개로 전환" : "🌐 공개로 전환"}</button>` +
+      `<button data-a="copy">🔗 링크 복사</button>` +
+      `<button data-a="qr">📱 QR 코드</button>` +
+      `<button data-a="set">⚙️ 설정 (비번·올리기)</button>` +
+      `<button data-a="rename">✏️ 이름 변경</button>` +
+      `<button data-a="del" class="sb-menu-del">🗑️ 삭제</button>`;
   card.appendChild(menu);
   const close = () => { menu.remove(); document.removeEventListener("click", onDoc, true); document.removeEventListener("keydown", onKey, true); };
   const onDoc = (e) => { if (!menu.contains(e.target) && !e.target.closest(".sb-menu-btn")) close(); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   setTimeout(() => { document.addEventListener("click", onDoc, true); document.addEventListener("keydown", onKey, true); }, 0);
-  menu.addEventListener("click", (e) => {
+  menu.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]"); if (!a) return;
     e.stopPropagation(); const act = a.dataset.a; close();
+    // hl 은 id/key 가 아직 없음 → materialize 로 실제 share 생성 후 _기존 핸들러 그대로_.
+    if (isHl) { if (!(await _materializeHl(card))) { _toast("처리 실패"); return; } }
     if (act === "vis") _actVisibility(d.id, d.key, d.name, pub);
     else if (act === "copy") _actCopy(d.key);
     else if (act === "qr") _openQr(d.key, d.name);
