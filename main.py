@@ -2717,14 +2717,15 @@ def _make_chat_window():
         global _chat_window
         _chat_window = None
     # 🔴 매 load 마다 drop 핸들러 재바인딩(splash→앱 document 교체로 사라짐).
-    #   tray-view = split_mode=True (드롭 → 액션시트: 사진/파일 보내기). + V4 win-btn 바인딩.
+    #   채팅 미니창 = split_mode=False (드롭 → 채팅에 바로 첨부/전송, /api/pc-to-mobile/drop-paths).
+    #   split_mode=True 는 옛 액션시트(폰으로 보내기/공유링크)라 채팅창엔 부적합. + V4 win-btn 바인딩.
     def _on_chat_loaded():
         try:
             win.evaluate_js(_V4_BIND_JS)
         except Exception:
             pass
         try:
-            _bind_pywebview_dom_drop_handlers(win, split_mode=True)
+            _bind_pywebview_dom_drop_handlers(win, split_mode=False)
         except Exception:
             logger.debug("[chat] drop rebind failed", exc_info=True)
     try:
