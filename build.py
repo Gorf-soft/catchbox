@@ -99,6 +99,8 @@ def build():
         ICON_PATH,
         # 🔴 2026-06-02: 영상 썸네일/변환 — Phase D 라이브 기능 (ffmpeg.exe 필수).
         ROOT_DIR / "ffmpeg" / "bin" / "ffmpeg.exe",
+        # 🔴 2026-06-11: 네이티브 영상 재생 (libmpv). 없으면 transcode 폴백으로 조용히 빠짐.
+        ROOT_DIR / "mpv" / "libmpv-2.dll",
     ]
     _missing = [p for p in _add_data_files if not p.exists()]
     if _missing:
@@ -154,10 +156,14 @@ def build():
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
         # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite/포스터.
-        #   bin/ 통째 번들 = ffmpeg.exe(필수) + ffprobe.exe(영상 메타 1순위 경로, 각 ~97MB).
-        #   🔴 ffprobe 는 _ffprobe_meta 의 1순위(코덱/길이/해상도). 없는 환경은 `ffmpeg -i`
-        #   stderr-parse 폴백으로 동작은 하나, 번들 시 영상 메타 신뢰도↑. (2026-06-11 주석 교정)
-        f"--add-data={ROOT_DIR / 'ffmpeg' / 'bin'};ffmpeg/bin",
+        #   🔴 2026-06-11 다이어트: ffprobe.exe(97MB) _제외_ — 영상 메타는 (1)mpv probe_meta
+        #   (exif_backfill, 회전보정까지) (2)`ffmpeg -i` stderr-parse 폴백으로 충분. ffprobe
+        #   1순위 경로(_ffprobe_meta)는 None-safe라 미번들 시 자동 폴백. ffmpeg.exe만 번들.
+        f"--add-data={ROOT_DIR / 'ffmpeg' / 'bin' / 'ffmpeg.exe'};ffmpeg/bin",
+        # 🔴 2026-06-11: libmpv 번들 누락 버그 수정 — native_player 가 _internal/mpv/
+        #   libmpv-2.dll 을 찾는데(frozen=_MEIPASS/mpv) 빌드에 안 담겨 _빌드 시 네이티브
+        #   재생이 죽고 transcode 폴백_으로 빠지던 문제. (dev는 루트 mpv/ 찾아 정상이라 숨었음.)
+        f"--add-data={ROOT_DIR / 'mpv'};mpv",
         # hidden imports — 런타임 동적 import
         "--hidden-import=pystray",
         "--hidden-import=pystray._win32",

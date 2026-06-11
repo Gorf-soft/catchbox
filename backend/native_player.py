@@ -114,6 +114,11 @@ SWP_ASYNCWINDOWPOS = 0x4000   # 🔴 교차-스레드 SetWindowPos 가 _블록 �
 
 
 def _mpv_dll_dir() -> Path:
+    # 🔴 2026-06-11: frozen(빌드) = _MEIPASS/mpv (build.py --add-data mpv;mpv).
+    #   dev = 소스 루트/mpv. (옛 __file__.parent.parent 는 frozen 에서 _internal/backend
+    #   기준이라 경로가 어긋났음 → 번들돼도 못 찾던 잠재 버그까지 차단.)
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "mpv"
     return Path(__file__).resolve().parent.parent / "mpv"
 
 

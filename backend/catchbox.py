@@ -1497,11 +1497,6 @@ def _ffmpeg_path() -> str | None:
     return _find_bundled_binary("ffmpeg")
 
 
-def _ffprobe_path() -> str | None:
-    """catchbox 내부 호환 wrapper — 번들 ffmpeg/bin/ffprobe.exe 또는 PATH."""
-    return _find_bundled_binary("ffprobe")
-
-
 # duration sanity upper bound: 7 days (604800s)
 _MAX_SANE_DURATION = 7 * 24 * 60 * 60
 
@@ -1540,67 +1535,6 @@ def _touch_thumb_if_stale(thumb_path: Path, now: float | None = None) -> None:
     except OSError:
         # stat/utime 실패는 조용히 무시 (prune 이 다음 주기에 처리)
         pass
-
-
-def _probe_duration_seconds(video_path: Path, timeout: float = 2.0) -> float | None:
-    """
-    ffprobe 로 영상 길이(초)를 조회한다. 실패/타임아웃/비정상 값은 None.
-
-    - NaN / inf / 음수 / 0 → None
-    - 7일 초과(_MAX_SANE_DURATION) → None (메타데이터 오류로 간주)
-    - timeout 기본 2.0s — 품질 향상용이므로 워커를 오래 점유하지 않는다.
-    """
-    ffprobe = _ffprobe_path()
-    if not ffprobe:
-        return None
-    if not video_path.is_file():
-        return None
-
-    cmd = [
-        ffprobe,
-        "-v", "error",
-        "-show_entries", "format=duration",
-        "-of", "default=nw=1:nk=1",
-        str(video_path),
-    ]
-    # 2026-05-13: BELOW_NORMAL_PRIORITY_CLASS — 사용자 UI 인터랙션 우선.
-    #   CREATE_NO_WINDOW (0x08000000) + BELOW_NORMAL_PRIORITY_CLASS (0x00004000) = 0x08004000
-    _BG_FLAGS = (0x08000000 | 0x00004000) if os.name == "nt" else 0
-    try:
-        proc = subprocess.run(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=timeout,
-            creationflags=_BG_FLAGS,
-        )
-    except subprocess.TimeoutExpired:
-        logger.debug(f"[catchbox] ffprobe timeout: {video_path}")
-        return None
-    except Exception as e:
-        logger.debug(f"[catchbox] ffprobe exec failed: {e}")
-        return None
-
-    if proc.returncode != 0:
-        return None
-
-    raw = (proc.stdout or b"").decode("utf-8", errors="ignore").strip()
-    if not raw:
-        return None
-    try:
-        dur = float(raw)
-    except ValueError:
-        return None
-
-    if not math.isfinite(dur):
-        return None
-    if dur <= 0:
-        return None
-    if dur > _MAX_SANE_DURATION:
-        logger.debug(f"[catchbox] ffprobe duration out of sane range: {dur} ({video_path})")
-        return None
-    return dur
 
 
 # 2026-05-14 (FAST-SEEK v1.1): _file_item 이 manager 없이도 codec sidecar 조회 가능하도록

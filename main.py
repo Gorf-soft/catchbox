@@ -133,8 +133,12 @@ _file_handler.setFormatter(_log_formatter)
 # StreamHandler 가 None 에 write 시도 → Windows 가 AllocConsole 자동 호출 → cmd 창
 # 잠깐 등장 (특히 두 번째 인스턴스 `--share` IPC stub). 콘솔 핸들 _실제로 있을 때만_
 # StreamHandler 등록.
+# 🔴 2026-06-11: frozen(--windowed) 은 콘솔이 없고 stderr 가 _reconfigure 없는 cp949
+#   스트림_ → StreamHandler 가 em-dash(—) 등 로그를 cp949 인코딩하다 크래시(스레드 사망,
+#   false "HEIC 등록 실패", CRITICAL 폭주). 빌드는 utf-8 파일 핸들러로 충분하므로 콘솔
+#   핸들러는 _dev 전용_. (빌드 검증으로 실측한 버그 — 빌드앱 catchbox.log cp949 에러.)
 _handlers = [_file_handler]
-if sys.stderr is not None and hasattr(sys.stderr, "write"):
+if not getattr(sys, "frozen", False) and sys.stderr is not None and hasattr(sys.stderr, "write"):
     try:
         # write 가능한지 실제 테스트 (속성만 있고 None 인 경우 방지)
         sys.stderr.write("")
