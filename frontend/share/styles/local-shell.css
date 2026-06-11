@@ -434,36 +434,34 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 
 /* ── 공유박스 담기 (cart) — 2026-06-02 칸2 ── */
 /* 하단 플로팅 바 (담은 게 있을 때만) */
+/* 🔴 2026-06-12 재설계: 회색 투명 바 + 무채색 통일 아이콘 (옛 반전 스낵바+컬러이모지 폐기). */
 #cbx-cart-bar {
   /* 🔴 바닥에 붙임(2026-06-06) — 영상 풀스크린에서 mpv 가 안 덮는 하단 띠(≤56px)에 들어가
      영상이 보이면서 선택 토스트도 보이게. 높이도 낮춰 그 띠 안에 맞춤. */
   position: fixed; left: 50%; bottom: 6px;
   transform: translateX(-50%) translateY(16px);
-  display: none; align-items: center; gap: 12px;
-  background: var(--rail-active-text); color: var(--rail-bg);   /* 반전 스낵바 = 눈에 띔 */
-  padding: 4px 8px 4px 16px; border-radius: 999px;
-  box-shadow: 0 8px 28px rgba(0,0,0,0.38); z-index: 1150;
+  display: none; align-items: center; gap: 4px;
+  background: rgba(34, 35, 40, 0.82);                 /* 회색 투명 */
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.92);
+  padding: 4px 10px; border-radius: 999px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.34); z-index: 1150;
   opacity: 0; transition: opacity .18s ease, transform .18s ease;
 }
 #cbx-cart-bar.show { display: flex; opacity: 1; transform: translateX(-50%) translateY(0); }
-.cbx-cart-count { font-size: 14px; font-weight: 600; }
-.cbx-cart-acts { display: flex; gap: 6px; }
-.cbx-cart-clear, .cbx-cart-make {
-  border: 0; cursor: pointer; border-radius: 999px; font-size: 13px; padding: 6px 14px;
-}
-.cbx-cart-clear { background: transparent; color: var(--rail-bg); opacity: 0.65; }
-.cbx-cart-clear:hover { opacity: 1; }
-.cbx-cart-make { background: var(--rail-bg); color: var(--rail-active-text); font-weight: 700; }   /* 주 버튼 */
-
-/* 보조 동사 = 구분선 뒤 약하게 (다운로드/삭제). 삭제는 hover 시에만 빨강 → 오발 방지. */
-.cbx-cart-sep { width: 1px; height: 22px; background: var(--rail-bg); opacity: 0.22; margin: 0 2px; }
+.cbx-cart-count { font-size: 14px; font-weight: 600; color: rgba(255,255,255,0.95);
+  margin: 0 6px; white-space: nowrap; }
+.cbx-cart-acts { display: flex; gap: 2px; }
+/* 모든 액션 = _동일 크기·무채색_ 아이콘 버튼 (X · + · ★ · 🗑 통일). */
 .cbx-cart-icon {
-  border: 0; cursor: pointer; border-radius: 999px; font-size: 14px; line-height: 1; padding: 0;
-  width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; color: var(--rail-bg); opacity: 0.6; transition: opacity .12s, background .12s;
+  border: 0; cursor: pointer; border-radius: 50%; padding: 0;
+  width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: rgba(255, 255, 255, 0.82);
+  transition: background .12s ease, color .12s ease;
 }
-.cbx-cart-icon:hover { opacity: 1; background: rgba(127,127,127,0.20); }
-.cbx-cart-trash:hover { background: #e81123; color: #fff; opacity: 1; }   /* 삭제만 hover=빨강 경고색 */
+.cbx-cart-icon svg { display: block; }
+.cbx-cart-icon:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.cbx-cart-trash:hover { background: rgba(232, 17, 35, 0.85); color: #fff; }   /* 삭제만 hover=빨강 경고 */
 
 /* 공유박스 만들기 모달 + 확인창 + 저장공간 패널(공용) */
 #cbx-share-modal, #cbx-confirm-modal, #cbx-storage-modal {

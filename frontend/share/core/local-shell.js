@@ -70,21 +70,26 @@ function _installShareCartBar() {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "cbx-cart-bar";
+    // 🔴 2026-06-12 재설계: 회색 투명 바 + _무채색 SVG 아이콘 통일_ (옛 텍스트버튼+컬러이모지 혼재 폐기).
+    //   X(선택해제) | N개 선택 | +(공유박스 만들기) | ★(즐겨찾기) | 🗑(삭제함). 다운로드는 제거.
+    const _ico = {
+      close: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M18.3 5.71L12 12.01 5.7 5.7 4.29 7.11l6.3 6.3-6.3 6.3 1.41 1.41 6.3-6.3 6.3 6.3 1.41-1.41-6.3-6.3 6.3-6.3z"/></svg>',
+      plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
+      star: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>',
+      trash: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zm3-9h2v7H9zm4 0h2v7h-2zM15.5 4l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
+    };
     bar.innerHTML =
-      `<span class="cbx-cart-count">✓ <b>0</b>개 선택</span>` +
+      `<button class="cbx-cart-icon cbx-cart-clear" type="button" aria-label="선택 해제" title="선택 해제">${_ico.close}</button>` +
+      `<span class="cbx-cart-count"><b>0</b>개 선택</span>` +
       `<div class="cbx-cart-acts">` +
-        `<button class="cbx-cart-clear" type="button">선택 해제</button>` +
-        `<button class="cbx-cart-make" type="button">공유박스 만들기</button>` +
-        `<span class="cbx-cart-sep" aria-hidden="true"></span>` +
-        `<button class="cbx-cart-icon cbx-cart-fav" type="button" aria-label="즐겨찾기에 추가" title="즐겨찾기에 추가">⭐</button>` +
-        `<button class="cbx-cart-icon cbx-cart-download" type="button" aria-label="다운로드 폴더로 저장" title="다운로드 폴더로 저장">⬇</button>` +
-        `<button class="cbx-cart-icon cbx-cart-trash" type="button" aria-label="삭제함으로 이동" title="삭제함으로 이동">🗑</button>` +
+        `<button class="cbx-cart-icon cbx-cart-make" type="button" aria-label="공유박스 만들기" title="공유박스 만들기">${_ico.plus}</button>` +
+        `<button class="cbx-cart-icon cbx-cart-fav" type="button" aria-label="즐겨찾기에 추가" title="즐겨찾기에 추가">${_ico.star}</button>` +
+        `<button class="cbx-cart-icon cbx-cart-trash" type="button" aria-label="삭제함으로 이동" title="삭제함으로 이동">${_ico.trash}</button>` +
       `</div>`;
     document.body.appendChild(bar);
     bar.querySelector(".cbx-cart-clear").addEventListener("click", () => shareCart.clear());
     bar.querySelector(".cbx-cart-make").addEventListener("click", () => _openShareCreate());
     bar.querySelector(".cbx-cart-fav").addEventListener("click", _bulkFavorite);
-    bar.querySelector(".cbx-cart-download").addEventListener("click", _openDownloadDialog);
     bar.querySelector(".cbx-cart-trash").addEventListener("click", _bulkTrash);
   }
   const countEl = bar.querySelector(".cbx-cart-count b");
