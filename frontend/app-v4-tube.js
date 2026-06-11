@@ -1412,6 +1412,9 @@
         console.warn('[Tube] loadTimeline failed:', e);
         // 실패 시 기존 온보딩만 (fallback)
         if (typeof _renderOnboarding === 'function') _renderOnboarding();
+      } finally {
+        // 🔴 2026-06-12: 로드 완료 표식 — CSS 가 이 클래스 전엔 빈 상태(QR) 숨김 → 번쩍임 제거.
+        try { body.classList.add('chat-loaded'); } catch (_) {}
       }
     };
 

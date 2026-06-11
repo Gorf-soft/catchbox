@@ -100,12 +100,11 @@ function _tuneIframeDoc() {
         // 영상 인라인 플레이어 — 첫 프레임 썸네일 + 클릭 재생 (2026-06-05)
         '.pane[data-pane="chat"] .tl-thumb-grid.single .tl-thumb-cell:has(video){aspect-ratio:auto!important;}' +
         '.pane[data-pane="chat"] .tl-thumb-cell video{display:block;width:100%!important;max-width:460px!important;max-height:520px!important;background:#000;border-radius:14px;}' +
-        // 🔴 스크롤바 검정 톤 (트랙 검정 + 썸 짙은 회색 — 검정 위 가독)
-        "::-webkit-scrollbar{width:10px;height:10px;}" +
-        "::-webkit-scrollbar-track{background:var(--cbx-chat-bg,#000)!important;}" +
-        "::-webkit-scrollbar-thumb{background:var(--cbx-chat-sb,#2c2c30)!important;border-radius:6px;border:2px solid var(--cbx-chat-bg,#000);}" +
-        "::-webkit-scrollbar-thumb:hover{background:var(--cbx-chat-sb-h,#3c3c42)!important;}" +
-        "::-webkit-scrollbar-corner{background:var(--cbx-chat-bg,#000)!important;}";
+        // 🔴 2026-06-12: 채팅 스크롤바 숨김(메신저식) — 우측 레일과 본문 사이 스크롤바 제거.
+        //   스크롤 _기능_ 은 유지(휠/드래그), 시각적 막대만 0폭. (옛 10px 검정톤 스타일 폐기.)
+        "::-webkit-scrollbar{width:0!important;height:0!important;}" +
+        "::-webkit-scrollbar-thumb{background:transparent!important;}" +
+        ".chat-body{scrollbar-width:none!important;-ms-overflow-style:none!important;}";
       doc.head.appendChild(st);
     }
     _applyChatTheme(_hubTheme());

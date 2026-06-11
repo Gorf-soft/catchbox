@@ -558,6 +558,16 @@
     /* Phase 6-U88 v3 (2026-05-27): 모바일 #chat 과 padding 통일 — 트레이 좁은 폭 컨텍스트.
        Phase 6-U109d (2026-05-27): 16/14 → 10/10 (사용자 명시 — 입력바와 시각 매칭). */
     padding: 10px 10px !important;
+    /* 🔴 2026-06-12: 채팅 스크롤바 숨김(메신저식) — 우측 패널과 본문 사이 스크롤바 제거.
+       스크롤 _기능_ 은 유지(휠/드래그), 시각적 막대만 0폭. */
+    scrollbar-width: none;          /* Firefox */
+    -ms-overflow-style: none;       /* 옛 Edge */
+  }
+  /* WebView2/Chromium — 전역 dark ::-webkit-scrollbar(8px) override. */
+  .pane[data-pane="chat"] .chat-body::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+    display: none !important;
   }
   /* Phase 6-U91 v4 (2026-05-27): empty-state DOM 자체 제거 패턴 (JS 가 처리).
      _이전 v2/v3_ 는 _display:none 자식이 :first-child 자리 차지_ 라 모바일/PC 불일치.
@@ -584,6 +594,12 @@
      Phase 6-U94b (2026-05-27): 매치 조건 _.chat-row.tl-row_ 로 좁힘 (진짜 timeline 메시지만).
      PC 는 _.chat-row_ 가 _engine-update-row, channel-batch_ 등 다른 용도로도 사용 → 너무 넓음. */
   .pane[data-pane="chat"] .chat-body:has(.chat-row.tl-row) > .send-empty-state {
+    display: none;
+  }
+  /* 🔴 2026-06-12: 타임라인 로드 완료(.chat-loaded) _전_ 엔 빈 상태(QR 인트로) 숨김.
+     미니 채팅 팝업 시 QR 카드가 먼저 번쩍이고 메시지가 나중에 뜨던 현상 제거.
+     loadTimeline 끝(finally)에서 .chat-loaded 부착 → 진짜 빈 채팅일 때만 노출. */
+  .pane[data-pane="chat"] .chat-body:not(.chat-loaded) > .send-empty-state {
     display: none;
   }
   .pane[data-pane="chat"] .chat-input {
