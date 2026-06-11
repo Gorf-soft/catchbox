@@ -246,6 +246,7 @@ class AppState:
         self.open_request = threading.Event()
         # 🔴 2026-06-12 미니창: 다음 open 이 'hub'(전체) 인지 'chat'(미니 채팅창) 인지. 사이클마다 hub 로 리셋.
         self.open_target = "hub"
+        self.nav_host = "127.0.0.1"   # 서버 probe 후 결정(127.0.0.1 / localhost) — 창 생성이 읽음.
         self.safe_mode: bool = False
         # v4.11.8 (2026-04-24): --tray 플래그 → 윈도우 숨김 시작 (자동 실행 시 트레이-전용 모드)
         self.start_hidden: bool = False
@@ -2578,13 +2579,29 @@ def _share_popup_watcher():
     logger.info("[share-popup] watcher exited (shutdown)")
 
 
-# 🔴 2026-06-12 미니 채팅창 (음악창과 동일 패턴). 트레이 우클릭 '채팅' → /mobile/chat 미니창.
-_chat_window = None   # webview.Window | None
+# 🔴 2026-06-12 트레이 미니창 — hub(전체) + 채팅(/tray-view) _동시_ 가능. 둘 다 webview.start 하에 관리.
+_hub_window = None     # webview.Window | None — hub(전체) 창
+_chat_window = None    # webview.Window | None — 채팅 미니창(본체와 별개·공존)
+
+# 부팅 스플래시(블루베리 중앙 스피너) — 모듈 상수(hub 창 생성이 트레이/슈퍼바이저 양쪽에서 씀).
+_SPLASH_HTML = """
+<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; background:#000; overflow:hidden; }
+  .splash { display:flex; align-items:center; justify-content:center; height:100%; }
+  .cb-spinner { width:36px; height:36px; border-radius:50%;
+                border:3px solid rgba(255,255,255,0.13); border-top-color:#5558D9;
+                animation:cb-spin .8s linear infinite; }
+  @keyframes cb-spin { to { transform:rotate(360deg); } }
+</style></head><body><div class="splash"><div class="cb-spinner"></div></div></body></html>
+"""
 
 def _build_chat_window():
-    """채팅 미니창 객체 생성 — 우측 하단 440×760, /mobile/chat 직결 (채팅 iframe 을 떼어낸 것)."""
+    """채팅 미니창 — 🔴 PC 데스크탑 채팅(/tray-view), 모바일 채팅 아님. 우측 하단 440×820.
+    /tray-view = tray-view.html (연결/채팅/공유 사이드바 데스크탑 SPA). 본체와 _동시_ 띄움 가능."""
     port = getattr(app_state, "port", None) or 8000
-    W, H = 440, 760
+    W, H = 440, 820
     x = y = None
     try:
         _sc = _get_dpi_scale() or 1.0
@@ -2595,44 +2612,143 @@ def _build_chat_window():
         x = y = None
     return webview.create_window(
         title="CatchBox 채팅",
-        url=f"http://127.0.0.1:{port}/mobile/chat",
+        url=f"http://127.0.0.1:{port}/tray-view",
         width=W, height=H, x=x, y=y,
-        min_size=(360, 480), frameless=False, resizable=True, on_top=False,
+        min_size=(360, 520), frameless=False, resizable=True, on_top=False,
         background_color="#000000",
     )
 
-def _open_chat_window_direct():
-    """창(webview.start)이 도는 중 → 채팅 미니창을 _보조 창_ 으로 직접 생성(음악창과 동일)."""
-    global _chat_window
+def _gui_alive():
+    """webview.start() 가 도는 중인가(= 창 하나라도 떠 있나). 보조 창 직접 생성 가능 판단."""
+    try:
+        return len(webview.windows) > 0
+    except Exception:
+        return app_state.webview_window is not None
+
+def _make_hub_window():
+    """hub(전체) 창 생성 — 슈퍼바이저 첫 창 + 트레이 '열기' 보조 창 _공용_(모듈레벨이라 트레이서 직접 호출).
+       이미 있으면 앞으로. 🔴 채팅 미니창과 _동시_ 공존(둘 다 webview.start 하에서 관리)."""
+    global _hub_window, _tray_view_window
+    if _hub_window is not None:
+        try:
+            _hub_window.restore(); _hub_window.show(); return _hub_window
+        except Exception:
+            _hub_window = None
+    port = getattr(app_state, "port", None) or 8000
+    host = getattr(app_state, "nav_host", None) or "127.0.0.1"
+    W, H = 1280, 800
+    x = y = None
+    try:
+        sc = _get_dpi_scale() or 1.0
+        wx, wy, ww, wh = _get_primary_workarea()
+        lw, lh = ww / sc, wh / sc
+        W = int(max(1100, min(1500, lw * 0.92)))
+        H = int(max(720, min(940, lh * 0.94)))
+        x = int(wx / sc + (lw - W) / 2)
+        y = int(wy / sc + (lh - H) / 2)
+    except Exception:
+        x = y = None
+    window = webview.create_window(
+        title="CatchBox", html=_SPLASH_HTML, width=W, height=H, x=x, y=y,
+        min_size=(900, 600), frameless=False, resizable=True, on_top=False,
+        background_color="#000000", js_api=_v4_bridge,
+    )
+    _hub_window = window
+    app_state.webview_window = window
+    _v4_bridge._window = window
+    _tray_view_window = window
+    _gready = threading.Event()
+    def _on_gready():
+        _gready.set()
+    def _navigate():
+        _gready.wait(timeout=10)
+        logger.info(f"[hub] navigating to /main (nav_host={host}, port {port})")
+        try:
+            window.load_url(f"http://{host}:{port}/main")
+        except Exception as e:
+            logger.warning(f"load_url failed: {e}")
+    def _on_loaded():
+        try:
+            window.evaluate_js(_V4_BIND_JS)
+        except Exception as _e:
+            logger.warning(f"[v4] bridge bind failed: {_e}")
+        try:
+            _bind_hub_drop_handler(window)
+        except Exception as _e:
+            logger.warning(f"[drop] hub rebind failed: {_e}")
+    def _on_hub_closed():
+        global _hub_window
+        _hub_window = None
+        if app_state.webview_window is window:
+            app_state.webview_window = None
+    try:
+        window.events.shown += _on_gready
+    except AttributeError:
+        window.events.loaded += _on_gready
+    window.events.loaded += _on_loaded
+    window.events.closing += on_window_closing
+    window.events.closed += _on_hub_closed
+    threading.Thread(target=_navigate, name="NavWhenReady", daemon=True).start()
+    return window
+
+def _make_chat_window():
+    """채팅 미니창(PC /tray-view) 생성 — 본체와 공존. 이미 있으면 앞으로."""
+    global _chat_window, _tray_view_window
     if _chat_window is not None:
         try:
-            _chat_window.show(); _chat_window.restore(); return
+            _chat_window.restore(); _chat_window.show(); return _chat_window
         except Exception:
             _chat_window = None
     win = _build_chat_window()
     _chat_window = win
+    _tray_view_window = win
     def _on_chat_closed():
         global _chat_window
         _chat_window = None
     try:
+        win.events.closing += on_window_closing
+    except Exception:
+        pass
+    try:
         win.events.closed += _on_chat_closed
     except Exception:
         logger.debug("[chat] closed-event hook failed", exc_info=True)
+    return win
 
 def _tray_open_chat():
-    """트레이 우클릭 '채팅' — 창이 떠 있으면 채팅 미니창 직접 생성, standby 면 슈퍼바이저가 생성."""
-    if app_state.webview_window is not None:
+    """트레이 '나에게 보내기' — 채팅 미니창. 있으면 앞으로 / 창 떠있으면 보조창 직접 / standby 면 슈퍼바이저.
+       🔴 본체와 _동시_ 가능(둘 중 하나만 X — 텔레그램처럼 계속 켜두기 OK)."""
+    if _chat_window is not None:
         try:
-            _open_chat_window_direct()
-            return
+            _chat_window.restore(); _chat_window.show(); return
         except Exception:
-            logger.debug("[chat] direct open failed → supervisor 경로", exc_info=True)
-    # standby (창 없음) → 슈퍼바이저가 채팅 미니창을 primary 로 생성.
+            pass
+    if _gui_alive():
+        try:
+            _make_chat_window(); return
+        except Exception:
+            logger.debug("[chat] direct open failed → supervisor", exc_info=True)
     app_state.open_target = "chat"
     app_state.open_request.set()
 
+# ── 트레이 '음악플레이어' 서브메뉴 콜백 ──
+def _tray_open_music():
+    """음악 미니창 열기 (bridge 재사용)."""
+    try:
+        _v4_bridge.open_music_window()
+    except Exception:
+        logger.debug("[music] tray open failed", exc_info=True)
+
+def _tray_toggle_music():
+    """재생/정지 토글 (백그라운드 mpv)."""
+    try:
+        from backend import native_player
+        native_player.audio_cmd("pause_toggle")
+    except Exception:
+        logger.debug("[music] tray pause toggle failed", exc_info=True)
+
 def _tray_stop_music():
-    """트레이 '음악 정지' — 백그라운드로 도는 네이티브 mpv 음악 정지."""
+    """음악 정지 (백그라운드 mpv)."""
     try:
         from backend import native_player
         native_player.audio_stop()
@@ -2641,21 +2757,20 @@ def _tray_stop_music():
 
 
 def _tray_show_window():
-    """트레이 좌클릭 / "캐치박스 열기".
-    🔴 2026-06-12 standby: 창이 없으면(standby) open_request 로 _창 생성 요청_(슈퍼바이저가 만듦),
-       이미 있으면 앞으로 가져옴. (옛 toggle=show/hide 는 destroy 모델에선 부적합 → bring-front.)"""
-    win = app_state.webview_window
-    if win is None:
-        app_state.open_request.set()
-        return
-    try:
-        win.restore()   # 최소화 상태면 복원
-    except Exception:
-        pass
-    try:
-        win.show()       # 뒤에 있으면 앞으로
-    except Exception:
-        app_state.open_request.set()   # show 실패(파괴 직후 등) → 새로 열기
+    """트레이 좌클릭 / '캐치박스 열기' — hub(전체) 창. 있으면 앞으로 / 창 떠있으면 보조 hub 직접 /
+       standby 면 슈퍼바이저. 🔴 채팅 미니창과 _동시_ 가능."""
+    if _hub_window is not None:
+        try:
+            _hub_window.restore(); _hub_window.show(); return
+        except Exception:
+            pass
+    if _gui_alive():
+        try:
+            _make_hub_window(); return
+        except Exception:
+            logger.debug("[hub] direct open failed → supervisor", exc_info=True)
+    app_state.open_target = "hub"
+    app_state.open_request.set()
 
 
 def _summon_hub_for_chat():
@@ -3439,6 +3554,7 @@ def start():
     if not _probe_ok:
         logger.warning(f"[server] probe 실패 (port {port}) — localhost 폴백")
         _nav_host_holder["host"] = "localhost"
+    app_state.nav_host = _nav_host_holder["host"]   # 🔴 모듈 _make_hub_window 가 읽음
     logger.info(f"[server] runtime ready (port {port}, nav_host={_nav_host_holder['host']}, probe_ok={_probe_ok})")
 
     # 5-b. 토스트 클릭/채팅 도착 콜백 등록 (1회) — app_state.webview_window 를 읽어 사이클 무관 동작.
@@ -3477,8 +3593,10 @@ def start():
                 on_exit=_tray_exit,
                 on_toggle_notifications=_tray_toggle_notifications,
                 on_toggle_autostart=_tray_toggle_autostart,  # v4.11.12: config + WS 동기화
-                on_open_chat=_tray_open_chat,                 # 🔴 2026-06-12 채팅 미니창
-                on_stop_music=_tray_stop_music,               # 🔴 2026-06-12 백그라운드 음악 정지
+                on_open_chat=_tray_open_chat,                 # 🔴 2026-06-12 나에게 보내기(채팅 미니창)
+                on_open_music=_tray_open_music,               #   음악플레이어: 열기
+                on_toggle_music=_tray_toggle_music,           #   음악플레이어: 재생/정지
+                on_stop_music=_tray_stop_music,               #   음악플레이어: 끄기
                 get_notifications_enabled=lambda: bool(
                     app_state.config.get("notifications_enabled", True)
                 ),
@@ -3530,84 +3648,17 @@ def start():
 
     # ── per-window 사이클: open_request 마다 1회. 창 destroy 시 webview.start() 반환. ──
     def _window_cycle():
-        global _tray_view_window, _chat_window
-        # 🔴 미니 채팅창 분기 — standby 에서 트레이 '채팅'으로 열면 hub 대신 채팅 미니창을 primary 로.
-        if app_state.open_target == "chat":
-            app_state.open_target = "hub"   # 다음 사이클은 기본 hub
-            cwin = _build_chat_window()
-            app_state.webview_window = cwin
-            _chat_window = cwin
-            _tray_view_window = cwin
-            def _on_chat_cycle_closed():
-                global _chat_window
-                _chat_window = None
-            try:
-                cwin.events.closing += on_window_closing
-            except Exception:
-                pass
-            try:
-                cwin.events.closed += _on_chat_cycle_closed
-            except Exception:
-                pass
-            webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
-            app_state.webview_window = None
-            return
-        window = webview.create_window(
-            title="CatchBox",
-            html=_splash_html,
-            width=_HUB_WIN_W,
-            height=_HUB_WIN_H,
-            x=_hub_x,
-            y=_hub_y,
-            min_size=(900, 600),
-            frameless=False,
-            resizable=True,
-            on_top=False,
-            background_color="#000000",
-            js_api=_v4_bridge,
-        )
-        app_state.webview_window = window
-        _v4_bridge._window = window
-        _tray_view_window = window   # 트레이 좌클릭 show/restore 대상
-
-        _gui_ready = threading.Event()
-
-        def _on_gui_ready():
-            _gui_ready.set()
-
-        def _navigate_when_ready():
-            # GUI 루프 시작(shown) 후 /main 로드 — 서버는 이미 떠 있음(부팅 시 1회 시작).
-            _gui_ready.wait(timeout=10)
-            host = _nav_host_holder["host"]
-            logger.info(f"[window] navigating to /main (nav_host={host}, port {port})")
-            try:
-                window.load_url(f"http://{host}:{port}/main")
-            except Exception as e:
-                logger.warning(f"load_url failed: {e}")
-
-        def _on_window_loaded():
-            # 매 load 후 새 document 에 bridge + OS-level drop 핸들러 재주입.
-            try:
-                window.evaluate_js(_V4_BIND_JS)
-            except Exception as _e:
-                logger.warning(f"[v4] bridge bind failed: {_e}")
-            try:
-                _bind_hub_drop_handler(window)
-            except Exception as _e:
-                logger.warning(f"[drop] hub rebind on load failed: {_e}")
-
-        try:
-            window.events.shown += _on_gui_ready
-        except AttributeError:
-            window.events.loaded += _on_gui_ready
-        window.events.loaded  += _on_window_loaded
-        window.events.closing += on_window_closing   # X = destroy → standby
-        window.events.closed  += on_window_closed     # 모듈레벨(종료 안 함, standby 복귀)
-
-        threading.Thread(target=_navigate_when_ready, name="NavWhenReady", daemon=True).start()
-
-        # 🔴 이 창이 destroy 될 때까지 메인스레드 블록. 반환 = 창 닫힘.
+        # 🔴 standby → 첫 창 생성(트레이 '나에게 보내기'=chat, 그 외=hub). 모듈함수라 트레이가
+        #   webview.start 도는 중엔 _보조 창_ 으로도 직접 호출(본체+채팅 공존). webview.start 는
+        #   _모든_ 창이 닫힐 때까지 블록 → 반환 = 전부 닫힘 → standby.
+        target = app_state.open_target
+        app_state.open_target = "hub"
+        if target == "chat":
+            _make_chat_window()
+        else:
+            _make_hub_window()
         webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
+        # 모든 창 닫힘
         app_state.webview_window = None
 
     # ── 부팅: 일반 = 즉시 창 / --tray = standby(창 없이 대기) ──

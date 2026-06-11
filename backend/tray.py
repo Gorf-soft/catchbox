@@ -433,8 +433,10 @@ class TrayManager:
         get_autostart_enabled: Optional[Callable[[], bool]] = None,
         icon_path: Optional[Path] = None,
         api_port: int = 0,
-        # 🔴 2026-06-12: 채팅 미니창 열기 / 백그라운드 음악 정지.
+        # 🔴 2026-06-12: 나에게 보내기(채팅 미니창) / 음악플레이어(열기·재생정지·정지).
         on_open_chat: Optional[Callable[[], None]] = None,
+        on_open_music: Optional[Callable[[], None]] = None,
+        on_toggle_music: Optional[Callable[[], None]] = None,
         on_stop_music: Optional[Callable[[], None]] = None,
         # Phase 6-D5 (2026-05-24): on_show_legacy_window 제거 — legacy main window 폐기.
     ):
@@ -444,6 +446,8 @@ class TrayManager:
         self._on_toggle_notifications = on_toggle_notifications
         self._on_toggle_autostart = on_toggle_autostart
         self._on_open_chat = on_open_chat
+        self._on_open_music = on_open_music
+        self._on_toggle_music = on_toggle_music
         self._on_stop_music = on_stop_music
         self._get_notifications_enabled = get_notifications_enabled or (lambda: True)
         self._get_autostart_enabled = get_autostart_enabled or (lambda: False)
@@ -539,14 +543,18 @@ class TrayManager:
                     lambda icon, item: manager._action_show(),
                     default=True,
                 ),
-                # 🔴 2026-06-12: 채팅 미니창 (본체 안 띄우고 바로 채팅) + 백그라운드 음악 정지.
+                # 🔴 2026-06-12: 나에게 보내기(채팅 미니창, 본체와 공존) + 음악플레이어(2단).
                 pystray.MenuItem(
-                    "채팅",
+                    "나에게 보내기",
                     lambda icon, item: manager._action_open_chat(),
                 ),
                 pystray.MenuItem(
-                    "음악 정지",
-                    lambda icon, item: manager._action_stop_music(),
+                    "음악플레이어",
+                    pystray.Menu(
+                        pystray.MenuItem("음악 열기", lambda icon, item: manager._action_open_music()),
+                        pystray.MenuItem("재생 / 정지", lambda icon, item: manager._action_toggle_music()),
+                        pystray.MenuItem("음악 끄기", lambda icon, item: manager._action_stop_music()),
+                    ),
                 ),
                 pystray.Menu.SEPARATOR,
                 # v4.11.13 hotfix (2026-04-25): checked= 는 **config getter 직접 호출**.
@@ -630,6 +638,20 @@ class TrayManager:
                 self._on_open_chat()
         except Exception as e:
             logger.warning(f"action_open_chat error: {e}")
+
+    def _action_open_music(self, icon=None, item=None):
+        try:
+            if self._on_open_music:
+                self._on_open_music()
+        except Exception as e:
+            logger.warning(f"action_open_music error: {e}")
+
+    def _action_toggle_music(self, icon=None, item=None):
+        try:
+            if self._on_toggle_music:
+                self._on_toggle_music()
+        except Exception as e:
+            logger.warning(f"action_toggle_music error: {e}")
 
     def _action_stop_music(self, icon=None, item=None):
         try:
