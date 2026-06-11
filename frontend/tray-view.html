@@ -258,9 +258,11 @@
 
   /* ───── Body Layout ───── */
   .body {
+    /* 🔴 2026-06-12: 채팅-전용 정리 — 사이드바 영구 제거 → 단일 컬럼.
+       (옛 grid var(--side-w) 1fr 은 사이드바 있을 때 구조. 이제 main 만 남음.) */
     flex: 1;
     display: grid;
-    grid-template-columns: var(--side-w) 1fr;
+    grid-template-columns: 1fr;
     min-height: 0;
   }
 
@@ -353,58 +355,6 @@
        박스와 스크롤바 겹침 _완전_ 해결. */
     margin: 0 -22px;
     padding: 0 22px;
-  }
-
-  /* ─── 공유 QR 모달 (V4.Share 가 토큰별 QR 띄움)
-       옛 ui 는 app.html 의 인라인 <style> 에 정의돼있어 app.css 에 없음 →
-       tray-view 에 직접 정의. 기본 hidden, .show 클래스로 토글. */
-  .share-qr-backdrop {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 23, 42, 0.55);
-    z-index: 9999;
-    align-items: center;
-    justify-content: center;
-    -webkit-app-region: no-drag;
-  }
-  .share-qr-backdrop.show { display: flex; }
-  .share-qr-popup {
-    background: var(--bg);
-    border-radius: 14px;
-    box-shadow: 0 20px 60px rgba(15,23,42,0.35);
-    padding: 22px 22px 18px;
-    width: 300px;
-    max-width: 92%;
-    position: relative;
-    text-align: center;
-  }
-  .share-qr-close {
-    position: absolute; top: 8px; right: 8px;
-    width: 32px; height: 32px; border-radius: 999px;
-    background: transparent; border: 0; cursor: pointer;
-    font-size: 20px; color: var(--sub);
-  }
-  .share-qr-close:hover { background: rgba(15,23,42,0.06); color: var(--ink); }
-  .share-qr-title {
-    font-size: 15px; font-weight: 700; color: var(--ink);
-    margin-bottom: 12px;
-  }
-  .share-qr-canvas-wrap {
-    display: flex; align-items: center; justify-content: center;
-    margin: 0 auto 12px;
-  }
-  .share-qr-canvas-wrap canvas { border-radius: 8px; }
-  .share-qr-url {
-    font-size: 11px; color: var(--sub);
-    word-break: break-all;
-    padding: 6px 10px;
-    background: rgba(15,23,42,0.04);
-    border-radius: 6px;
-    margin-bottom: 8px;
-  }
-  .share-qr-hint {
-    font-size: 11px; color: var(--sub);
   }
 
   /* ─── Pane: 연결 ─── */
@@ -2939,105 +2889,14 @@
   </symbol>
 </svg>
 
-<header class="cb-drag-region">
-  <span class="brand">
-    <svg class="logo"><use href="#cbx-logo"/></svg>
-    <span class="text">CatchBox</span>
-  </span>
-  <span class="header-right">
-    <!-- Phase 6-U108 (2026-05-27): conn-chip 은 connect pane 안으로 이동 (헤더 깔끔하게). -->
-    <!-- Phase 5-R21d (2026-05-23): PC Manager 식 커스텀 컨트롤 (frameless 라 OS 컨트롤 없음) -->
-    <button type="button" class="win-ctrl win-min" id="win-min" title="최소화" aria-label="최소화">
-      <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
-    </button>
-    <button type="button" class="win-ctrl win-close" id="win-close" title="닫기" aria-label="닫기">
-      <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>
-    </button>
-  </span>
-</header>
-
+<!-- 🔴 2026-06-12: 채팅-전용 정리 — 커스텀 헤더 + 사이드바 nav(연결/채팅/공유/카페/설정) 제거.
+     소비처는 hub 채팅 iframe + 미니 채팅창 둘뿐이고 둘 다 채팅만 보여줌. main 의 채팅 pane 만 남김. -->
 <div class="body">
-
-  <nav class="side">
-    <!-- 위 그룹: 연결 / 채팅 / 공유 (Phase 6-U108) -->
-    <div class="nav-item active" data-pane="connect" data-conn="checking" title="연결">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-        <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-        <line x1="12" y1="20" x2="12.01" y2="20"/>
-      </svg>
-      연결
-    </div>
-    <div class="nav-item" data-pane="chat" title="채팅">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-      </svg>
-      채팅
-    </div>
-    <div class="nav-item" data-pane="share" title="공유">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
-        <polyline points="16 6 12 2 8 6"/>
-        <line x1="12" y1="2" x2="12" y2="15"/>
-      </svg>
-      공유
-    </div>
-
-    <!-- 사용자 요청 (Phase 6-U108): 하단 2단 구조 (PC Manager 패턴) -->
-    <div class="side-spacer" aria-hidden="true"></div>
-
-    <!-- 하단 그룹: 카페 (외부 링크) / 설정 -->
-    <div class="nav-item nav-item--ext" id="nav-cafe" title="네이버 카페 (사용자 모임)">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M17 8h1a4 4 0 0 1 0 8h-1"/>
-        <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/>
-        <line x1="6" y1="2" x2="6" y2="4"/>
-        <line x1="10" y1="2" x2="10" y2="4"/>
-        <line x1="14" y1="2" x2="14" y2="4"/>
-      </svg>
-      카페
-    </div>
-    <div class="nav-item" data-pane="settings" title="설정">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
-      </svg>
-      설정
-    </div>
-  </nav>
 
   <main>
 
-    <!-- 연결 -->
-    <section class="pane active" data-pane="connect">
-      <div class="pane-title-row">
-        <div class="pane-title">폰 연결</div>
-        <!-- Phase 6-U108: 헤더에서 이동 — 연결 메뉴 안에 표시 -->
-        <span class="conn-chip" id="conn-chip" data-state="checking">
-          <span class="dot"></span>
-          <span class="label">확인 중…</span>
-        </span>
-      </div>
-      <!-- D9-af (2026-05-25): qr-actions 를 카드 밖으로, info-grid 제거, 이모지 제거. -->
-      <div class="qr-card">
-        <div id="qr-slot">
-          <div class="qr-skel">QR 준비 중…</div>
-        </div>
-        <div class="qr-hint">동일 Wi-Fi 연결 가능</div>
-      </div>
-      <div class="qr-actions">
-        <button type="button" class="qr-action-btn" id="qr-copy" title="폰 주소를 클립보드에 복사">
-          <span>주소 복사</span>
-        </button>
-        <button type="button" class="qr-action-btn" id="qr-refresh" title="QR 새로 받기">
-          <span>새로고침</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- 채팅 — app-v4-tube.js (한달 자산) 통째 이식. -->
-    <section class="pane" data-pane="chat">
+    <!-- 채팅 — app-v4-tube.js (한달 자산) 통째 이식. 🔴 채팅-전용 정리로 유일 pane → 기본 active. -->
+    <section class="pane active" data-pane="chat">
       <div class="view active" id="view-catchtube">
         <div class="module-title">
           <h1>채팅</h1>
@@ -3073,87 +2932,9 @@
               </div>
             </div>
 
-            <!-- Phase 5-R9 (2026-05-23): 통합 액션 시트 카드 — 단순화.
-                 발급 후 결과 화면 (URL/QR) 폐기 → 채팅 메시지로 결과 흐름.
-                 옵션 폼은 _발급 전_ 접힘으로 이동 + localStorage default. -->
-            <div class="actsheet" id="actsheet" aria-hidden="true">
-              <div class="actsheet-head">
-                <div class="actsheet-title" id="actsheet-title">파일 공유</div>
-                <button type="button" class="actsheet-close" id="actsheet-close" title="닫기">✕</button>
-              </div>
-
-              <div class="actsheet-file" id="actsheet-file">
-                <div class="actsheet-thumb" id="actsheet-thumb">📦</div>
-                <div class="actsheet-meta">
-                  <div class="actsheet-name" id="actsheet-name">파일</div>
-                  <div class="actsheet-sub" id="actsheet-sub"></div>
-                </div>
-              </div>
-
-              <!-- 액션 버튼 — 폰으로 보내기 / 공유링크 만들기 -->
-              <div class="actsheet-actions" id="actsheet-actions">
-                <button type="button" class="actsheet-btn" id="actsheet-btn-phone">
-                  📱 폰으로 보내기
-                </button>
-                <button type="button" class="actsheet-btn primary" id="actsheet-btn-share">
-                  🔗 공유링크 만들기
-                </button>
-              </div>
-
-              <!-- 옵션 폼 — 공유링크 만들 때 적용 (마지막 설정 기억) -->
-              <!-- Phase 6-D9-f (2026-05-25): 라벨/순서 재구성.
-                   기본 노출 = 암호 설정 + 업로드 허용 (자주 쓰는 2개)
-                   접기 안 (⚙ 고급 옵션) = 접속 요청 승인 / 공유 기간 제한 / 접근 횟수 제한 -->
-              <div class="actsheet-opts" id="actsheet-opts">
-                <!-- 기본 노출 (항상) -->
-                <div class="actsheet-opt-always">
-                  <!-- Phase 6-D9-t (2026-05-25): 비밀번호 입력칸을 토글과 같은 줄로 합침.
-                       옛 구조 (헬프 텍스트 + 별도 row + a1b2c3 placeholder) 폐기 — 공간 절약. -->
-                  <div class="actsheet-opt-row">
-                    <span class="actsheet-opt-label">🔒 암호 설정</span>
-                    <input type="text" class="actsheet-pw actsheet-pw-inline" id="actsheet-opt-pw" maxlength="8" autocomplete="off" style="display:none">
-                    <input type="checkbox" class="actsheet-tog" id="actsheet-opt-pw-toggle">
-                  </div>
-                  <div class="actsheet-opt-row">
-                    <span class="actsheet-opt-label">📤 업로드 허용</span>
-                    <input type="checkbox" class="actsheet-tog" id="actsheet-opt-upload">
-                  </div>
-                </div>
-
-                <!-- 고급 옵션 (접기) -->
-                <div class="actsheet-opt-head" id="actsheet-opt-toggle">
-                  <span>⚙ 고급 옵션</span>
-                  <span class="caret">▾</span>
-                </div>
-                <div class="actsheet-opt-body">
-                  <div class="actsheet-opt-row">
-                    <span class="actsheet-opt-label">🔔 접속 요청 승인</span>
-                    <input type="checkbox" class="actsheet-tog" id="actsheet-opt-knock">
-                  </div>
-                  <div class="actsheet-opt-row">
-                    <span class="actsheet-opt-label">⏱ 공유 기간 제한</span>
-                    <select class="actsheet-sel" id="actsheet-opt-expires">
-                      <option value="">미설정</option>
-                      <option value="1">1일</option>
-                      <option value="7">7일</option>
-                      <option value="30">30일</option>
-                      <option value="90">90일</option>
-                    </select>
-                  </div>
-                  <div class="actsheet-opt-row">
-                    <span class="actsheet-opt-label">🔢 접근 횟수 제한</span>
-                    <select class="actsheet-sel" id="actsheet-opt-max">
-                      <option value="">미설정</option>
-                      <option value="10">10회</option>
-                      <option value="50">50회</option>
-                      <option value="100">100회</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div class="actsheet-toast" id="actsheet-toast"></div>
-            </div>
+            <!-- 🔴 2026-06-12: 우클릭 공유 기능 제거 — 통합 액션시트(파일 공유: 폰으로 보내기/
+                 공유링크 만들기 + 옵션 폼) 마크업 삭제. JS(_bindActionSheet)는 if(!$sheet)return
+                 가드라 no-op (출시 후 인라인 JS 정리 때 함께 제거). -->
 
             <!-- Phase 6-D9-t (2026-05-25): + 버튼을 input 안으로 — ci-input-wrap 라운드 테두리로 묶음.
                  Phase 6-U111 (2026-05-27): 보내기 버튼 (.ci-send) 도 wrap 안으로 이동 — 통합 pill. -->
@@ -3183,288 +2964,9 @@
       </div>
     </section>
 
-    <!-- 공유 (Phase B 2026-05-21) — 옛 메인의 V4.Share UI 이식. -->
-    <section class="pane" data-pane="share">
-      <!-- Phase 6-U48 (2026-05-26): module-title (큰 H1 + 큰 마진) → pane-title 로 통일.
-           연결/설정 pane 과 같은 시작점 보장 (사용자: "컨텐츠 박스 시작위치 통일"). -->
-      <div class="pane-title">파일 · 폴더 공유</div>
-
-      <!-- Phase 5-R12 (2026-05-23): 외부 공유 마스터 스위치 -->
-      <!-- Phase 5-R14 (2026-05-23): UPnP/IPv6 실패 시 두 가지 해결법 카드 추가
-           (옛 메인 V4.Settings.changeExtMode 의 manual mode UI 를 트레이뷰로 이식) -->
-      <div class="master-switch" id="master-switch">
-        <div class="ms-row">
-          <div class="ms-icon">🌐</div>
-          <div class="ms-body">
-            <div class="ms-title">외부 공유</div>
-            <div class="ms-sub" id="ms-sub">상태 확인 중…</div>
-          </div>
-          <input type="checkbox" class="ms-toggle" id="ms-toggle">
-        </div>
-        <div class="ms-notice" id="ms-notice" style="display:none"></div>
-
-        <!-- Phase 5-R14e (2026-05-23): 마스터 ON 인데 외부 연결 끊긴 케이스 경고.
-             공유기 전원 OFF / 포트포워딩 룰 삭제 / IP 변경 등으로 ready=false 되면 노출.
-             사용자가 _캐치박스 오류_ 가 아닌 _공유기 점검 필요_ 임을 명확히 인지하게. -->
-        <div class="ms-warn" id="ms-warn" style="display:none">
-          <div class="ms-warn-icon">⚠</div>
-          <div class="ms-warn-text">
-            <div class="ms-warn-title">외부 연결 끊김</div>
-            <div class="ms-warn-sub">발급한 링크가 작동하지 않을 수 있어요 · 공유기 상태 확인</div>
-          </div>
-          <button type="button" class="ms-warn-btn" id="ms-warn-retry">연결 확인</button>
-        </div>
-
-        <!-- Phase 5-R14c (2026-05-23): 다시 시도 성공 시 인라인 배너.
-             MS PC Manager 톤 — 가로 한 줄, 명사 위주, 약속/위협 단어 없음.
-             retry polling 이 external_ready=true 잡으면 노출 → 사용자가 × 누르거나 토글 ON 하면 닫힘. -->
-        <div class="ms-success" id="ms-success" style="display:none">
-          <div class="ms-success-icon">✓</div>
-          <div class="ms-success-text">
-            <div class="ms-success-title">외부 공유 준비됨</div>
-            <div class="ms-success-sub">위 토글을 켜서 시작하세요</div>
-          </div>
-          <button type="button" class="ms-success-x" id="ms-success-x" aria-label="닫기">×</button>
-        </div>
-
-        <!-- Phase 5-R18 (2026-05-23): OFF 확인 카드 폐기.
-             OFF = 단순 stop (링크 보존, middleware 가 외부 차단). 안내창 필요 없음. -->
-
-
-        <!-- Phase 5-R14d (2026-05-23): 두 가지 해결법 + 공통 [연결 확인] 버튼.
-             버튼은 두 카드 _밖_ 공통 위치 — 자동/수동 어느 쪽을 한 사용자든 같은 버튼 누름.
-             백엔드 retry_all 이 UPnP + ipify 공인 IP 감지 둘 다 시도. -->
-        <div class="ms-help" id="ms-help" style="display:none">
-          <!-- 방법 1 UPnP/IPv6 (추천) -->
-          <div class="ms-help-card">
-            <div class="ms-help-head">
-              <span class="ms-help-num">1</span>
-              <span class="ms-help-title">공유기 UPnP/IPv6 켜기 <span class="ms-help-badge">추천</span></span>
-            </div>
-            <div class="ms-help-body">
-              공유기 설정(예: <code>192.168.0.1</code>) 에서
-              <b>UPnP</b> 또는 <b>IPv6</b> 메뉴를 <b>사용함</b> 으로 변경하세요.<br>
-              포트포워딩 없이 자동 연결됩니다.
-            </div>
-          </div>
-
-          <!-- 방법 2 수동 포트포워딩 -->
-          <div class="ms-help-card">
-            <div class="ms-help-head">
-              <span class="ms-help-num">2</span>
-              <span class="ms-help-title">공유기 포트포워딩 설정</span>
-            </div>
-            <div class="ms-help-body">
-              공유기의 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.
-              <div class="pf-grid">
-                <div class="pf-row">
-                  <span class="pf-lab">내부 IP</span>
-                  <code class="pf-val" id="pf-local-ip">—</code>
-                  <button type="button" class="pf-cp" data-pf="pf-local-ip">📋</button>
-                </div>
-                <div class="pf-row">
-                  <span class="pf-lab">내부 포트</span>
-                  <code class="pf-val" id="pf-local-port">—</code>
-                  <button type="button" class="pf-cp" data-pf="pf-local-port">📋</button>
-                </div>
-                <div class="pf-row">
-                  <span class="pf-lab">외부 포트</span>
-                  <code class="pf-val" id="pf-external-port">—</code>
-                  <button type="button" class="pf-cp" data-pf="pf-external-port">📋</button>
-                </div>
-              </div>
-              <!-- Phase 5-R14f: 수동 모드 _명시적_ 적용 (사용자 의사) -->
-              <button type="button" class="ms-help-manual" id="ms-help-manual">수동 모드 적용</button>
-              <div class="ms-help-manual-msg" id="ms-help-manual-msg"></div>
-            </div>
-          </div>
-
-          <!-- 공통 액션: 연결 확인 (UPnP/IPv6 만 재검증) -->
-          <button type="button" class="ms-help-retry" id="ms-help-retry">연결 확인</button>
-
-          <!-- 공식 카페 안내 — Phase 6-U49 (2026-05-26): 한 줄 압축 -->
-          <div class="ms-help-cafe">
-            캐치박스 공식 카페 <a href="#" id="ms-help-cafe-link" data-url="https://cafe.naver.com/catchbox">cafe.naver.com/catchbox</a>
-          </div>
-        </div>
-      </div>
-
-      <!-- Phase 5-R19 (2026-05-23): cloud_urls 편집 UI 폐기.
-           PC OFF 폴백은 단일 catchbox.co.kr/offline 페이지로 통합.
-           backend API + KV 필드 + box meta data 는 Phase 2 프리미엄용으로 _보존_ (UI 만 숨김). -->
-
-      <!-- Phase 5-R13c (2026-05-23): 전체 카운트만 표시 + 새로고침 버튼 제거. -->
-      <div class="share-mgmt-toolbar">
-        <div class="share-filter-chips" id="share-filter-chips">
-          <button class="share-chip is-active" data-filter="all" type="button">전체 <span class="share-chip-count" id="share-count-all">0</span></button>
-        </div>
-        <div class="share-mgmt-actions" id="share-create-wrap">
-          <button class="share-mgmt-btn primary" id="share-create-btn" title="새 공유링크 추가">＋ 공유링크 추가</button>
-          <div class="share-create-menu" id="share-create-menu" style="display:none">
-            <button type="button" class="share-create-menu-item" data-kind="file">파일 선택</button>
-            <button type="button" class="share-create-menu-item" data-kind="folder">폴더 선택</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Phase 5-R13 (2026-05-23): 다중 선택 액션바 -->
-      <div class="share-bulk-bar" id="share-bulk-bar">
-        <span class="share-bulk-count" id="share-bulk-count">0개 선택</span>
-        <button class="share-bulk-btn" id="share-bulk-pause">⏸ 일괄 정지</button>
-        <button class="share-bulk-btn" id="share-bulk-resume">▶ 일괄 활성</button>
-        <button class="share-bulk-btn danger" id="share-bulk-delete">🗑 일괄 삭제</button>
-        <button class="share-bulk-btn" id="share-bulk-cancel">취소</button>
-      </div>
-
-      <div class="share-mgmt-list" id="share-mgmt-list">
-        <!-- Phase 5-R15 (2026-05-23): 빈 상태 텍스트 라인 제거. ＋ 만들기 버튼 자체가 안내 역할. -->
-        <div class="share-mgmt-empty" id="share-mgmt-empty" style="display:none"></div>
-        <div class="share-mgmt-loading" id="share-mgmt-loading">
-          <div class="share-loading-spinner"></div>
-          <div>불러오는 중…</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 설정 (Phase 6-D4, 2026-05-24: 옛 메인 V4.Settings 의 5 항목 이식) -->
-    <section class="pane" data-pane="settings">
-      <div class="pane-title">설정</div>
-
-      <!-- 📁 저장 경로 — Phase 6-U24 (2026-05-26): 시스템 설정보다 우선이라 최상단.
-           기본/채팅 두 경로 각각 변경 + 외장하드 OK + 분리 시 자동 fallback. -->
-      <section class="settings-section">
-        <h2 class="settings-section-title">📁 저장 경로</h2>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">기본 다운로드</div>
-            <div class="settings-row-desc">폰에서 _보내기_ 메뉴로 받은 사진·파일이 저장됩니다.</div>
-            <div class="save-path-display" id="save-path-default-display">—</div>
-          </div>
-          <div class="save-path-actions">
-            <button class="settings-inline-btn ghost" id="save-path-default-pick" type="button">변경</button>
-            <button class="settings-inline-btn ghost" id="save-path-default-reset" type="button" style="display:none">기본값</button>
-          </div>
-        </div>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">나와의 채팅</div>
-            <div class="settings-row-desc">모바일 채팅에서 _첨부_ 로 보낸 파일이 저장됩니다.</div>
-            <div class="save-path-display" id="save-path-chat-display">—</div>
-          </div>
-          <div class="save-path-actions">
-            <button class="settings-inline-btn ghost" id="save-path-chat-pick" type="button">변경</button>
-            <button class="settings-inline-btn ghost" id="save-path-chat-reset" type="button" style="display:none">기본값</button>
-          </div>
-        </div>
-
-        <div class="settings-inline-msg" id="save-path-msg" style="display:none"></div>
-      </section>
-
-      <!-- ⚙ 시스템 -->
-      <section class="settings-section">
-        <h2 class="settings-section-title">⚙ 시스템</h2>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">Windows 시작 시 자동 실행</div>
-            <div class="settings-row-desc">PC 켤 때 캐치박스가 자동으로 트레이에 상주합니다.</div>
-          </div>
-          <label class="settings-switch">
-            <input type="checkbox" id="set-autostart">
-            <span class="settings-switch-slider"></span>
-          </label>
-        </div>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">데스크탑 알림</div>
-            <div class="settings-row-desc">파일 도착 / 공유 접근 등을 Windows 알림으로 표시합니다.</div>
-          </div>
-          <label class="settings-switch">
-            <input type="checkbox" id="set-notifications">
-            <span class="settings-switch-slider"></span>
-          </label>
-        </div>
-
-        <!-- Phase 6-U5 (2026-05-25): 업로드 완료 시 탐색기 자동 열기 (퀵쉐어식) -->
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">업로드 완료 시 폴더 자동 열기</div>
-            <div class="settings-row-desc">폰에서 사진을 보내거나 손님이 업로드하면 받은 폴더를 자동으로 띄웁니다.</div>
-          </div>
-          <label class="settings-switch">
-            <input type="checkbox" id="set-auto-open-folder">
-            <span class="settings-switch-slider"></span>
-          </label>
-        </div>
-
-        <!-- Phase 6-U93 (2026-05-27): QR 보안 토큰 옵션 _전면 폐기_ (사용자 결정).
-             출시 후 안정화 시 재검토. backend lan_token.py + frontend lan-token-bind.js 보존. -->
-      </section>
-
-      <!-- ℹ️ 캐치박스 정보 -->
-      <section class="settings-section">
-        <h2 class="settings-section-title">ℹ️ 캐치박스 정보</h2>
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">앱 버전</div>
-            <div class="settings-row-desc">
-              새 버전이 있으면 한 번의 클릭으로 설치할 수 있어요.
-              <span id="app-version-label" class="settings-inline-tag">확인 중…</span>
-            </div>
-          </div>
-          <button class="settings-inline-btn ghost" id="app-update-btn">업데이트 확인</button>
-        </div>
-        <div class="settings-inline-msg" id="app-update-msg"></div>
-      </section>
-
-      <!-- 💬 대화내용 — Phase 6-U85 (2026-05-27): 보관함 정리 도구.
-           일반 정리는 메시지 우클릭 → 삭제/선택으로 한다. 여기는 _대량 작업_ 전용. -->
-      <section class="settings-section">
-        <h2 class="settings-section-title">💬 대화내용</h2>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">대화내용 내보내기</div>
-            <div class="settings-row-desc">전체 채팅 기록을 .jsonl 파일로 저장합니다. _비우기 전 백업_ 용도로 권장.</div>
-          </div>
-          <button class="settings-inline-btn ghost" id="chat-export-btn" type="button">📥 내보내기</button>
-        </div>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">대화내용 비우기</div>
-            <div class="settings-row-desc">채팅 표시만 비웁니다 — _실제 파일은 그대로 보존_ 됩니다.</div>
-          </div>
-          <button class="settings-inline-btn ghost" id="chat-clear-btn" type="button">🗑 비우기</button>
-        </div>
-
-        <div class="settings-inline-msg" id="chat-export-msg"></div>
-      </section>
-
-      <!-- 🛠 지원 -->
-      <section class="settings-section">
-        <h2 class="settings-section-title">🛠 지원</h2>
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">로그 내보내기</div>
-            <div class="settings-row-desc">문제가 생겼을 때 로그 파일을 묶어 내보내요. 개발자에게 전달해 주세요.</div>
-          </div>
-          <button class="settings-inline-btn ghost" id="export-logs-btn">📦 내보내기</button>
-        </div>
-        <div class="settings-inline-msg" id="export-logs-msg"></div>
-
-        <div class="settings-row">
-          <div class="settings-row-main">
-            <div class="settings-row-label">📢 공식 카페</div>
-            <div class="settings-row-desc">사용법·자주 묻는 질문·업데이트 소식 — <code>cafe.naver.com/catchbox</code></div>
-          </div>
-          <button class="settings-inline-btn ghost" id="cafe-btn">🚀 방문하기</button>
-        </div>
-      </section>
-    </section>
+    <!-- 🔴 2026-06-12: 채팅-전용 정리 — 공유(외부공유 마스터스위치/링크관리) + 설정 pane 제거.
+         설정의 "대화내용 내보내기(HTML)" 버튼은 출시 후 hub 설정에 복구 예정
+         (백엔드 /api/catchlink/export-html 은 그대로 유지). -->
 
   </main>
 </div>
@@ -5104,30 +4606,11 @@
   <div class="lb-menu-item" data-action="select" data-msg-only="1">☑ 선택</div>
 </div>
 
-<!-- 2026-05-21 (Phase B): 공유 링크 QR 모달 (V4.Share 가 토큰별 QR 띄움) -->
-<div class="share-qr-backdrop" id="share-qr-bd" role="dialog" aria-modal="true" aria-labelledby="share-qr-title">
-  <div class="share-qr-popup">
-    <button class="share-qr-close" id="share-qr-close" type="button" aria-label="닫기" title="닫기">×</button>
-    <div class="share-qr-title" id="share-qr-title">📱 공유 링크 QR</div>
-    <div class="share-qr-canvas-wrap">
-      <canvas id="share-qr-canvas" width="240" height="240"></canvas>
-    </div>
-    <div class="share-qr-url" id="share-qr-url-text">https://catchbox.co.kr/...</div>
-    <div class="share-qr-hint">📷 폰 카메라로 찍으면 공유 페이지로 바로 이동.</div>
-  </div>
-</div>
-
 <!-- Phase 6-U33 (2026-05-26): app-v4-tv.js _복원_ — Lightbox + Tube.connect 자동 호출
      은 현용 코드. _옛 V4.loadCatchBox 자동 호출_ 만 그 안에서 제거 (404 차단). -->
 <script src="/static/app-v4-core.js"></script>
 <script src="/static/app-v4-box.js"></script>
 <script src="/static/app-v4-tube.js"></script>
 <script src="/static/app-v4-tv.js"></script>
-<!-- 2026-05-21 Phase B: 공유 관리 모듈. qrcode 는 V4.Share 가 사용.
-     2026-05-24: CDN → 로컬 (jsdelivr 의 qrcode@1.5.3/build/qrcode.min.js 가 404 +
-     Edge InPrivate 의 Tracking Prevention 이 CDN storage 차단 경고 4번 띄움).
-     1.5.1 build 가 옛 코드의 QRCode.toCanvas API 그대로 제공. -->
-<script src="/static/lib/qrcode.min.js"></script>
-<script src="/static/app-v4-share.js"></script>
 </body>
 </html>
