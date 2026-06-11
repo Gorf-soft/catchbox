@@ -2918,7 +2918,7 @@ def on_window_closing():
                 try:
                     from backend.native_notify import desktop_mini_popup
                     desktop_mini_popup(
-                        title="캐치박스이 트레이에 숨어있어요",
+                        title="캐치박스가 트레이에 숨어있어요",
                         body="오른쪽 아래 트레이 아이콘을 클릭하면 다시 열려요. 완전 종료는 트레이 → 종료.",
                         channel="tray",
                     )
