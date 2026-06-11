@@ -27,7 +27,7 @@ const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 //   ③ 컬렉션(즐겨찾기/공유박스/내박스) — 공유박스가 내박스보다 위(중요도)
 //   ④ 하단: 여유공간(구름) 한 줄 + [설정][삭제함] 한 줄 (마이박스식)
 const NAV_TOP = [
-  { id: "import", ico: "⬆", label: "가져오기", view: "import" },   // 온보딩/가져오기 페이지
+  { id: "import", ico: "🚀", label: "가져오기", view: "import" },   // 초고속 가져오기 = 로케트 (모바일 히어로 CTA와 통일, 2026-06-11). nav 필터로 무채색 렌더.
   { id: "chat",   ico: "💬", label: "나에게 보내기", view: "chat" },
 ];
 const NAV_GALLERY = [
@@ -564,20 +564,8 @@ export function installLocalShell() {
   collapseBtn.type = "button";
   collapseBtn.title = "사이드바 접기/펼치기";
   collapseBtn.textContent = "☰";
-  // 블루베리 심볼 로고 — assets/v2/logo/logo-symbol.svg 인라인 (currentColor=#5558D9).
-  //   SVG 인라인이라 어느 배율서도 선명 + CSS color로 블루베리. (<img>는 currentColor 안 먹음.)
-  const brandLogo = document.createElement("span");
-  brandLogo.className = "cbx-brand-logo";
-  brandLogo.title = "새로고침 — 최신 상태로 + 메모리 정리";
-  brandLogo.innerHTML =
-    '<svg viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-    '<g transform="translate(0,600) scale(0.1,-0.1)" fill="currentColor" stroke="none">' +
-    '<path d="M2934 4640 c-29 -9 -1017 -597 -1109 -660 -57 -39 -91 -97 -105 -180 -7 -45 -10 -284 -8 -760 3 -644 4 -698 21 -735 24 -52 60 -89 127 -129 711 -426 1058 -630 1083 -637 46 -13 99 -11 146 6 22 8 227 125 454 261 226 136 473 283 547 327 149 87 180 114 180 156 0 37 -19 53 -182 151 -114 69 -141 81 -164 76 -15 -4 -219 -120 -453 -258 -334 -197 -434 -252 -461 -252 -28 0 -111 45 -425 233 -214 128 -403 246 -420 262 l-30 29 0 555 0 555 25 24 c14 14 203 131 420 260 310 185 402 236 429 236 28 0 122 -52 447 -245 226 -135 425 -250 443 -256 22 -8 40 -8 61 0 50 17 297 170 304 187 13 35 6 81 -16 101 -23 20 -1037 623 -1128 670 -52 27 -138 38 -186 23z"/>' +
-    '<path d="M2683 3702 c-172 -103 -313 -189 -313 -193 0 -11 634 -380 647 -375 12 5 429 251 566 334 31 19 57 38 57 41 0 8 -622 381 -635 381 -6 0 -150 -85 -322 -188z"/>' +
-    '<path d="M2330 2997 l0 -354 292 -174 c161 -96 298 -175 305 -177 9 -3 12 70 10 349 l-2 353 -275 163 c-151 90 -287 171 -302 179 l-28 15 0 -354z"/>' +
-    '<path d="M3378 3172 l-298 -177 0 -352 c0 -194 3 -353 8 -353 4 1 140 80 302 178 l295 177 3 353 c1 193 -1 352 -5 351 -5 0 -142 -80 -305 -177z"/>' +
-    '</g></svg>';
-  brandLogo.addEventListener("click", () => { try { location.reload(); } catch (_) {} });
+  // 사이드바 로고 제거(2026-06-11 사용자 결정) — 빌드 시 OS 창 테두리에 app.ico 로고가
+  //   뜨므로 사이드바 심볼은 중복. 텍스트만 유지.
   const brandText = document.createElement("span");
   brandText.className = "cbx-brand-text";
   brandText.textContent = "캐치박스";
@@ -585,7 +573,7 @@ export function installLocalShell() {
   brandText.style.cursor = "pointer";
   brandText.title = "새로고침 — 최신 상태로 + 메모리 정리";
   brandText.addEventListener("click", () => { try { location.reload(); } catch (_) {} });
-  brand.append(collapseBtn, brandLogo, brandText);
+  brand.append(collapseBtn, brandText);
 
   // 네비 — 4묶음: ①워크플로우 ②갤러리 ③컬렉션 (구분선으로 묶음 분리)
   const nav = document.createElement("nav");

@@ -225,7 +225,7 @@ function buildOgHtml(token, key, meta, kind) {
   const hasThumb = meta && typeof meta.thumb_b64 === 'string' && meta.thumb_b64.length > 0;
   const ogImageUrl = hasThumb
     ? `https://catchbox.co.kr/og-image/${encodeURIComponent(token)}/${encodeURIComponent(key)}`
-    : 'https://catchbox.co.kr/og-share.png?v=20260516';
+    : 'https://catchbox.co.kr/og-share.png?v=20260611';
   const twitterCard = hasThumb ? 'summary_large_image' : 'summary';
 
   return `<!DOCTYPE html>

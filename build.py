@@ -94,7 +94,6 @@ def build():
         ROOT_DIR / "assets" / "v2" / "system" / "app.ico",
         ROOT_DIR / "assets" / "v2" / "system" / "favicon.ico",
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.png",
-        ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.svg",
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-primary-black.svg",
         ROOT_DIR / "assets" / "alert.wav",
         ICON_PATH,
@@ -128,8 +127,8 @@ def build():
     #   추가: v4 sub-router 모듈 hidden-import 제거 (U33 에서 폐기), tkinter 제외
     #   🔴 2026-06-02 정정: ffmpeg = _번들함_ (아래 add-data). Phase D 영상 썸네일이
     #     검증된 라이브 기능 → _build_sprite(첫프레임 WebP) 가 ffmpeg.exe 필요.
-    #     (옛 "ffmpeg 제외" 주석은 폐기. ffprobe.exe 는 미포함이지만 코드에
-    #      `ffmpeg -i` stderr-parse fallback 있어 영상 동작 OK.)
+    #     (옛 "ffmpeg 제외" 주석은 폐기. ffprobe.exe 도 번들 — 영상 메타 1순위 경로,
+    #      없으면 `ffmpeg -i` stderr-parse 폴백.)
     #   🔴 2026-06-02 추가: HEIC(pillow-heif) hidden-import + 네이티브 add-binary.
     args = [
         str(ENTRY_POINT),
@@ -151,12 +150,13 @@ def build():
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'system' / 'app.ico'};assets/v2/system",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'system' / 'favicon.ico'};assets/v2/system",
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.png'};assets/v2/logo",
-        f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-symbol.svg'};assets/v2/logo",
+        # logo-symbol.svg 제거(2026-06-11): SVG는 코드에 인라인됨 → 파일 미사용.
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
         # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite/포스터.
-        #   bin/ 통째 번들. 현재 ffmpeg.exe 만 존재(ffprobe.exe 없음) — 코드에
-        #   `ffmpeg -i` stderr-parse fallback 있어 동작 OK. ffmpeg 자체 없으면 폴백.
+        #   bin/ 통째 번들 = ffmpeg.exe(필수) + ffprobe.exe(영상 메타 1순위 경로, 각 ~97MB).
+        #   🔴 ffprobe 는 _ffprobe_meta 의 1순위(코덱/길이/해상도). 없는 환경은 `ffmpeg -i`
+        #   stderr-parse 폴백으로 동작은 하나, 번들 시 영상 메타 신뢰도↑. (2026-06-11 주석 교정)
         f"--add-data={ROOT_DIR / 'ffmpeg' / 'bin'};ffmpeg/bin",
         # hidden imports — 런타임 동적 import
         "--hidden-import=pystray",

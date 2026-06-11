@@ -104,7 +104,8 @@
       background: var(--cm-surface);
       border: 1px solid var(--cm-line);
       border-radius: 999px;
-      color: #7C83FF;          /* SVG currentColor + 텍스트 블루베리 동시 적용 */
+      color: var(--cm-ink, #F8FAFC);  /* 2026-06-11: 다크 히어로 위 흰색 — 우측 연결칩과 통일, 대비↑.
+                                          블루베리는 CTA/헤딩에서만 일하고 브랜드 마크는 차분히 흰색. */
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
       transition: opacity 0.12s, border-color 0.12s, background 0.12s;

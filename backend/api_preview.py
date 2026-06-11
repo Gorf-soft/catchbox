@@ -219,7 +219,7 @@ async def og_preview(req: AnalyzeRequest):
                 if m_title:
                     result["title"]       = _html.unescape(m_title.group(1))
                     result["description"] = _html.unescape(m_desc.group(1)) if m_desc else ""
-                    result["image"]       = _html.unescape(m_img.group(1)) if m_img else "https://catchbox.co.kr/og-share.png?v=20260516"
+                    result["image"]       = _html.unescape(m_img.group(1)) if m_img else "https://catchbox.co.kr/og-share.png?v=20260611"
                     result["preview_level"] = "rich"
                     result["fetch_client"]  = "worker-og"
                     result["fetch_status"]  = 200
@@ -234,7 +234,7 @@ async def og_preview(req: AnalyzeRequest):
             if not _og_extracted:
                 result["title"]       = "캐치박스 공유 링크"
                 result["description"] = "공유된 사진·영상·파일을 확인하세요"
-                result["image"]       = "https://catchbox.co.kr/og-share.png?v=20260516"
+                result["image"]       = "https://catchbox.co.kr/og-share.png?v=20260611"
                 result["preview_level"] = "rich"
                 result["fetch_client"]  = "shortcut-fallback"
                 result["fetch_status"]  = 200

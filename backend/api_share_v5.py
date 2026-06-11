@@ -526,7 +526,7 @@ def _og_meta_to_catchlink_dict(
     if thumb_b64:
         image_url = f"data:image/webp;base64,{thumb_b64}"
     else:
-        image_url = "https://catchbox.co.kr/og-share.png?v=20260516"
+        image_url = "https://catchbox.co.kr/og-share.png?v=20260611"
 
     return {
         "title": folder,
