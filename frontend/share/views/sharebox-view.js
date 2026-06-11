@@ -44,7 +44,7 @@ function _shareCardHtml(s) {
     <div class="sb-card${pub ? " is-public" : ""}" data-kind="share" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}"
          data-pub="${pub ? 1 : 0}" data-haspw="${s.hasPassword ? 1 : 0}" data-upload="${s.allowUpload ? 1 : 0}">
       <button class="sb-cover" type="button" aria-label="${_esc(s.name)} 열기">
-        ${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : `<span>📦</span>`}
+        ${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : `<span class="sb-ph">📦</span>`}
         ${pub ? `<span class="sb-cover-badge" title="외부 공개">🌐</span>` : ""}
       </button>
       <div class="sb-cardfoot">
@@ -63,8 +63,7 @@ function _hlCardHtml(c) {
     <div class="sb-card sb-card-hl" data-kind="hl" data-story="${_esc(c.storyId)}" data-name="${_esc(c.name)}"
          data-ids="${_esc(JSON.stringify(c.ids || []))}">
       <button class="sb-cover" type="button" aria-label="${_esc(c.name)} 열기">
-        ${cover ? `<img src="${cover}" alt="" loading="lazy" onerror="this.style.opacity=0">` : `<span>✨</span>`}
-        <span class="sb-cover-badge" title="자동 하이라이트">✨</span>
+        ${cover ? `<img src="${cover}" alt="" loading="lazy" onerror="this.style.opacity=0">` : `<span class="sb-ph">✨</span>`}
       </button>
       <div class="sb-cardfoot">
         <div class="sb-cardinfo">

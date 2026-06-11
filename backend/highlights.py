@@ -289,7 +289,16 @@ def select_diverse(items: list, limit: int = 40) -> list:
 
 
 def _make_card(card_id: str, card_type: str, title: str, items: list) -> dict:
-    covers = sorted(items, key=_q, reverse=True)[:COVERS]
+    # 🔴 2026-06-11: 표지 = 고품질 후보 풀에서 _카드별로 회전_ 선택.
+    #   옛 방식(항상 _q 최상위)은 월별 '최고의 사진'과 일별 카드가 같은 톱사진을 공유 → 중복=오류처럼 보임.
+    #   card_id 해시로 시작점을 돌려 카드마다 다른 표지(안정적: 같은 카드는 항상 같은 표지, reload 무관).
+    ranked = sorted(items, key=_q, reverse=True)
+    pool = ranked[:max(COVERS, min(len(ranked), 8))] or ranked
+    if pool:
+        rot = int(hashlib.md5(str(card_id).encode("utf-8")).hexdigest(), 16) % len(pool)
+        covers = (pool[rot:] + pool[:rot])[:COVERS]
+    else:
+        covers = []
     return {
         "id": card_id,
         "type": card_type,
