@@ -9,7 +9,9 @@
 import { apiClient } from "../core/api-client.js";
 
 let _container = null;
-let _tab = "manual";   // manual=내 공유 / auto=자동 하이라이트(스토리 컬렉션)
+// 🔴 2026-06-11 개편: 구글 포토식 4탭 (공개여부로 분리). 기본 = all(모두).
+//   all=전부 / mine=비공개 manual / auto=자동 하이라이트 / pub=공개(외부) 전환된 것.
+let _tab = "all";
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -38,41 +40,54 @@ async function _render() {
   try { data = await apiClient.listShares(); }
   catch (e) { console.warn("[sharebox] load failed", e); }
   const all = (data && data.shares) || [];
-  const manual = all.filter(s => !s.isAuto);
-  const auto = all.filter(s => s.isAuto);
-  const shares = _tab === "auto" ? auto : manual;
+  // 탭 필터 (공개여부로 분리 — 구글식). all=전부 / mine=비공개 manual / auto=하이라이트 / pub=공개.
+  const f = {
+    all: () => true,
+    mine: s => !s.isAuto && !s.isPublic,
+    auto: s => !!s.isAuto,
+    pub: s => !!s.isPublic,
+  };
+  const cnt = k => all.filter(f[k]).length;
+  const shares = all.filter(f[_tab] || f.all);
 
   const cards = shares.map(s => {
     const pub = !!s.isPublic;
+    const badges = `${s.count}개${pub ? " · 🌐 공개" : ""}${s.hasPassword ? " · 🔒" : ""}${s.allowUpload ? " · 📤" : ""}`;
+    // 카드 전체에 데이터 부착 → 클릭(열기)·⋮메뉴 모두 여기서 읽음 (기존 핸들러 그대로 재사용).
     return `
-    <div class="sb-card${pub ? " is-public" : ""}" data-id="${s.id}">
-      <div class="sb-cover">${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : "<span>📦</span>"}</div>
-      <div class="sb-main">
-        <div class="sb-name">${_esc(s.name)}</div>
-        <div class="sb-meta">${s.count}개 · ${_fmtDate(s.createdAt)} · <span class="sb-pill ${pub ? "pub" : "priv"}">${pub ? "🌐 공개" : "🔒 비공개"}</span>${s.hasPassword ? ` <span class="sb-opt" title="비밀번호 보호">🔒</span>` : ""}${s.allowUpload ? ` <span class="sb-opt" title="게스트 올리기 허용">📤</span>` : ""}</div>
-      </div>
-      <div class="sb-acts">
-        <button class="sb-vis" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" data-pub="${pub ? 1 : 0}" type="button" title="${pub ? "비공개로 전환" : "공개로 전환"}">${pub ? "비공개로" : "공개로"}</button>
-        <button class="sb-copy" data-key="${_esc(s.key)}" type="button" aria-label="링크 복사" title="링크 복사">🔗</button>
-        <button class="sb-qr" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}" type="button" aria-label="QR" title="QR 코드">📱</button>
-        <button class="sb-set" data-id="${s.id}" data-name="${_esc(s.name)}" data-haspw="${s.hasPassword ? 1 : 0}" data-upload="${s.allowUpload ? 1 : 0}" type="button" aria-label="설정" title="설정 (비번·올리기)">⚙️</button>
-        <button class="sb-rename" data-id="${s.id}" type="button" aria-label="이름 변경" title="이름 변경">✏️</button>
-        <button class="sb-del" data-id="${s.id}" type="button" aria-label="삭제" title="삭제">🗑️</button>
+    <div class="sb-card${pub ? " is-public" : ""}" data-id="${s.id}" data-key="${_esc(s.key)}" data-name="${_esc(s.name)}"
+         data-pub="${pub ? 1 : 0}" data-haspw="${s.hasPassword ? 1 : 0}" data-upload="${s.allowUpload ? 1 : 0}" data-auto="${s.isAuto ? 1 : 0}">
+      <button class="sb-cover" type="button" aria-label="${_esc(s.name)} 열기">
+        ${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : `<span>${s.isAuto ? "✨" : "📦"}</span>`}
+        ${pub ? `<span class="sb-cover-badge" title="외부 공개">🌐</span>` : ""}
+      </button>
+      <div class="sb-cardfoot">
+        <div class="sb-cardinfo">
+          <div class="sb-name">${_esc(s.name)}</div>
+          <div class="sb-meta">${badges}</div>
+        </div>
+        <button class="sb-menu-btn" type="button" aria-label="더보기">⋮</button>
       </div>
     </div>`;
   }).join("");
 
-  const emptyMsg = _tab === "auto"
-    ? "자동 하이라이트가 아직 없어요.<br>사진 타임라인의 <b>추억 카드</b>를 열면 여기 모여요."
-    : "아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.";
+  const emptyMsg = {
+    auto: "자동 하이라이트가 아직 없어요.<br>사진 타임라인의 <b>추억 카드</b>를 열면 여기 모여요.",
+    pub: "외부 공개된 박스가 없어요.<br>박스의 <b>⋮ → 공개로</b> 로 외부 인터넷에 열 수 있어요.",
+    mine: "비공개 박스가 없어요.<br>사진·파일에서 <b>＋담기</b>로 만들어보세요.",
+    all: "아직 공유박스가 없어요.<br>사진이나 파일에서 <b>＋담기</b>로 만들어보세요.",
+  }[_tab] || "아직 없어요.";
+
   _container.innerHTML = `
     <div class="sb-view">
       <div class="sb-head"><h2 class="sb-title">🔗 공유박스</h2></div>
       <div class="sb-tabs">
-        <button class="sb-tab${_tab === "manual" ? " on" : ""}" data-tab="manual" type="button">내 공유 ${manual.length}</button>
-        <button class="sb-tab${_tab === "auto" ? " on" : ""}" data-tab="auto" type="button">✨ 자동 하이라이트 ${auto.length}</button>
+        <button class="sb-tab${_tab === "all" ? " on" : ""}" data-tab="all" type="button">모두 ${cnt("all")}</button>
+        <button class="sb-tab${_tab === "mine" ? " on" : ""}" data-tab="mine" type="button">내 박스 ${cnt("mine")}</button>
+        <button class="sb-tab${_tab === "auto" ? " on" : ""}" data-tab="auto" type="button">✨ 하이라이트 ${cnt("auto")}</button>
+        <button class="sb-tab${_tab === "pub" ? " on" : ""}" data-tab="pub" type="button">🌐 공유박스 ${cnt("pub")}</button>
       </div>
-      <div class="sb-list">${cards || `<div class="sb-empty">${emptyMsg}</div>`}</div>
+      <div class="sb-grid">${cards || `<div class="sb-empty">${emptyMsg}</div>`}</div>
       <div class="sb-foot">🔒 비공개 = 같은 Wi-Fi 에서만 · 🌐 공개 = 외부 인터넷에서도 열려요 · 삭제해도 원본은 그대로.</div>
     </div>`;
   _bind();
@@ -289,83 +304,92 @@ function _openSettings(id, name, hasPw, allowUpload) {
 
 function _bind() {
   if (!_container) return;
-
-  _container.querySelectorAll(".sb-set").forEach(b => b.addEventListener("click", () => {
-    _openSettings(b.dataset.id, b.dataset.name, b.dataset.haspw === "1", b.dataset.upload === "1");
+  // 표지 클릭 = 박스(앨범) _새창_ 으로 열기 (구글 포토식). 게스트 박스 라우트 재사용.
+  _container.querySelectorAll(".sb-card .sb-cover").forEach(b => b.addEventListener("click", () => {
+    const key = b.closest(".sb-card")?.dataset.key;
+    if (key) { try { window.open("/box/" + encodeURIComponent(key), "_blank"); } catch (_) {} }
   }));
-
-  _container.querySelectorAll(".sb-vis").forEach(b => b.addEventListener("click", async () => {
-    const id = b.dataset.id;
-    const toPublic = b.dataset.pub !== "1";   // 현재 비공개면 → 공개로
-    const prev = b.textContent;
-    b.disabled = true;
-    if (toPublic) b.textContent = "확인 중…";   // UPnP/IPv6 탐지 1~3초
-    try {
-      const r = await apiClient.setShareVisibility(id, toPublic);
-      if (!r || !r.ok) { _toast("전환 실패"); b.disabled = false; b.textContent = prev; return; }
-      _render();   // 카드 상태(🌐/🔒) 갱신 → 🔗·📱 도 자동으로 맞는 링크
-      if (!toPublic) {
-        _toast("비공개로 바꿨어요 (같은 Wi-Fi 에서만)");
-      } else if (r.is_public) {
-        // 공개 성공 → QR + URL + 복사 팝업
-        _openQr(b.dataset.key, b.dataset.name, { published: true });
-      } else {
-        // 공개 시도 → 외부 도달 불가 → 해결법(UPnP/포트포워딩/수동모드) 안내 + 해결 후 재공개.
-        _openVisFail(r.reason, { id, key: b.dataset.key, name: b.dataset.name });
-      }
-    } catch (e) {
-      _toast("전환 실패"); b.disabled = false; b.textContent = prev;
-    }
+  // ⋮ 더보기 = 카드 액션 메뉴 (공개로/링크/QR/설정/이름변경/삭제 — _기존 로직 그대로_).
+  _container.querySelectorAll(".sb-menu-btn").forEach(b => b.addEventListener("click", (e) => {
+    e.stopPropagation(); _openCardMenu(b.closest(".sb-card"));
   }));
+}
 
-  _container.querySelectorAll(".sb-copy").forEach(b => b.addEventListener("click", async () => {
-    try {
-      const r = await apiClient.getShareLink(b.dataset.key);
-      if (r && r.url) {
-        await navigator.clipboard.writeText(r.url);
-        _toast(r.is_public ? "🌐 외부 링크를 복사했어요" : "🔗 링크를 복사했어요 (같은 Wi-Fi)");
-      } else _toast("링크 생성 실패");
-    } catch (e) { _toast("복사 실패"); }
-  }));
+// 카드 ⋮ 메뉴 (구글 포토 ⋮ 처럼). 액션은 _아래 추출 핸들러_ 로 위임 → 로직 100% 동일.
+function _openCardMenu(card) {
+  if (!card) return;
+  document.querySelectorAll(".sb-menu").forEach(el => el.remove());
+  const d = card.dataset;
+  const pub = d.pub === "1";
+  const menu = document.createElement("div");
+  menu.className = "sb-menu";
+  menu.innerHTML =
+    `<button data-a="vis">${pub ? "🔒 비공개로 전환" : "🌐 공개로 전환"}</button>` +
+    `<button data-a="copy">🔗 링크 복사</button>` +
+    `<button data-a="qr">📱 QR 코드</button>` +
+    `<button data-a="set">⚙️ 설정 (비번·올리기)</button>` +
+    `<button data-a="rename">✏️ 이름 변경</button>` +
+    `<button data-a="del" class="sb-menu-del">🗑️ 삭제</button>`;
+  card.appendChild(menu);
+  const close = () => { menu.remove(); document.removeEventListener("click", onDoc, true); document.removeEventListener("keydown", onKey, true); };
+  const onDoc = (e) => { if (!menu.contains(e.target) && !e.target.closest(".sb-menu-btn")) close(); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  setTimeout(() => { document.addEventListener("click", onDoc, true); document.addEventListener("keydown", onKey, true); }, 0);
+  menu.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]"); if (!a) return;
+    e.stopPropagation(); const act = a.dataset.a; close();
+    if (act === "vis") _actVisibility(d.id, d.key, d.name, pub);
+    else if (act === "copy") _actCopy(d.key);
+    else if (act === "qr") _openQr(d.key, d.name);
+    else if (act === "set") _openSettings(d.id, d.name, d.haspw === "1", d.upload === "1");
+    else if (act === "rename") _actRename(card);
+    else if (act === "del") _actDel(d.id);
+  });
+}
 
-  _container.querySelectorAll(".sb-qr").forEach(b => b.addEventListener("click", () => {
-    _openQr(b.dataset.key, b.dataset.name);
-  }));
-
-  _container.querySelectorAll(".sb-del").forEach(b => b.addEventListener("click", async () => {
-    if (!confirm("이 공유박스를 삭제할까요?\n원본 파일은 그대로예요 (묶음만 사라집니다).")) return;
-    try {
-      const r = await apiClient.removeShare(b.dataset.id);
-      _toast(r && r.ok ? "공유박스를 삭제했어요" : "삭제 실패");
-    } catch (e) { _toast("삭제 실패"); }
+// ── 추출 핸들러 (기존 _bind 로직 그대로 — 공개로 플로우 보존) ──
+async function _actVisibility(id, key, name, isPub) {
+  const toPublic = !isPub;
+  if (toPublic) _toast("외부 연결 확인 중… (1~3초)");
+  try {
+    const r = await apiClient.setShareVisibility(id, toPublic);
+    if (!r || !r.ok) { _toast("전환 실패"); return; }
+    _render();   // 카드 상태(🌐/🔒) 갱신 → 🔗·📱 도 자동으로 맞는 링크
+    if (!toPublic) _toast("비공개로 바꿨어요 (같은 Wi-Fi 에서만)");
+    else if (r.is_public) _openQr(key, name, { published: true });   // 공개 성공 → QR
+    else _openVisFail(r.reason, { id, key, name });                   // 외부 도달 불가 → 해결법 모달
+  } catch (e) { _toast("전환 실패"); }
+}
+async function _actCopy(key) {
+  try {
+    const r = await apiClient.getShareLink(key);
+    if (r && r.url) { await navigator.clipboard.writeText(r.url); _toast(r.is_public ? "🌐 외부 링크를 복사했어요" : "🔗 링크를 복사했어요 (같은 Wi-Fi)"); }
+    else _toast("링크 생성 실패");
+  } catch (e) { _toast("복사 실패"); }
+}
+async function _actDel(id) {
+  if (!confirm("이 공유박스를 삭제할까요?\n원본 파일은 그대로예요 (묶음만 사라집니다).")) return;
+  try { const r = await apiClient.removeShare(id); _toast(r && r.ok ? "공유박스를 삭제했어요" : "삭제 실패"); }
+  catch (e) { _toast("삭제 실패"); }
+  _render();
+}
+function _actRename(card) {
+  const id = card.dataset.id;
+  const nameEl = card.querySelector(".sb-name");
+  if (!nameEl) return;
+  const cur = nameEl.textContent;
+  const input = document.createElement("input");
+  input.className = "sb-rename-input"; input.type = "text"; input.maxLength = 60; input.value = cur;
+  nameEl.replaceWith(input); input.focus(); input.select();
+  let done = false;
+  const save = async () => {
+    if (done) return; done = true;
+    const nv = input.value.trim() || cur;
+    try { await apiClient.renameShare(id, nv); } catch (e) { /* noop */ }
     _render();
-  }));
-
-  _container.querySelectorAll(".sb-rename").forEach(b => b.addEventListener("click", () => {
-    const card = b.closest(".sb-card");
-    const nameEl = card && card.querySelector(".sb-name");
-    if (!nameEl) return;
-    const cur = nameEl.textContent;
-    const input = document.createElement("input");
-    input.className = "sb-rename-input";
-    input.type = "text";
-    input.maxLength = 60;
-    input.value = cur;
-    nameEl.replaceWith(input);
-    input.focus(); input.select();
-    let done = false;
-    const save = async () => {
-      if (done) return; done = true;
-      const nv = input.value.trim() || cur;
-      try { await apiClient.renameShare(b.dataset.id, nv); } catch (e) { /* noop */ }
-      _render();
-    };
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") save();
-      else if (e.key === "Escape") { done = true; _render(); }
-    });
-    input.addEventListener("blur", save);
-  }));
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); else if (e.key === "Escape") { done = true; _render(); } });
+  input.addEventListener("blur", save);
 }
 
 export const shareBoxView = {

@@ -724,54 +724,49 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 .sb-tabs { display: flex; gap: 6px; margin-bottom: 16px; }
 .sb-tab { border: 0; background: rgba(127,127,127,.12); color: var(--rail-sub, #999); font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
 .sb-tab.on { background: rgba(127,127,127,.26); color: inherit; }
-.sb-list { display: flex; flex-direction: column; gap: 8px; max-width: 880px; }
-.sb-card {
-  display: flex; align-items: center; gap: 14px;
-  padding: 10px; border: 1px solid var(--rail-border); border-radius: 12px;
-  transition: background .14s ease;
+/* 🔴 2026-06-11 개편: 구글 포토식 _그리드_ 앨범 카드 (옛 세로 리스트 폐기). */
+.sb-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 22px 16px; max-width: 1400px;
 }
-.sb-card:hover { background: var(--rail-hover-bg); }
+.sb-card { position: relative; }   /* ⋮ 메뉴 절대배치 기준 */
 .sb-cover {
-  flex: 0 0 auto; width: 56px; height: 56px; border-radius: 8px; overflow: hidden;
-  background: var(--rail-hover-bg); display: grid; place-items: center; font-size: 24px;
+  display: block; width: 100%; aspect-ratio: 1 / 1; border: 0; padding: 0; position: relative;
+  border-radius: 12px; overflow: hidden; cursor: pointer;
+  background: var(--gv-cell-bg, #0B1424); font-size: 42px;
 }
-.sb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sb-main { flex: 1 1 auto; min-width: 0; }
-.sb-name { font-size: 15px; font-weight: 600; color: var(--rail-text);
+.sb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s ease; }
+.sb-card:hover .sb-cover img { transform: scale(1.04); }
+.sb-cover span { display: grid; place-items: center; width: 100%; height: 100%; }
+.sb-cover-badge { position: absolute; top: 8px; left: 8px; font-size: 13px; line-height: 1;
+  background: rgba(0,0,0,.5); border-radius: 999px; padding: 3px 7px; }
+.sb-card.is-public .sb-cover { box-shadow: inset 0 0 0 3px var(--rail-active-text); }
+.sb-cardfoot { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.sb-cardinfo { flex: 1 1 auto; min-width: 0; }
+.sb-name { font-size: 15px; font-weight: 650; color: var(--rail-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-meta { font-size: 12px; color: var(--rail-sub); margin-top: 3px; }
+.sb-meta { font-size: 12px; color: var(--rail-sub); margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-menu-btn { flex: 0 0 auto; width: 28px; height: 28px; border: 0; background: transparent;
+  color: var(--rail-sub); cursor: pointer; font-size: 18px; line-height: 1; border-radius: 50%;
+  transition: background .12s ease, color .12s ease; }
+.sb-menu-btn:hover { background: var(--rail-hover-bg); color: var(--rail-text); }
 .sb-rename-input {
-  font-size: 15px; font-weight: 600; width: 100%; box-sizing: border-box;
+  font-size: 15px; font-weight: 650; width: 100%; box-sizing: border-box;
   background: transparent; color: var(--rail-text);
-  border: 1px solid var(--rail-active-text); border-radius: 6px; padding: 4px 8px;
+  border: 1px solid var(--rail-active-text); border-radius: 6px; padding: 3px 6px;
 }
 .sb-rename-input:focus { outline: none; }
-.sb-acts { flex: 0 0 auto; display: flex; gap: 4px; }
-.sb-copy, .sb-qr, .sb-rename, .sb-del {
-  width: 32px; height: 32px; border: 0; background: transparent; cursor: pointer;
-  font-size: 15px; border-radius: 8px; filter: grayscale(1);
-  transition: background .12s ease;
+/* ⋮ 드롭다운 메뉴 (구글 포토 ⋮ 처럼 — 이름변경/공유/삭제 등) */
+.sb-menu {
+  position: absolute; right: 4px; bottom: 34px; z-index: 30; min-width: 188px; padding: 6px;
+  border-radius: 12px; background: var(--rail-bg); border: 1px solid var(--rail-border);
+  box-shadow: 0 10px 30px rgba(0,0,0,.42); display: flex; flex-direction: column;
 }
-.sb-copy:hover, .sb-qr:hover, .sb-rename:hover, .sb-del:hover { background: var(--rail-hover-bg); }
-
-/* 칸5-B: 공개/비공개 (무채색 content-first — System Blue 금지) */
-.sb-pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px;
-  border: 1px solid var(--rail-border); color: var(--rail-sub); white-space: nowrap; }
-.sb-pill.pub { color: var(--rail-active-text); border-color: var(--rail-active-text); font-weight: 600; }
-.sb-vis {
-  flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
-  font-size: 13px; font-weight: 600; white-space: nowrap;
-  border: 1px solid var(--rail-border); background: transparent; color: var(--rail-text);
-  transition: background .12s ease, border-color .12s ease;
-}
-.sb-vis:hover { background: var(--rail-hover-bg); }
-.sb-vis:disabled { opacity: .55; cursor: default; }
-.sb-card.is-public { border-color: var(--rail-active-text); }
-.sb-card.is-public .sb-cover { box-shadow: inset 0 0 0 2px var(--rail-active-text); }
-.sb-opt { font-size: 11px; filter: grayscale(1); opacity: .8; margin-left: 2px; }
-.sb-set { width: 32px; height: 32px; border: 0; background: transparent; cursor: pointer;
-  font-size: 15px; border-radius: 8px; filter: grayscale(1); transition: background .12s ease; }
-.sb-set:hover { background: var(--rail-hover-bg); }
+.sb-menu button { text-align: left; border: 0; background: transparent; color: var(--rail-text);
+  font-size: 14px; padding: 9px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.sb-menu button:hover { background: var(--rail-hover-bg); }
+.sb-menu .sb-menu-del { color: #E5675C; }
 
 /* 칸5-D: 박스 설정 모달 */
 .sb-set-card { text-align: left; }
