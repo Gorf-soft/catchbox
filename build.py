@@ -96,6 +96,8 @@ def build():
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-symbol.png",
         ROOT_DIR / "assets" / "v2" / "logo" / "logo-primary-black.svg",
         ROOT_DIR / "assets" / "alert.wav",
+        # 🔴 2026-06-11: '나에게 보내기' 우측 패널 3단계 안내 이미지 (chat-view.js).
+        ROOT_DIR / "assets" / "chat-steps",
         ICON_PATH,
         # 🔴 2026-06-02: 영상 썸네일/변환 — Phase D 라이브 기능 (ffmpeg.exe 필수).
         ROOT_DIR / "ffmpeg" / "bin" / "ffmpeg.exe",
@@ -155,6 +157,8 @@ def build():
         # logo-symbol.svg 제거(2026-06-11): SVG는 코드에 인라인됨 → 파일 미사용.
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
+        # 🔴 2026-06-11: '나에게 보내기' 우측 패널 3단계 안내 이미지 (/assets/chat-steps/*).
+        f"--add-data={ROOT_DIR / 'assets' / 'chat-steps'};assets/chat-steps",
         # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite/포스터.
         #   🔴 2026-06-11 다이어트: ffprobe.exe(97MB) _제외_ — 영상 메타는 (1)mpv probe_meta
         #   (exif_backfill, 회전보정까지) (2)`ffmpeg -i` stderr-parse 폴백으로 충분. ffprobe
