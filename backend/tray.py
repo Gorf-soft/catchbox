@@ -433,6 +433,9 @@ class TrayManager:
         get_autostart_enabled: Optional[Callable[[], bool]] = None,
         icon_path: Optional[Path] = None,
         api_port: int = 0,
+        # 🔴 2026-06-12: 채팅 미니창 열기 / 백그라운드 음악 정지.
+        on_open_chat: Optional[Callable[[], None]] = None,
+        on_stop_music: Optional[Callable[[], None]] = None,
         # Phase 6-D5 (2026-05-24): on_show_legacy_window 제거 — legacy main window 폐기.
     ):
         self._on_show_window = on_show_window
@@ -440,6 +443,8 @@ class TrayManager:
         self._on_exit = on_exit
         self._on_toggle_notifications = on_toggle_notifications
         self._on_toggle_autostart = on_toggle_autostart
+        self._on_open_chat = on_open_chat
+        self._on_stop_music = on_stop_music
         self._get_notifications_enabled = get_notifications_enabled or (lambda: True)
         self._get_autostart_enabled = get_autostart_enabled or (lambda: False)
         self._icon_path = icon_path
@@ -534,6 +539,15 @@ class TrayManager:
                     lambda icon, item: manager._action_show(),
                     default=True,
                 ),
+                # 🔴 2026-06-12: 채팅 미니창 (본체 안 띄우고 바로 채팅) + 백그라운드 음악 정지.
+                pystray.MenuItem(
+                    "채팅",
+                    lambda icon, item: manager._action_open_chat(),
+                ),
+                pystray.MenuItem(
+                    "음악 정지",
+                    lambda icon, item: manager._action_stop_music(),
+                ),
                 pystray.Menu.SEPARATOR,
                 # v4.11.13 hotfix (2026-04-25): checked= 는 **config getter 직접 호출**.
                 #   기존엔 self._xxx_enabled (인스턴스 캐시) 를 읽었는데,
@@ -609,6 +623,20 @@ class TrayManager:
             self._on_show_window()
         except Exception as e:
             logger.warning(f"action_show error: {e}")
+
+    def _action_open_chat(self, icon=None, item=None):
+        try:
+            if self._on_open_chat:
+                self._on_open_chat()
+        except Exception as e:
+            logger.warning(f"action_open_chat error: {e}")
+
+    def _action_stop_music(self, icon=None, item=None):
+        try:
+            if self._on_stop_music:
+                self._on_stop_music()
+        except Exception as e:
+            logger.warning(f"action_stop_music error: {e}")
 
     # Phase 6-D5 (2026-05-24): _action_show_legacy 메서드 제거 — legacy window 폐기.
 

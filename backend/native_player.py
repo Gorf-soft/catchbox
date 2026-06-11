@@ -510,12 +510,9 @@ def reset_video():
     _win_tid = 0
     _nav_request = 0
     _close_request = False
-    # 창 없는 standby 에선 음악도 정지(인스턴스 _audio 는 보존 — 다음 오픈 시 재사용).
-    try:
-        audio_stop()
-    except Exception:
-        pass
-    logger.info("[mpv] reset_video — 영상 플레이어 정리 완료 (standby)")
+    # 🔴 2026-06-12 음악 백그라운드: _audio 는 _건드리지 않음_ — 창 닫혀도(standby) 음악은 계속 재생.
+    #   네이티브 mpv(창 없음)라 WebView2 반납과 무관하게 지속. 정지 = 트레이 '음악 정지'/음악창.
+    logger.info("[mpv] reset_video — 영상 플레이어 정리 완료 (음악은 백그라운드 지속)")
 
 
 # ── 🎵 오디오 전용 재생 (음악) — 창 없음, 영상용 wid 인스턴스와 별개 ───────────

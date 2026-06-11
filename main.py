@@ -244,6 +244,8 @@ class AppState:
         # 🔴 2026-06-12 트레이 standby: 창 열기 요청 신호 (트레이'열기'/2차실행 IPC/채팅소환/--share 가 set).
         #   메인스레드 슈퍼바이저 루프가 wait → 창 생성 + webview.start. standby 중엔 WebView2 0개.
         self.open_request = threading.Event()
+        # 🔴 2026-06-12 미니창: 다음 open 이 'hub'(전체) 인지 'chat'(미니 채팅창) 인지. 사이클마다 hub 로 리셋.
+        self.open_target = "hub"
         self.safe_mode: bool = False
         # v4.11.8 (2026-04-24): --tray 플래그 → 윈도우 숨김 시작 (자동 실행 시 트레이-전용 모드)
         self.start_hidden: bool = False
@@ -909,7 +911,8 @@ class _V4WindowBridge:
 
     def open_music_window(self):
         """🎵 음악 전용 창 — 화면 _우측 하단_ 에 별도 윈도우(이미 있으면 show/restore).
-        독립 창: 자유 이동/리사이즈. 창 닫으면 _재생 정지_ + 참조 해제(재오픈 가능). (2026-06-07)"""
+        독립 창: 자유 이동/리사이즈. 🔴 2026-06-12 창 닫아도 _음악은 백그라운드 계속_(네이티브 mpv).
+        정지 = 트레이 '음악 정지' 또는 창 재열기. (2026-06-07)"""
         try:
             global _music_window
             port = getattr(app_state, "port", None) or 8000
@@ -936,15 +939,11 @@ class _V4WindowBridge:
                 frameless=False, resizable=True, on_top=False,
             )
             _music_window = win
-            # 창 닫힘 → 재생 정지 + 참조 해제(다음에 다시 열 수 있게).
+            # 🔴 2026-06-12 음악 백그라운드: 창 닫혀도 _audio_stop 안 함_ → 음악 계속 재생.
+            #   참조만 해제(다음에 다시 열 수 있게). 정지는 트레이 '음악 정지'/창 안의 정지 버튼.
             def _on_music_closed():
                 global _music_window
                 _music_window = None
-                try:
-                    from backend import native_player
-                    native_player.audio_stop()
-                except Exception:
-                    pass
             try:
                 win.events.closed += _on_music_closed
             except Exception:
@@ -2579,6 +2578,68 @@ def _share_popup_watcher():
     logger.info("[share-popup] watcher exited (shutdown)")
 
 
+# 🔴 2026-06-12 미니 채팅창 (음악창과 동일 패턴). 트레이 우클릭 '채팅' → /mobile/chat 미니창.
+_chat_window = None   # webview.Window | None
+
+def _build_chat_window():
+    """채팅 미니창 객체 생성 — 우측 하단 440×760, /mobile/chat 직결 (채팅 iframe 을 떼어낸 것)."""
+    port = getattr(app_state, "port", None) or 8000
+    W, H = 440, 760
+    x = y = None
+    try:
+        _sc = _get_dpi_scale() or 1.0
+        _wx, _wy, _ww, _wh = _get_primary_workarea()
+        x = int((_wx + _ww) / _sc - W - 12)
+        y = int((_wy + _wh) / _sc - H - 12)
+    except Exception:
+        x = y = None
+    return webview.create_window(
+        title="CatchBox 채팅",
+        url=f"http://127.0.0.1:{port}/mobile/chat",
+        width=W, height=H, x=x, y=y,
+        min_size=(360, 480), frameless=False, resizable=True, on_top=False,
+        background_color="#000000",
+    )
+
+def _open_chat_window_direct():
+    """창(webview.start)이 도는 중 → 채팅 미니창을 _보조 창_ 으로 직접 생성(음악창과 동일)."""
+    global _chat_window
+    if _chat_window is not None:
+        try:
+            _chat_window.show(); _chat_window.restore(); return
+        except Exception:
+            _chat_window = None
+    win = _build_chat_window()
+    _chat_window = win
+    def _on_chat_closed():
+        global _chat_window
+        _chat_window = None
+    try:
+        win.events.closed += _on_chat_closed
+    except Exception:
+        logger.debug("[chat] closed-event hook failed", exc_info=True)
+
+def _tray_open_chat():
+    """트레이 우클릭 '채팅' — 창이 떠 있으면 채팅 미니창 직접 생성, standby 면 슈퍼바이저가 생성."""
+    if app_state.webview_window is not None:
+        try:
+            _open_chat_window_direct()
+            return
+        except Exception:
+            logger.debug("[chat] direct open failed → supervisor 경로", exc_info=True)
+    # standby (창 없음) → 슈퍼바이저가 채팅 미니창을 primary 로 생성.
+    app_state.open_target = "chat"
+    app_state.open_request.set()
+
+def _tray_stop_music():
+    """트레이 '음악 정지' — 백그라운드로 도는 네이티브 mpv 음악 정지."""
+    try:
+        from backend import native_player
+        native_player.audio_stop()
+    except Exception:
+        logger.debug("[music] tray stop failed", exc_info=True)
+
+
 def _tray_show_window():
     """트레이 좌클릭 / "캐치박스 열기".
     🔴 2026-06-12 standby: 창이 없으면(standby) open_request 로 _창 생성 요청_(슈퍼바이저가 만듦),
@@ -3416,6 +3477,8 @@ def start():
                 on_exit=_tray_exit,
                 on_toggle_notifications=_tray_toggle_notifications,
                 on_toggle_autostart=_tray_toggle_autostart,  # v4.11.12: config + WS 동기화
+                on_open_chat=_tray_open_chat,                 # 🔴 2026-06-12 채팅 미니창
+                on_stop_music=_tray_stop_music,               # 🔴 2026-06-12 백그라운드 음악 정지
                 get_notifications_enabled=lambda: bool(
                     app_state.config.get("notifications_enabled", True)
                 ),
@@ -3467,7 +3530,28 @@ def start():
 
     # ── per-window 사이클: open_request 마다 1회. 창 destroy 시 webview.start() 반환. ──
     def _window_cycle():
-        global _tray_view_window
+        global _tray_view_window, _chat_window
+        # 🔴 미니 채팅창 분기 — standby 에서 트레이 '채팅'으로 열면 hub 대신 채팅 미니창을 primary 로.
+        if app_state.open_target == "chat":
+            app_state.open_target = "hub"   # 다음 사이클은 기본 hub
+            cwin = _build_chat_window()
+            app_state.webview_window = cwin
+            _chat_window = cwin
+            _tray_view_window = cwin
+            def _on_chat_cycle_closed():
+                global _chat_window
+                _chat_window = None
+            try:
+                cwin.events.closing += on_window_closing
+            except Exception:
+                pass
+            try:
+                cwin.events.closed += _on_chat_cycle_closed
+            except Exception:
+                pass
+            webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
+            app_state.webview_window = None
+            return
         window = webview.create_window(
             title="CatchBox",
             html=_splash_html,
