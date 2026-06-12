@@ -79,8 +79,8 @@ def _timeline_path() -> Path:
 _THUMB_DIR_NAME = "catchlink_thumbs"
 # 2026-05-23: JPEG 240px → WebP 400px (share_files 와 동일 사양).
 # 400px 는 모바일 retina 그리드/앨범 모달 모두에서 선명. WebP q78 ≈ JPEG q85 화질 + 30% 절약.
-_THUMB_MAX_DIM = 1280   # 🔵 2026-06-08: 무손실 고해상 — 스크린샷/글씨 선명(LAN이라 용량 무관)
-_THUMB_QUALITY = 78     # (lossless 사용 시 무시됨, 폴백용 유지)
+_THUMB_MAX_DIM = 1280   # 고해상 — 스크린샷/글씨 선명. 손실 q90 으로도 1280px 면 충분히 또렷.
+_THUMB_QUALITY = 90     # 🔴 2026-06-12: 무손실→손실 q90 (큰 사진 lazy 썸 998ms→~165ms). 1280px 고해상.
 _THUMB_TOKEN_RE = _re_thumb.compile(r'^[A-Za-z0-9_\-]{1,64}$')
 
 
@@ -122,8 +122,10 @@ def _encode_thumb(img) -> Optional[bytes]:
         elif img.mode != "RGB":
             img = img.convert("RGB")
         out = io.BytesIO()
-        # 🔵 2026-06-08: 무손실 WebP — 스크린샷·글씨가 손실 압축에서 뭉개지던 것 해결.
-        img.save(out, "WEBP", lossless=True, quality=100, method=4)
+        # 🔴 2026-06-12: 손실 WebP q90 method2 — 큰 사진 lazy 썸 생성이 무손실 q100 m4 에서
+        #   ~998ms(체감 5초+)였던 것 ~165ms 로 (6배). 1280px 고해상이라 스크린샷·글씨도 또렷
+        #   (손실 뭉개짐은 옛 400px 저화질 때 문제였고, 고해상에선 무관). 엔드포인트의 draft 디코드와 합산.
+        img.save(out, "WEBP", quality=_THUMB_QUALITY, method=2)
         return out.getvalue()
     except Exception:
         logger.debug("thumb encode failed", exc_info=True)
@@ -246,6 +248,12 @@ async def catchlink_thumb_by_msg(msg_id: str, idx: int):
         # 🔵 2026-06-08: EXIF 내장 썸네일(작은 손실 jpg ~160px)은 건너뜀 —
         #   무손실 고해상 우선(스크린샷·글씨 선명). 풀 디코딩 → 무손실 WebP.
         with Image.open(lp) as img:
+            # 🔴 2026-06-12: draft 디코드 — JPEG 을 1/2~1/8 DCT 스케일로 _빠르게_ 디코딩(품질 손실 0,
+            #   어차피 다운스케일). 큰 사진 디코드 비용 대폭 감소. _반드시_ 픽셀 로드(exif_transpose) 전에.
+            try:
+                img.draft("RGB", (_THUMB_MAX_DIM, _THUMB_MAX_DIM))
+            except Exception:
+                pass
             try:
                 img = ImageOps.exif_transpose(img)
             except Exception:
