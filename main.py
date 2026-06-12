@@ -1224,9 +1224,17 @@ def _submit_paths_to_hub(paths: list) -> dict:
             "message": " · ".join(parts) or "추가할 항목이 없어요"}
 
 
+_hub_drop_handler_ref = None  # 🔴 멱등 바인딩용 — 직전 등록 핸들러 ref(중복 제거)
+
+
 def _bind_hub_drop_handler(window) -> None:
     """HUB(/main) 창에 OS-level drop 핸들러 바인딩 — 검증된 _extract_drop_paths 재사용.
-    파일/폴더 떨어뜨리면 라이브러리에 추가(path-only) 후 격자 갱신. (2026-06-03)"""
+    파일/폴더 떨어뜨리면 라이브러리에 추가(path-only) 후 격자 갱신. (2026-06-03)
+
+    🔴 2026-06-12: 멱등 — events.loaded 가 _메인 + 채팅 iframe 로드_ 로 여러 번 발화해
+       += 로 핸들러가 누적되면 드롭 1번에 제출 2번(채팅 버블 2개) 발생. 직전 핸들러를
+       먼저 -= 로 제거 후 추가 → 항상 정확히 1개."""
+    global _hub_drop_handler_ref
     if window is None:
         return
     try:
@@ -1260,7 +1268,16 @@ def _bind_hub_drop_handler(window) -> None:
             except Exception:
                 logger.exception("[drop-hub] handler failed")
 
-        window.dom.document.events.drop += DOMEventHandler(_handler, True, True)
+        events = window.dom.document.events
+        # 직전 핸들러 제거(같은 document 면 중복 방지, 새 document 면 no-op) → 누적 차단.
+        if _hub_drop_handler_ref is not None:
+            try:
+                events.drop -= _hub_drop_handler_ref
+            except Exception:
+                pass
+        _h = DOMEventHandler(_handler, True, True)
+        events.drop += _h
+        _hub_drop_handler_ref = _h
         logger.debug("[drop] hub drop handler registered (/main)")
     except ImportError as e:
         logger.error("[drop] webview.dom import failed: %s", e)
