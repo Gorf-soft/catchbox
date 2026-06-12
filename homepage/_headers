@@ -1,0 +1,19 @@
+# Cloudflare Pages 캐시 헤더 (2026-06-12)
+# 정적 자산(영상·이미지) 장기 캐시 → 재방문 즉시 로드 + Worker 요청 절감.
+# 🔴 비해시 파일명(catchbox.mp4 등)이라 immutable/1년 대신 7일 — 자산 교체 시 최대
+#    7일 후 자동 갱신(브라우저 캐시). 배포 시 엣지 캐시는 자동 무효화됨.
+# HTML(index/terms/privacy)은 일부러 규칙 없음 = 기본(max-age=0) 유지 → 수정 즉시 반영.
+
+/assets/*
+  Cache-Control: public, max-age=604800
+
+/og-homepage.png
+  Cache-Control: public, max-age=604800
+/og-share.png
+  Cache-Control: public, max-age=604800
+/favicon.ico
+  Cache-Control: public, max-age=604800
+/favicon-32.png
+  Cache-Control: public, max-age=604800
+/apple-touch-icon.png
+  Cache-Control: public, max-age=604800
