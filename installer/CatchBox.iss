@@ -47,7 +47,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
 ; 🔴 버전 미포함 고정 파일명 — GitHub 릴리스 자동업데이트 URL 고정(다운로드 경로 불변).
-OutputBaseFilename=CatchBox_Setup
+;   홈페이지/릴리스 자산명(CatchBox_Installer.exe)과 일치 → 매 릴리스 리네임 불필요.
+;   live: https://github.com/Gorf-soft/catchbox/releases/latest/download/CatchBox_Installer.exe
+OutputBaseFilename=CatchBox_Installer
 SetupIconFile=..\assets\v2\system\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 WizardStyle=modern
