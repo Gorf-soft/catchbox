@@ -164,21 +164,26 @@
 }
 .fs-video[hidden] { display: none; }
 
-/* ── 좌/우 invisible navigation area (사용자 명시 2026-05-30) ─────
- * "안 보이는 화살표. 영역을 5배 정도 크게 카카오톡 앨범 공유처럼"
- * → 좌/우 30% width, 100% height, _완전 투명_. 클릭/탭만 받음. */
+/* ── 좌/우 navigation — 좌표 zone 판정(JS) + 시각 전용 chevron (2026-06-12 재설계 v2) ─────
+ * 🔴 v1 실패 회고: .fs-arrow _버튼이 클릭을 받는_ 설계였으나, local-adapter.js 가 주입하던
+ *   `body.cbx-local .fs-arrow{pointer-events:none !important}` (2026-06-01 잔재, 현재 삭제됨)
+ *   가 hit-test 를 통과시켜 클릭이 전부 사진(<img> 요소박스=무대 전체)에 닿았음 → "안 눌림".
+ * v2: hit-test 의존을 _아예 버림_. 클릭/탭 = fullscreen-view.js 의 stage 좌표 zone 판정
+ *   (좌 30%=prev / 우 30%=next / 중앙=토글. 상단 헤더띠·하단 96px 컨트롤띠 제외).
+ *   .fs-arrow 는 _순수 시각_ (pointer-events:none) — 어떤 z-order/주입 CSS 도 못 깨뜨림.
+ *   (예외: cbx-box 게스트는 box-adapter 가 pointer-events:auto 로 되살려 실물 버튼 사용.)
+ * 방향성: PC 는 mousemove 가 컨테이너에 is-zone-prev/next 클래스 부여 → hover 한 쪽만 표시. */
 .fs-arrow {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: calc(64px + env(safe-area-inset-top, 0px));  /* zone 기하와 동일 — 헤더띠 회피 */
+  bottom: 96px;            /* 게스트 <video controls>·로컬 fs-vbar(56px) 회피 */
   width: 30%;
-  height: 100%;
   border: 0;
   background: transparent;
-  cursor: pointer;
-  z-index: 5;
+  z-index: 10;
+  pointer-events: none;    /* 시각 전용 — 클릭은 stage zone 판정(JS)이 받는다 */
   -webkit-tap-highlight-color: transparent;
-  /* 아이콘 텍스트 완전 숨김 — element 자체는 살아있고 click 받음 */
+  /* 버튼 안 raw 텍스트 ‹ › 는 계속 숨김 — 보이는 chevron 은 ::after 가 담당 */
   font-size: 0;
   color: transparent;
   padding: 0;
@@ -186,9 +191,57 @@
 }
 .fs-arrow-prev { left: 0; }
 .fs-arrow-next { right: 0; }
-.fs-arrow:hover, .fs-arrow:active { background: transparent; transform: none; }
 
-/* 헤더 자동 숨김. 화살표는 invisible 항상 클릭 가능 (영역만). */
+/* 보이는 chevron — 원형 반투명 (구글포토식). 순수 시각, hit-test 무관.
+ * 🔄 2026-06-12 회귀수정(B): 여백 버킷(44/36/28/26px) _폐기_ — 크기 = 항상 44px 상수,
+ *   위치 = 화면 끝 16px 고정. (영상마다 크기 달라지던 거슬림 + "최대화해도 안 변함" 해소.)
+ *   영상(mpv 네이티브 창)은 레터박스가 chevron 자리보다 좁으면 JS(_updateArrowLayout)가
+ *   is-chev-*-off 로 그쪽만 숨김(아래 규칙) — 리사이즈/최대화 시 재계산 → 재적응.
+ *   --fs-chev-next 는 정보패널 열림 시(영상) 패널 안쪽 정렬용으로만 변동. */
+.fs-arrow::after {
+  position: absolute;
+  top: 50%;
+  width: var(--fs-chev-size, 44px);
+  height: var(--fs-chev-size, 44px);
+  margin-top: calc(var(--fs-chev-size, 44px) / -2);
+  border-radius: 50%;
+  background: rgba(32, 33, 36, 0.55);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  color: rgba(255, 255, 255, 0.92);   /* 부모 color:transparent 상속 차단 */
+  font-size: calc(var(--fs-chev-size, 44px) * 0.68);   /* 44px → ≈30px (기존 비율 유지) */
+  line-height: calc(var(--fs-chev-size, 44px) - 3px);  /* ‹ glyph 광학 수직 보정 */
+  text-align: center;
+  opacity: 0;                          /* 기본 = 숨김 */
+  transition: opacity 0.25s ease, background 0.15s ease;
+  pointer-events: none;
+}
+.fs-arrow-prev::after { content: "‹"; left: var(--fs-chev-prev, 16px); }
+.fs-arrow-next::after { content: "›"; right: var(--fs-chev-next, 16px); }
+
+/* 2026-06-12 회귀수정(B): 영상(mpv) 레터박스가 chevron 자리(~64px)보다 좁으면 그쪽 chevron 숨김.
+ *   mpv = OS 네이티브 창이라 HTML chevron 이 영상 위에 못 뜸(밑에 깔림) → 잘려 보이는 대신
+ *   깔끔히 숨김. 네비게이션은 zone 클릭·휠·재생바 ⏮⏭ 가 그대로 담당. (사진은 항상 표시.) */
+.view-container.is-fullscreen.is-chev-prev-off .fs-arrow-prev::after { display: none; }
+.view-container.is-fullscreen.is-chev-next-off .fs-arrow-next::after { display: none; }
+
+/* 터치 기기(hover 없음): UI 표시와 동기로 양쪽 chevron 은은히 (탭 affordance) */
+.view-container.is-fullscreen.is-ui-visible .fs-arrow::after { opacity: 0.55; }
+
+/* PC(hover 가능): _마우스가 있는 쪽 zone 의 chevron 만_ (사용자 요청 방향성).
+ *   is-ui-visible AND is-zone-* — UI 자동숨김 시 chevron 도 함께 사라짐(동기 유지). */
+@media (hover: hover) {
+  .view-container.is-fullscreen.is-ui-visible .fs-arrow::after { opacity: 0; }
+  .view-container.is-fullscreen.is-ui-visible.is-zone-prev .fs-arrow-prev::after,
+  .view-container.is-fullscreen.is-ui-visible.is-zone-next .fs-arrow-next::after {
+    opacity: 1;
+    background: rgba(32, 33, 36, 0.8);
+  }
+  /* zone 위 = 클릭 가능 — 커서로 표시 */
+  .view-container.is-fullscreen.is-zone-prev .fs-stage,
+  .view-container.is-fullscreen.is-zone-next .fs-stage { cursor: pointer; }
+}
+
+/* 헤더 자동 숨김. zone 네비(좌표 판정)는 UI 숨김 중에도 동작(카톡식) — 헤더와 무관. */
 .view-container.is-fullscreen .fs-header {
   opacity: 0;
   pointer-events: none;
@@ -197,11 +250,8 @@
   opacity: 1;
   pointer-events: auto;
 }
-.fs-arrow {
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  z-index: 30 !important;
-}
+/* 🔴 2026-06-12: 옛 `.fs-arrow { z-index:30 !important }` 삭제 — 헤더(z:20)를 덮어 닫기/액션
+   버튼 클릭을 가로채던 폭탄(실패②의 직접 원인). 새 .fs-arrow 는 z:10 + 상하 inset 으로 대체. */
 
 /* 게스트 회전/풀스크린 버튼 — 기본 숨김. cbx-box(게스트 박스)에서만 노출(box-adapter).
    hub(cbx-local)는 localActs 에 자체 ⛶ 버튼이 있어 중복 방지. */

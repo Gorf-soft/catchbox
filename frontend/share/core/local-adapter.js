@@ -45,12 +45,12 @@ function _injectLocalCss() {
        로컬: PC 큰 화면이라 헤더 상시 노출+클릭이 자연스러움. fullscreen JS 0줄 수정. */
     body.cbx-local .view-container.is-fullscreen .fs-header { pointer-events: auto !important; }
 
-    /* 🔴 빈영역 클릭 이전/다음(좌우 30% 투명 화살표) 비활성 (2026-06-01 사용자).
-       원래 .fs-arrow 가 사진 위 좌/우 30% 를 invisible 로 덮어 click=이전/다음.
-       문제: 헤더/줌/다운로드 버튼 클릭을 가로채고 손가락 커서 유발.
-       로컬 = PC 큰 화면 → _휠 스크롤_(별개 핸들러)로 이전/다음(한국 사용자 핵심 패턴, 유지).
-       화살표 영역만 죽이면 헤더/줌 살아남 + 휠 이전다음 영향 0. fullscreen JS 0줄 수정. */
-    body.cbx-local .fs-arrow { pointer-events: none !important; }
+    /* 🔴 2026-06-12: 옛 "body.cbx-local .fs-arrow { pointer-events:none !important }" 삭제.
+       (2026-06-01 "빈영역 클릭 비활성" 결정의 잔재 — 사용자가 구글포토식 화살표를 다시
+       원하면서 정반대 요구가 됐는데, 이 JS 주입 규칙이 살아남아 화살표 클릭이 전부
+       사진으로 통과하던 풀스크린 v1 실패의 직접 원인이었음.)
+       v2 는 클릭을 stage 좌표 zone 판정(fullscreen-view.js _navZoneAt)으로 받으므로
+       .fs-arrow 는 전역 CSS 에서 이미 pointer-events:none(순수 시각) — 여기서 건드릴 것 없음. */
     /* 줌 잠금 해제는 _applyTransform 의 setProperty(...,'important') 가 처리
        (CSS .fs-photo{transform:none !important} 를 인라인 !important 로 이김). */
   `;

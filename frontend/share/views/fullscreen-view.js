@@ -177,6 +177,7 @@ function _renderShell(folderName) {
           <button class="fs-vbtn fs-vnorm" data-vact="normalize" title="안정적인 볼륨 — 큰/작은 음량을 비슷하게, 갑자기 튀는 소리 방지">안정적인 볼륨</button>
           <button class="fs-vbtn fs-vmute" data-vact="mute" title="음소거">🔊</button>
           <input class="fs-vvol" type="range" min="0" max="100" value="100">
+          <button class="fs-vbtn fs-vfull" data-vact="fullscreen" title="전체화면 (Enter)"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
         </div>
         <button class="fs-arrow fs-arrow-prev" data-act="prev" aria-label="이전">‹</button>
         <button class="fs-arrow fs-arrow-next" data-act="next" aria-label="다음">›</button>
@@ -516,17 +517,46 @@ let _mpvSpeedIdx = 0;
 let _mpvNorm = (() => { try { return localStorage.getItem("cbx_norm") === "1"; } catch (e) { return false; } })();  // 음량 평탄화 토글(지속)
 let _mpvFsBusy = false;     // 전체화면 전환 중 = rect 동기화 일시중단 (교차-스레드 SetWindowPos 행 방지)
 let _mpvFsTimer = null;
+let _mpvFsHidden = false;   // 전체화면 전환 동안 mpv 창 win_hide 상태 (정착 후 재표시)
+// 🔴 2026-06-12 fit-rect (회귀수정판): 현재 영상 _표시 치수_ (회전·종횡비 보정).
+//   ⚠ play 시점엔 _항상 0_ (= mpv rect 풀폭, 검증된 옛 동작 그대로 → 즉각 재생, 절대규칙).
+//   재생 시작 후 player-state 의 vw/vh 가 _2회 연속 동일_ 로 확정됐을 때만 채워져
+//   fit-rect 가 1회 적용된다(풀폭→fit 은 검은 여백 소유권만 mpv→HTML 이동 = 시각 변화 0).
+//   옛 DB 시드(p.width/height)는 VO 초기화 중 리사이즈 경합(첫 재생 2~3초 렉, C)과
+//   전환 중 이전 영상 치수 혼입(rect 진동, A)의 원인이라 폐기.
+let _mpvVidW = 0;
+let _mpvVidH = 0;
+let _mpvPlaySeq = 0;                      // play/stop 전환 토큰 — 낡은 폴 틱·늦은 응답 무효화
+let _mpvDimCandW = 0, _mpvDimCandH = 0;   // vw/vh 안정화(2회 연속 동일) 후보
 const _MPV_HEADER = 52;   // 상단 헤더 높이 — 영상은 그 아래부터 (헤더가 영상 위에 보이도록 자리 확보)
 const _MPV_BAR = 56;      // 하단 고정 재생바 높이
 
 // 🔴 전체화면 토글은 창 구조가 격하게 바뀌어, 그 사이 mpv 창에 SetWindowPos 를 날리면
 //   메인(pywebview) 스레드와 교차-스레드 데드락(행)이 남. → 전환 동안 동기화를 멈추고
 //   ~0.9초 뒤 정착되면 한 번만 맞춤. (mpv 비활성이면 아무것도 안 함)
-function _mpvGuardFsTransition() {
+//   hideDuring=true: 전환 동안 mpv 자식 창을 win_hide — 전환 중 동기 메시지 표적 자체를
+//   제거(행 위험 최소화) + 옛 크기 프레임 잔상 방지. 정착 후 rect 먼저 → 재표시 순서.
+function _mpvGuardFsTransition(hideDuring) {
   if (!_mpvActive) return;
   _mpvFsBusy = true;
+  if (hideDuring && !_mpvFsHidden) {
+    _mpvFsHidden = true;
+    _mpvPost("/api/main/player-cmd", { action: "win_hide" });
+  }
   if (_mpvFsTimer) clearTimeout(_mpvFsTimer);
-  _mpvFsTimer = setTimeout(() => { _mpvFsBusy = false; _mpvSyncRect(true); }, 900);
+  _mpvFsTimer = setTimeout(async () => {
+    _mpvFsBusy = false;
+    const rc = _mpvRect();
+    if (rc && _mpvActive) {
+      _mpvLastRectKey = rc.join(",");
+      await _mpvPost("/api/main/player-rect", { rect: rc });   // ① 새 레이아웃 fit-rect 먼저
+    }
+    if (_mpvFsHidden) {
+      _mpvFsHidden = false;
+      if (_mpvActive) _mpvPost("/api/main/player-cmd", { action: "win_show" });  // ② 그 다음 재표시
+    }
+    _updateArrowLayout();
+  }, 900);
 }
 
 function _mpvInjectCss() {
@@ -550,6 +580,7 @@ function _mpvInjectCss() {
     body.cbx-local .fs-vspeed { font-size:13px; min-width:38px; font-variant-numeric:tabular-nums; }
     body.cbx-local .fs-vnorm { font-size:12.5px; opacity:0.55; white-space:nowrap; }
     body.cbx-local .fs-vnorm.on { opacity:1; background:rgba(255,59,48,0.30); color:#fff; }
+    body.cbx-local .fs-vfull svg { display:block; }
   `;
   document.head.appendChild(el);
 }
@@ -562,24 +593,51 @@ async function _mpvPost(url, body) {
   } catch (e) { return null; }
 }
 
-// 영상 영역 rect (물리px) — 상단 헤더 아래 ~ 하단 고정 재생바 위 (그 사이 꽉 참, 변동 없음).
+// 영상 _가용 박스_ (CSS px) — 상단 헤더 아래 ~ 하단 고정 재생바 위.
 //   헤더 자리를 늘 비워둠 → 헤더가 영상 위에 보임(사진과 동일 정책, mpv airspace 회피).
-//   🔴 정보 패널 열리면 그 폭만큼 우측을 비워 영상이 패널을 안 덮게(사이드바식).
-function _mpvRect() {
+//   🔴 정보 패널 열리면 그 폭만큼 우측을 비워 영상이 패널을 안 덮게(사이드바식) — 기존 분기 보존.
+function _mpvBox() {
   const stage = _container?.querySelector("#fs-stage");
   if (!stage) return null;
   const r = stage.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
   const top = r.top + _MPV_HEADER;
-  const h = r.height - _MPV_HEADER - _MPV_BAR;
+  const h = Math.max(1, r.height - _MPV_HEADER - _MPV_BAR);
   let w = r.width;
   const panel = document.getElementById("fs-info-panel");
   if (panel && panel.classList.contains("is-open")) {
     const pw = panel.getBoundingClientRect().width || 320;
     w = Math.max(1, r.width - pw - 10);   // 우측 패널 폭 + 10px 여백(패널 그림자/DPI 반올림 침범 방지)
   }
-  return [Math.round(r.left * dpr), Math.round(top * dpr),
-          Math.round(w * dpr), Math.round(Math.max(1, h) * dpr)];
+  return { l: r.left, t: top, w, h, stage: r };
+}
+
+// 🔴 2026-06-12 fit-rect (CSS px) — 가용 박스 안에서 영상 _표시 비율_ contain.
+//   mpv 는 자기 rect 를 꽉 채우므로 영상 표시 크기는 옛 풀폭 rect 와 _동일_ (안 줄어듦).
+//   대신 레터박스(검은 여백)가 mpv 밖 = stage HTML(검정) 소관이 되어 chevron 이 보인다.
+//   치수 미상(로드 전·메타 없음) = 박스 풀폭 폴백(옛 동작 그대로).
+function _mpvFitBox() {
+  const b = _mpvBox();
+  if (!b) return null;
+  if (_mpvVidW > 0 && _mpvVidH > 0) {
+    const s = Math.min(b.w / _mpvVidW, b.h / _mpvVidH);
+    const fw = Math.max(1, _mpvVidW * s);
+    const fh = Math.max(1, _mpvVidH * s);
+    return { l: b.l + (b.w - fw) / 2, t: b.t + (b.h - fh) / 2, w: fw, h: fh, box: b };
+  }
+  return { l: b.l, t: b.t, w: b.w, h: b.h, box: b };
+}
+
+// mpv 에 보낼 영상 영역 rect (물리 px).
+// 🔴 2026-06-12 되돌림: 영상은 _항상 풀폭_ (fit-rect 폐기). fit-rect 로 영상별 다른 크기
+//   리사이즈가 mpv VO(D3D11 스왑체인) 초기화와 경합 → 첫 진입 2~3초 렉 + 출렁임.
+//   raw 즉각 재생(절대규칙) > 영상 사이드 화살표 → 영상 화살표 포기, mpv rect 고정 = 즉시 재생.
+//   (사진 화살표·풀스크린 버튼은 유지. 영상 넘기기는 휠·재생바 ⏮⏭.)
+function _mpvRect() {
+  const b = _mpvBox();
+  if (!b) return null;
+  const dpr = window.devicePixelRatio || 1;
+  return [Math.round(b.l * dpr), Math.round(b.t * dpr),
+          Math.round(Math.max(1, b.w) * dpr), Math.round(Math.max(1, b.h) * dpr)];
 }
 
 function _mpvFmt(t) {
@@ -600,6 +658,7 @@ function _mpvWireBar() {
     const a = b.dataset.vact;
     if (a === "prev") _onAction("prev");
     else if (a === "next") _onAction("next");
+    else if (a === "fullscreen") _onAction("fullscreen");   // ⛶ 재생바 우측 끝 — 헤더 ⛶/Enter 와 동일 경로
     else if (a === "playpause") _mpvPost("/api/main/player-cmd", { action: "pause_toggle" });
     else if (a === "rotate") { const cur = _photos[_idx]; if (cur) _mpvPost("/api/main/player-rotate", { id: Number(cur.id) }); }
     else if (a === "capture") _mpvCapture();
@@ -640,17 +699,28 @@ async function _mpvPlay(p) {
   if (!bar) return false;
   _mpvWireBar();
   bar.classList.add("show");            // 하단 고정 바 표시 (상단 헤더는 사진과 동일하게 자동숨김)
+  // 🔴 2026-06-12 회귀수정(C 첫재생 렉 · A 출렁임): play 시점 rect = _풀폭 박스_ (옛 검증 동작).
+  //   ① dims=0 → _mpvRect() 가 풀폭 폴백 = 정지→재생 진입 시 SetWindowPos 가 위치 no-op
+  //      → VO 초기화가 리사이즈 경합 없이 진행 → 즉각 재생 (회귀 전과 동일 경로).
+  //   ② 이전 영상 폴을 _요청 전에_ 정지 — await 중 옛 폴이 이전 영상 vw/vh 를 덮어써
+  //      rect 가 튀던 진동(A) 차단. ③ seq 토큰 — 전환 뒤 도착한 늦은 응답 무효화.
+  _mpvVidW = 0; _mpvVidH = 0;
+  _mpvDimCandW = 0; _mpvDimCandH = 0;
+  const mySeq = ++_mpvPlaySeq;
+  if (_mpvPollTimer) { clearInterval(_mpvPollTimer); _mpvPollTimer = null; }
   // 🔵 2026-06-07: 채팅 영상은 nativePath(절대경로) 로 재생 — 인덱스 id 없이 mpv 직접.
   const _playBody = p.nativePath
     ? { path: p.nativePath, rect: _mpvRect() }
     : { id: Number(p.id), rect: _mpvRect() };
   const r = await _mpvPost("/api/main/play-native", _playBody);
+  if (mySeq !== _mpvPlaySeq) return true;   // 대기 중 다른 항목으로 전환됨 — 이 재생 배선은 무효
   if (!r || !r.played) {                // 폴백 시 바 숨김
     bar.classList.remove("show");
     return false;
   }
   _mpvActive = true;
   _mpvLastRectKey = (_mpvRect() || []).join(",");   // play 시 보낸 rect 기준
+  _updateArrowLayout();   // 영상 chevron 은 dims 미확정 동안 숨김(mpv 풀폭) — 확정 시 재배치
   // 재생 속도 1x 로 리셋 (인스턴스 재사용이라 이전 영상 속도가 남음)
   _mpvSpeedIdx = 0;
   const _spbtn = bar.querySelector(".fs-vspeed");
@@ -665,12 +735,15 @@ async function _mpvPlay(p) {
   const pp = bar.querySelector(".fs-vpp");
   if (_mpvPollTimer) clearInterval(_mpvPollTimer);
   _mpvPollTimer = setInterval(async () => {
-    if (!_mpvActive) return;
+    if (!_mpvActive || mySeq !== _mpvPlaySeq) return;
     // 🔴 창 크기/위치 변화 자동 추종 (최대화·복원·이동·전체화면). resize 이벤트 누락/지연 보정.
     _mpvSyncRect();
     let s = null;
     try { s = await (await fetch("/api/main/player-state")).json(); } catch (e) {}
     if (!s || !s.ok) return;
+    if (mySeq !== _mpvPlaySeq) return;   // fetch 동안 전환됨 — 늦은 응답의 신호 무시
+    // 🔴 2026-06-12 되돌림: vw/vh 기반 fit-rect 재적용 _제거_. 영상 로드 중 리사이즈가
+    //   VO 초기화와 경합해 첫 진입 렉을 유발 → mpv rect 는 _mpvRect()(풀폭, 창 크기 변화만 추종).
     bar.querySelector(".fs-vcur").textContent = _mpvFmt(s.time);
     bar.querySelector(".fs-vdur").textContent = _mpvFmt(s.duration);
     seek.dataset.dur = s.duration;
@@ -696,6 +769,7 @@ function _mpvSyncRect(force) {
   if (!force && key === _mpvLastRectKey) return;
   _mpvLastRectKey = key;
   _mpvPost("/api/main/player-rect", { rect: rc });
+  _updateArrowLayout();   // rect 가 실제로 바뀐 순간에만 chevron 재배치 (폴링 250ms 마다 X)
 }
 
 // 현재 재생 프레임 → 사진 저장 (받은파일함/캡처). 토스트로 결과 안내.
@@ -712,6 +786,10 @@ function _mpvStop() {
   if (!_mpvActive && !_mpvPollTimer) return;
   _mpvActive = false;
   _mpvDragging = false;
+  _mpvPlaySeq++;                // 진행 중 play 응답·낡은 폴 무효화 (전환 레이스 차단)
+  _mpvVidW = 0; _mpvVidH = 0;   // fit-rect 치수 리셋 (다음 영상은 풀폭으로 시작)
+  _mpvDimCandW = 0; _mpvDimCandH = 0;
+  _mpvFsHidden = false;
   if (_mpvPollTimer) { clearInterval(_mpvPollTimer); _mpvPollTimer = null; }
   _mpvPost("/api/main/player-cmd", { action: "stop" });
   const bar = _container?.querySelector("#fs-vbar");
@@ -853,6 +931,69 @@ function _updateArrows() {
   const many = _photos.length > 1;
   if (prev) prev.style.visibility = many ? "visible" : "hidden";
   if (next) next.style.visibility = many ? "visible" : "hidden";
+}
+
+// ── chevron 배치 (2026-06-12 회귀수정판 — 크기 고정·일관) ────────────────────
+//   사용자 피드백(B): "영상마다 크기 다른 게 거슬림 + 최대화해도 안 바뀜"
+//   → 여백 버킷(44/36/28/26px) _폐기_. chevron = _항상 44px_, 화면 끝 16px 고정(구글포토식).
+//     사진/게스트<video> = HTML 위라 미디어와 살짝 겹쳐도 항상 보임 → 무조건 표시.
+//     영상(mpv)          = OS 네이티브 창이 HTML 을 덮음 → chevron 은 _레터박스(HTML 소유)_
+//                          에서만 보일 수 있음. 여백 < 64px(44+여유)이면 그쪽만 숨김
+//                          (네비는 zone 클릭·휠·재생바 ⏮⏭ 그대로). 리사이즈/최대화 시
+//                          _mpvOnResize → 재계산 → 여백 생기면 다시 나타남(재적응).
+//   🔴 클릭 zone(_navZoneAt 30%)·hover 방향성(is-zone-*)·자동숨김은 _불변_ — 순수 시각만.
+//   CSS 변수(--fs-chev-size/prev/next) + is-chev-*-off 클래스 → fullscreen.css 가 소비.
+//   (cbx-box 게스트는 box-adapter 가 ::after{content:none} + 실물 버튼 — 영향 없음.)
+const _CHEV_SIZE = 44;
+function _updateArrowLayout() {
+  if (!_container) return;
+  const stage = _container.querySelector("#fs-stage");
+  if (!stage) return;
+  const r = stage.getBoundingClientRect();
+  if (r.width < 10 || r.height < 10) return;
+  let hidePrev = false, hideNext = false;
+  let offR = 16;            // next chevron 우측 오프셋 — 정보패널 열림 시(영상) 패널 안쪽으로
+  const cur = _photos[_idx];
+  if (cur && cur.type === "video" && _mpvActive) {
+    const MIN_GAP = _CHEV_SIZE + 20;
+    const f = _mpvFitBox();
+    if (f && _mpvVidW > 0 && _mpvVidH > 0) {
+      const gL = Math.max(0, f.l - r.left);
+      const boxRight = f.box.l + f.box.w;
+      const gR = Math.max(0, boxRight - (f.l + f.w));
+      hidePrev = gL < MIN_GAP;
+      hideNext = gR < MIN_GAP;
+      offR = Math.round(Math.max(0, r.right - boxRight) + 16);   // 패널 밑에 안 깔리게
+    } else {
+      hidePrev = hideNext = true;   // 치수 미확정(로드 직후) = mpv 풀폭 → HTML 여백 없음
+    }
+  }
+  const st = _container.style;
+  st.setProperty("--fs-chev-size", _CHEV_SIZE + "px");
+  st.setProperty("--fs-chev-prev", "16px");
+  st.setProperty("--fs-chev-next", offR + "px");
+  _container.classList.toggle("is-chev-prev-off", hidePrev);
+  _container.classList.toggle("is-chev-next-off", hideNext);
+}
+
+// ── 좌/우 navigation zone 판정 (2026-06-12 재설계 v2) ──────────────────────
+//   🔴 v1 실패 교훈: .fs-arrow 버튼 hit-test 는 주입 CSS(pointer-events:none)·z-order·
+//   네이티브 창(mpv) 에 너무 취약. → 클릭/탭 좌표를 _stage 기준으로 직접 판정_.
+//   기하 = 옛 .fs-arrow 박스와 동일: 좌/우 30% 폭, 상단 헤더띠·하단 96px 컨트롤띠 제외.
+//   반환: "prev" | "next" | "" (중앙/띠/줌 중/단일 항목).
+function _navZoneAt(clientX, clientY) {
+  if (_photos.length < 2) return "";          // 1장 = 네비게이션 무의미
+  if (_scale > 1.05) return "";               // 확대 중 = 팬/줌 모드 (zone 비활성)
+  const stage = _container?.querySelector("#fs-stage");
+  if (!stage) return "";
+  const r = stage.getBoundingClientRect();
+  const headerEl = _container?.querySelector(".fs-header");
+  const topGuard = headerEl ? headerEl.getBoundingClientRect().bottom : (r.top + 64);
+  if (clientY < topGuard || clientY > r.bottom - 96) return "";   // 헤더/컨트롤 띠
+  const x = (clientX - r.left) / Math.max(1, r.width);
+  if (x <= 0.30) return "prev";
+  if (x >= 0.70) return "next";
+  return "";
 }
 
 // Phase D-2b: 로컬 ⭐즐겨찾기/🗑삭제 버튼 상태 — 사진 전환마다 갱신.
@@ -1118,30 +1259,47 @@ function _fsToggleBridge() {
 }
 function _toggleNativeFullscreen() {
   // 🔴 mpv(네이티브 영상)는 _별도 스레드 소유 자식 창_ 이라, pywebview 프레임리스 전체화면
-  //   전환 시 메인 스레드가 그 자식 창으로 _동기 메시지_ 를 보내며 데드락(앱 행). 구조적 한계라
-  //   영상 재생 중엔 전체화면을 막고 창 최대화(□)를 안내. (사진은 정상 동작.)
-  if (_mpvActive) { _fsToast("영상은 창 최대화(□) 버튼으로 크게 볼 수 있어요"); return; }
-  if (_fsToggleBridge()) {
-    try { window.pywebview.api.toggle_fullscreen(); } catch (_) {}
-    _nativeFs = !_nativeFs;
-    document.body.classList.toggle("cbx-native-fs", _nativeFs);
-  } else {
-    // 브라우저(?local=1) 폴백 — HTML Fullscreen API
-    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} _updateFsBtnIcon(); return; }
-    const el = (_container && _container.querySelector(".fs-root")) || document.documentElement;
-    try { el.requestFullscreen && el.requestFullscreen(); } catch (_) {}
+  //   전환 중 그 자식 창으로 가는 _동기 메시지_ 가 데드락(앱 행)을 만들 수 있다.
+  //   2026-06-12 (재생바 ⛶ 추가): 전면 차단(토스트) 대신 _안전 전환 절차_ 로 허용 —
+  //   ① rect 동기화 일시중단 + ② 전환 동안 mpv 자식 창 win_hide(동기 메시지 표적 제거)
+  //   → (hide 가 백엔드에 닿을 ~120ms 뒤) 토글 → ③ ~0.9초 정착 후 fit-rect 재동기화 + win_show.
+  const doToggle = () => {
+    if (_fsToggleBridge()) {
+      try { window.pywebview.api.toggle_fullscreen(); } catch (_) {}
+      _nativeFs = !_nativeFs;
+      document.body.classList.toggle("cbx-native-fs", _nativeFs);
+    } else {
+      // 브라우저(?local=1) 폴백 — HTML Fullscreen API
+      if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} _updateFsBtnIcon(); return; }
+      const el = (_container && _container.querySelector(".fs-root")) || document.documentElement;
+      try { el.requestFullscreen && el.requestFullscreen(); } catch (_) {}
+    }
+    _updateFsBtnIcon();
+  };
+  if (_mpvActive) {
+    _mpvGuardFsTransition(true);     // rect 동기화 중단 + win_hide 요청
+    setTimeout(doToggle, 120);       // win_hide 가 실제 반영된 뒤 창 전환(레이스 차단)
+    return;
   }
-  _updateFsBtnIcon();
+  doToggle();
 }
 function _exitNativeFullscreen() {
-  _mpvGuardFsTransition();   // 🔴 전체화면 해제 전환도 동기화 중단(행 방지)
-  if (_nativeFs) {
-    if (_fsToggleBridge()) { try { window.pywebview.api.toggle_fullscreen(); } catch (_) {} }
-    _nativeFs = false;
-    document.body.classList.remove("cbx-native-fs");
+  // 🔴 전체화면 해제 전환도 동기화 중단 + mpv 창 숨김(행 방지) — 진입과 동일 절차.
+  const doExit = () => {
+    if (_nativeFs) {
+      if (_fsToggleBridge()) { try { window.pywebview.api.toggle_fullscreen(); } catch (_) {} }
+      _nativeFs = false;
+      document.body.classList.remove("cbx-native-fs");
+    }
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} }
+    _updateFsBtnIcon();
+  };
+  if (_mpvActive && _inNativeFs()) {
+    _mpvGuardFsTransition(true);     // rect 동기화 중단 + win_hide
+    setTimeout(doExit, 120);         // hide 반영 후 창 전환 (unmount 경로는 _mpvStop 선행 → 즉시)
+    return;
   }
-  if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} }
-  _updateFsBtnIcon();
+  doExit();
 }
 function _inNativeFs() { return _nativeFs || !!document.fullscreenElement; }
 
@@ -1177,13 +1335,20 @@ async function _toggleLandscape() {
 const _FS_ICON_ENTER = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>';
 const _FS_ICON_EXIT  = '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>';
 function _updateFsBtnIcon() {
-  const btn = document.getElementById("fs-act-fullscreen");
-  if (!btn) return;
-  const ic = btn.querySelector(".fs-act-icon");
   const on = _inNativeFs();
-  if (ic) ic.innerHTML = on ? _FS_ICON_EXIT : _FS_ICON_ENTER;
-  btn.setAttribute("aria-label", on ? "전체화면 끄기" : "전체화면");
-  btn.setAttribute("title", on ? "전체화면 끄기 (Esc)" : "전체화면 (Enter)");
+  const btn = document.getElementById("fs-act-fullscreen");
+  if (btn) {
+    const ic = btn.querySelector(".fs-act-icon");
+    if (ic) ic.innerHTML = on ? _FS_ICON_EXIT : _FS_ICON_ENTER;
+    btn.setAttribute("aria-label", on ? "전체화면 끄기" : "전체화면");
+    btn.setAttribute("title", on ? "전체화면 끄기 (Esc)" : "전체화면 (Enter)");
+  }
+  // 재생바 ⛶ (영상 mpv 전용) — 같은 상태로 동기화
+  const vbtn = _container?.querySelector(".fs-vfull");
+  if (vbtn) {
+    vbtn.innerHTML = on ? _FS_ICON_EXIT : _FS_ICON_ENTER;
+    vbtn.setAttribute("title", on ? "전체화면 끄기 (Esc)" : "전체화면 (Enter)");
+  }
 }
 
 // 액션 dispatch
@@ -1546,6 +1711,12 @@ export const fullscreenView = {
     _videoEl = container.querySelector("#fs-video");
     _preloadHost = container.querySelector("#fs-preload");
 
+    // 적응형 chevron — 미디어 로드 완료 시 실제 표시 rect(자연비)로 재계산.
+    //   (요소는 unmount 의 innerHTML="" 로 함께 파괴 → 리스너 누수 없음.
+    //    preview→원본 src 교체는 같은 비율이라 재계산 무해.)
+    _imgEl.addEventListener("load", _updateArrowLayout);
+    _videoEl.addEventListener("loadedmetadata", _updateArrowLayout);
+
     const stage = container.querySelector("#fs-stage");
     const headerEl = container.querySelector(".fs-header");
 
@@ -1560,23 +1731,30 @@ export const fullscreenView = {
         return;
       }
     });
-    // 2026-05-30 (사용자 명시 새 인터랙션 모델):
-    //   카톡 앨범식 invisible navigation —
-    //     좌측 30% (.fs-arrow-prev) → prev + 메뉴 잠시 보였다 3초 후 사라짐
-    //     우측 30% (.fs-arrow-next) → next + 메뉴 잠시 보였다 3초 후 사라짐
-    //     중앙 40% → 메뉴 toggle (자동 hide 없음, 한 번 더 누르면 사라짐)
-    //     더블클릭/더블탭 → zoom 토글 (1 ↔ 2.5x) + 원본 4K 로딩
-    //   .fs-arrow 가 CSS 로 좌/우 30% width invisible 영역 (시각 X, click 받음).
-    //   PC mousemove 시 메뉴 자동 호출 X (사용자 명시: "마우스만 움직이면 toggle 버그").
+    // 2026-06-12 재설계 v2 — 좌표 zone navigation (카톡 앨범식 + 구글포토 chevron):
+    //     좌측 30% click/tap → prev / 우측 30% → next (즉시, 더블클릭 대기 없음)
+    //     중앙 40% → 메뉴 toggle / 더블클릭·더블탭 → zoom (기존 그대로)
+    //   🔴 .fs-arrow 버튼 hit-test 폐기 — 클릭은 stage 좌표로 _navZoneAt 이 판정.
+    //     (v1 실패: local-adapter 주입 pointer-events:none 이 버튼 클릭을 사진으로 흘려보냄.
+    //      좌표 판정은 이미지/영상/video-card _무엇이 클릭을 받아도_ 동작 — 구조적으로 강건.)
+    //   chevron(.fs-arrow::after) 은 순수 시각. cbx-box 만 box-adapter 가 실물 버튼으로 사용.
 
-    // 화살표 영역 click — capture phase 에서 가로채기 (single click 즉시 처리)
+    // zone/화살표 click — capture phase 에서 가로채기 (single click 즉시 처리)
     stage.addEventListener("click", (e) => {
-      const arrowBtn = e.target.closest(".fs-arrow");
+      if (e.target.closest(".fs-vbar")) return;        // 재생바(시크/볼륨 input) 보호
+      const arrowBtn = e.target.closest(".fs-arrow");  // cbx-box 의 실물 원형 버튼 경로
       if (arrowBtn) {
         e.stopPropagation();
         _onAction(arrowBtn.dataset.act);  // prev / next
-        _showUiAutoHide();  // 메뉴 잠시 보였다 3초 후 자동 사라짐
+        _showUiAutoHide();
         return;
+      }
+      if (Date.now() - _lastTouchTs < 800) return;     // 터치 합성 click 무시 (탭은 touchend 가 zone 처리)
+      const zone = _navZoneAt(e.clientX, e.clientY);
+      if (zone) {
+        e.stopPropagation();              // bubble(중앙 토글/더블클릭 줌) 차단
+        _onAction(zone);                  // "prev" / "next"
+        _showUiAutoHide();                // 메뉴 잠시 보였다 자동 사라짐
       }
     }, true);
 
@@ -1612,6 +1790,7 @@ export const fullscreenView = {
     stage.addEventListener("click", (e) => {
       if (Date.now() - _lastTouchTs < 800) return;  // 터치 합성 click 무시 (모바일은 touchend 가 처리)
       if (e.target.closest(".fs-arrow")) return;  // 화살표는 위 capture 에서 처리됨
+      if (_navZoneAt(e.clientX, e.clientY)) return;  // 좌/우 zone 은 capture 가 처리 (이중 방어)
       if (_panMoved) { _panMoved = false; return; }  // 팬 드래그 직후 click(메뉴토글) 무시
       const now = Date.now();
       if (now - _lastClickTs < 280) {
@@ -1758,8 +1937,17 @@ export const fullscreenView = {
       const dt = Date.now() - _tStartT;
 
       if (!_tMoved && dt < 300) {
-        // ── 탭 (이동 없음) → 더블탭 줌 / 단일탭 UI 토글 ──
+        // ── 탭 (이동 없음) → zone 네비 / 더블탭 줌 / 단일탭 UI 토글 ──
         e.preventDefault();                         // 합성 click 차단 (중복 처리 방지)
+        // 좌/우 30% zone 탭 = 즉시 이전/다음 (카톡식 — 더블탭 대기 없이 연속 탭 넘기기 가능)
+        const zone = _navZoneAt(t.clientX, t.clientY);
+        if (zone) {
+          if (_tapTimer) { clearTimeout(_tapTimer); _tapTimer = null; }
+          _lastTapT = 0;
+          _onAction(zone);
+          _showUiAutoHide();
+          return;
+        }
         const now = Date.now();
         if (now - _lastTapT < 300) {                // 더블탭
           _lastTapT = 0;
@@ -1784,9 +1972,14 @@ export const fullscreenView = {
     // 2026-06-02 (사용자): 마우스 움직이면 헤더 표시 + 무동작 2.5초 후 자동숨김 (PC 전용).
     //   🔴 터치 직후 합성 mousemove(≈800ms 내) 는 무시 → 헤더 깜빡임 버그 차단.
     const fsRoot = container.querySelector(".fs-root");
-    if (fsRoot) fsRoot.addEventListener("mousemove", () => {
+    if (fsRoot) fsRoot.addEventListener("mousemove", (e) => {
       if (Date.now() - _lastTouchTs < 800) return;   // 터치 합성 이벤트 차단
       _showUiAutoHide();
+      // 방향성 chevron (2026-06-12 v2): 마우스가 있는 쪽 zone 클래스만 부여 →
+      //   CSS @media(hover:hover) 가 is-ui-visible AND is-zone-* 일 때 그쪽 chevron 만 표시.
+      const zone = _navZoneAt(e.clientX, e.clientY);
+      container.classList.toggle("is-zone-prev", zone === "prev");
+      container.classList.toggle("is-zone-next", zone === "next");
     });
 
     // ── 키보드 ─────────────────────────────────────────────
@@ -1807,10 +2000,13 @@ export const fullscreenView = {
     };
     window.addEventListener("keydown", _onKeyDown);
 
-    // 창 리사이즈/최대화/복원 → mpv 영상 영역 갱신. 즉시 + 레이아웃 정착 후(애니메이션) 재보정.
+    // 창 리사이즈/최대화/복원 → mpv 영상 영역 + chevron 레이아웃 갱신.
+    //   즉시 + 레이아웃 정착 후(애니메이션) 재보정. (사진도 chevron 은 재배치 필요.)
     _mpvOnResize = () => {
+      _updateArrowLayout();
+      setTimeout(_updateArrowLayout, 150);
       if (!_mpvActive) return;
-      _mpvSyncRect(true);
+      _mpvSyncRect(true);                       // force 경로도 내부에서 chevron 재배치 포함
       setTimeout(() => _mpvSyncRect(true), 120);
       setTimeout(() => _mpvSyncRect(true), 320);
     };
@@ -1847,6 +2043,15 @@ export const fullscreenView = {
     _mpvStop();                // 🔴 mpv 영상 정지 (어떤 경로로 닫혀도)
     if (_mpvOnResize) { window.removeEventListener("resize", _mpvOnResize); _mpvOnResize = null; }
     if (_mpvFsTimer) { clearTimeout(_mpvFsTimer); _mpvFsTimer = null; } _mpvFsBusy = false;
+    _mpvFsHidden = false;
+    _mpvVidW = 0; _mpvVidH = 0;
+    _mpvDimCandW = 0; _mpvDimCandH = 0;
+    // 적응형 chevron CSS 변수 정리 — 컨테이너는 다른 뷰가 재사용
+    if (_container) {
+      _container.style.removeProperty("--fs-chev-size");
+      _container.style.removeProperty("--fs-chev-prev");
+      _container.style.removeProperty("--fs-chev-next");
+    }
     _exitNativeFullscreen();   // 전체화면 중 닫으면 함께 해제
     if (_onKeyDown) window.removeEventListener("keydown", _onKeyDown);
     if (_onPanMove) window.removeEventListener("mousemove", _onPanMove);
@@ -1869,7 +2074,8 @@ export const fullscreenView = {
     const hb = document.getElementById("headerBar");
     if (hb) hb.style.display = "";
     if (_container) {
-      _container.classList.remove("is-fullscreen", "is-ui-visible");
+      _container.classList.remove("is-fullscreen", "is-ui-visible", "is-zone-prev", "is-zone-next",
+                                  "is-chev-prev-off", "is-chev-next-off");
       _container.innerHTML = "";
     }
     _container = null;

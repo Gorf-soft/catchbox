@@ -838,7 +838,7 @@ def state() -> dict:
         if not p:
             return {"ok": False, "nav": nav, "close": close}
         try:
-            return {
+            out = {
                 "ok": True,
                 "time": float(p.time_pos) if p.time_pos is not None else 0.0,
                 "duration": float(p.duration) if p.duration is not None else 0.0,
@@ -849,7 +849,25 @@ def state() -> dict:
                 "close": close,
             }
         except Exception:
-            return {"ok": True, "time": 0, "duration": 0, "pause": False, "volume": 100, "nav": nav, "close": close}
+            out = {"ok": True, "time": 0, "duration": 0, "pause": False, "volume": 100, "nav": nav, "close": close}
+        # 🔴 2026-06-12: 표시 치수 vw/vh — 프론트 fit-rect 용 (mpv rect 를 영상 표시비율로 줄여
+        #   레터박스를 HTML(stage)에 이양 → chevron 이 영상 옆 검은 여백에 보임).
+        #   dwidth/dheight = 컨테이너 회전·종횡비 보정된 표시 크기(로드 전엔 None → 0 = 프론트 풀폭 폴백).
+        #   video_rotate(사용자 ⟳ 델타)는 dwidth 에 반영 안 됨 → 90/270° 면 가로세로 스왑.
+        vw = vh = 0
+        try:
+            dw, dh = p.dwidth, p.dheight
+            if dw and dh:
+                vw, vh = int(dw), int(dh)
+                try:
+                    if int(getattr(p, "video_rotate", 0) or 0) % 180 == 90:
+                        vw, vh = vh, vw
+                except (TypeError, ValueError):
+                    pass
+        except Exception:
+            vw = vh = 0
+        out["vw"], out["vh"] = vw, vh
+        return out
 
 
 def hide():

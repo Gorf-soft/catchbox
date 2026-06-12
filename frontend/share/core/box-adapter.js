@@ -55,6 +55,9 @@ function _injectBoxCss() {
     body.cbx-box .fs-arrow-prev { left: 10px !important; right: auto !important; }
     body.cbx-box .fs-arrow-next { right: 10px !important; left: auto !important; }
     body.cbx-box .is-ui-visible .fs-arrow { opacity: 1 !important; pointer-events: auto !important; }
+    /* 2026-06-12: 전역 fullscreen.css 가 ::after 원형 chevron 을 새로 그림 — 박스의
+       실물 원형 버튼(raw ‹ › glyph)과 _이중 chevron_ 충돌 → 박스에선 ::after 끔. */
+    body.cbx-box .fs-arrow::after { content: none !important; }
 
     /* 어수선한 옛 툴바 정리: 메타 배지·원본토글·소셜·업로드·더보기 숨김.
        게스트 = [⛶ 전체화면][⬇ 다운로드]만. */
