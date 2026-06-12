@@ -163,6 +163,17 @@ function _ensureHost() {
       const r = await fetch("/api/mobile/qrcode-info?dest=chat", { cache: "no-store" });
       const j = await r.json();
       if (j.qr_image_url) src = j.qr_image_url;
+      // 🔴 2026-06-13: 공인 IP면 QR URL에 ?u=토큰 부착 → 외부 채팅 진입엔 외부공유 ON 필요.
+      //   OFF면 자동으로 켜준다(공인IP라 안전). 사설/CGNAT는 ?u= 없음 → 같은 Wi-Fi로 되므로 미발동.
+      if (j && typeof j.url === "string" && j.url.includes("?u=")) {
+        try {
+          const es = await fetch("/api/system/external-share/status", { cache: "no-store" }).then(x => x.json());
+          if (es && es.enabled === false) {
+            const v = await fetch("/api/system/external-share/verify", { method: "POST" }).then(x => x.json());
+            if (v && v.reachable && window.cbxToast) window.cbxToast("폰 전송을 위해 외부 연결을 켰어요");
+          }
+        } catch (_) {}
+      }
     } catch (e) { /* 폴백 src 사용 */ }
     const img = rail.querySelector(".cvr-qr");
     if (img) img.src = src;

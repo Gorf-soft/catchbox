@@ -1267,9 +1267,15 @@ async def mobile_chat_temp_download(filename: str, request: Request):
 
     # 임시 전송 디렉토리에서 찾기
     tmp_dir = Path(_tempfile.gettempdir()) / "catchbox_send"
-    fpath = tmp_dir / filename
+    # 🔒 2026-06-13 보안: 경로 탐색 차단. filename 에 ..\ 등이 와도 tmp_dir 밖 임의 파일을
+    #   읽지 못하게 resolve 후 relative_to 로 봉쇄(컨테인먼트). (Windows 백슬래시 우회 포함.)
+    try:
+        fpath = (tmp_dir / filename).resolve()
+        fpath.relative_to(tmp_dir.resolve())
+    except (OSError, ValueError):
+        return Response(content="잘못된 경로입니다.", status_code=400)
     if fpath.is_file():
-        encoded = _up.quote(filename)
+        encoded = _up.quote(Path(filename).name)
         return _FR(
             path=str(fpath),
             media_type="application/octet-stream",
@@ -1297,11 +1303,11 @@ async def serve_inbox_file(rel: str, request: Request):
     2026-05-21: 저장 경로 단순화 (모바일 수신함 제거, 사용자 결정 ② A) — base = get_transfer_base() 직접."""
     from backend.mobile_transfer import get_transfer_base as _gtb_serve
     inbox_base = _gtb_serve()
-    # 보안: inbox_base 밖 접근 차단
+    # 보안: inbox_base 밖 접근 차단.
+    #   🔒 2026-06-13: startswith(구분자 경계 없음 → 형제폴더 prefix 우회) → relative_to 로 교체.
     try:
         target = (inbox_base / rel).resolve()
-        if not str(target).startswith(str(inbox_base.resolve())):
-            return Response(content="접근이 허용되지 않습니다.", status_code=403)
+        target.relative_to(inbox_base.resolve())
     except (OSError, ValueError):
         return Response(content="잘못된 경로입니다.", status_code=400)
     if not target.is_file():

@@ -85,6 +85,18 @@ export const importView = {
         const j = await r.json();
         const img = container.querySelector(".iv-qr-img");
         if (img) img.src = j.qr_image_url || "/api/mobile/qrcode";
+        // 🔴 2026-06-13: 공인 IP(모뎀직결)면 QR URL에 ?u=토큰이 붙음 → 외부 가져오기엔 외부공유 ON 필요.
+        //   OFF면 폰이 QR 찍어도 튕기므로 자동으로 켜준다. 공인 IP라 안전(토큰게이트+공개박스0,
+        //   포트는 설치 시점부터 이미 열림). 사설/CGNAT는 ?u= 없음 → 같은 Wi-Fi로 되므로 자동켜기 안 함.
+        if (j && typeof j.url === "string" && j.url.includes("?u=")) {
+          try {
+            const es = await apiClient.getExternalStatus();
+            if (es && es.enabled === false) {
+              const v = await apiClient.externalVerify();   // 공인IP면 ~1초
+              if (v && v.reachable) _toast("폰 전송을 위해 외부 연결을 켰어요");
+            }
+          } catch (_) {}
+        }
       } catch (e) {
         const img = container.querySelector(".iv-qr-img");
         if (img) img.src = "/api/mobile/qrcode";
