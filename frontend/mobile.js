@@ -1779,7 +1779,7 @@
   var $chooserOverlay=document.getElementById("chooser-overlay");
   var $inputGallery=document.getElementById("fileInputGallery");
   var $inputFile=document.getElementById("fileInputFile");
-  function openChooser(){if($chooserOverlay){try{_refreshChooserFromPc();}catch(_){}try{_refreshChatFolder();}catch(_){}$chooserOverlay.classList.add("active");}}
+  function openChooser(){if($chooserOverlay){$chooserOverlay.classList.add("active");}}
   function closeChooser(){if($chooserOverlay)$chooserOverlay.classList.remove("active");}
   if($chooserOverlay)$chooserOverlay.addEventListener("click",function(e){if(e.target===$chooserOverlay)closeChooser();});
   // Phase 6-U63 (2026-05-26): iOS Safari PHPickerViewController user gesture 보존.
@@ -1796,184 +1796,6 @@
     setTimeout(function(){closeChooser();},0);
   });
 
-  // Phase 6-U63 (2026-05-26): 채팅 저장 폴더 — save_path_chat 표시 + [변경].
-  //   ⚠ mobile-hero 의 save_path_default 와 _완전 별도_ 키. 기본 = ~/Downloads/CatchBox/나와의 채팅.
-  function _shortChatPath(win){
-    if(!win)return "Downloads\\CatchBox\\나와의 채팅";
-    win = String(win).replace(/\//g,"\\");
-    var idx = win.toLowerCase().indexOf("downloads\\");
-    if(idx >= 0) return win.slice(idx);
-    var parts = win.split("\\").filter(Boolean);
-    if(parts.length <= 2) return win;
-    return parts.slice(-2).join("\\");
-  }
-  function _refreshChatFolder(){
-    var pathEl = document.getElementById("chat-folder-path");
-    if(!pathEl) return;
-    fetch("/api/system/save-paths",{cache:"no-store"})
-      .then(function(r){return r.ok ? r.json() : null;})
-      .then(function(data){
-        if(data && data.ok && data.chat){
-          pathEl.textContent = _shortChatPath(data.chat.effective || "");
-        }
-      })
-      .catch(function(){});
-  }
-  // Phase 6-U64 (2026-05-26): chat 폴더 변경 = mobile-hero 와 _완전 동일 UX_.
-  //   _이전_ PC 다이얼로그 호출 (이질적). _이제_ 자체 모달 — 기본 + base 하위 1단계.
-  //   "기본" = ${default.base}/나와의 채팅 (chat fallback).
-  //   "하위" = ${default.base} 의 1단계 자식 폴더 목록.
-  //   선택 시 /api/system/save-paths/set with kind="chat" + 절대경로.
-  var _chatFolderModalOv = document.getElementById("chat-folder-modal-overlay");
-  var _chatFmBaseItem    = document.getElementById("chat-fm-base-item");
-  var _chatFmBaseDisplay = document.getElementById("chat-fm-base-display");
-  var _chatFmChildren    = document.getElementById("chat-fm-children-list");
-  var _chatBaseDir       = "";  // default.base (PC 설정 또는 fallback)
-  var _chatEffectivePath = "";  // 현재 chat 폴더
-  var _chatFallbackPath  = "";  // ${baseDir}/나와의 채팅
-
-  function _normalizeWin(p){
-    if(!p) return "";
-    return String(p).replace(/\//g, "\\");
-  }
-  function _shortPath(win){
-    if(!win) return "—";
-    win = _normalizeWin(win);
-    var idx = win.toLowerCase().indexOf("downloads\\");
-    if(idx >= 0) return win.slice(idx);
-    var parts = win.split("\\").filter(Boolean);
-    if(parts.length <= 2) return win;
-    return parts.slice(-2).join("\\");
-  }
-  function _escapeHtml(s){
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
-
-  function _renderChatChildren(data){
-    if(!_chatFmChildren) return;
-    if(!data || !data.ok || !data.children || data.children.length === 0){
-      _chatFmChildren.innerHTML = "";
-      return;
-    }
-    var cur = _normalizeWin(_chatEffectivePath);
-    var html = "";
-    for(var i = 0; i < data.children.length; i++){
-      var c = data.children[i];
-      var fullWin = _normalizeWin(c.full_path);
-      var isSel = (fullWin === cur);
-      html +=
-        '<button type="button" class="fm-item' + (isSel ? ' selected' : '') +
-          '" data-path="' + _escapeHtml(c.full_path) + '">' +
-          '<span class="fm-item-icon">📁</span>' +
-          '<span class="fm-item-body">' + _escapeHtml(c.name) + '</span>' +
-        '</button>';
-    }
-    _chatFmChildren.innerHTML = html;
-  }
-
-  function _fetchChatChildren(){
-    if(!_chatFmChildren) return;
-    _chatFmChildren.innerHTML = "";
-    if(!_chatBaseDir) return;
-    fetch("/api/system/base-dir/list?path=" + encodeURIComponent(_chatBaseDir), {cache:"no-store"})
-      .then(function(r){return r.ok ? r.json() : null;})
-      .then(_renderChatChildren)
-      .catch(function(){_renderChatChildren({ok:false});});
-  }
-
-  function _setChatPath(absPath){
-    return fetch("/api/system/save-paths/set",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({kind:"chat", path: absPath}),
-    })
-      .then(function(r){return r.json();})
-      .then(function(d){
-        if(d && d.ok){
-          _chatEffectivePath = _normalizeWin(d.effective || absPath);
-          var pathEl = document.getElementById("chat-folder-path");
-          if(pathEl) pathEl.textContent = _shortPath(_chatEffectivePath);
-          if(_chatFolderModalOv) _chatFolderModalOv.classList.remove("active");
-          if(typeof showToast === "function") showToast("저장 폴더가 변경되었습니다");
-        } else if(d && d.error){
-          if(typeof showToast === "function") showToast(d.error);
-        }
-      })
-      .catch(function(){
-        if(typeof showToast === "function") showToast("폴더 변경 실패");
-      });
-  }
-
-  function openChatFolderModal(){
-    if(!_chatFolderModalOv) return;
-    fetch("/api/system/save-paths",{cache:"no-store"})
-      .then(function(r){return r.ok ? r.json() : null;})
-      .then(function(data){
-        if(!data || !data.ok) return;
-        _chatEffectivePath = _normalizeWin(data.chat && data.chat.effective || "");
-        // Phase 6-U65 (2026-05-26) fix: chat 모달의 children 은 _chat 폴더 자체_ 의 하위.
-        //   _이전_ default.base 하위 (= ~/Downloads/CatchBox 전체) → mobile-hero 와 혼재.
-        //   _이제_ chat.effective 의 하위만. "기본" = ~/Downloads/CatchBox/나와의 채팅 (chat fallback).
-        var defaultBase = _normalizeWin(data.default && data.default.base || "");
-        _chatFallbackPath = defaultBase ? (defaultBase + "\\나와의 채팅") : "";
-        _chatBaseDir = _chatEffectivePath;  // children fetch 용 = 현재 chat 폴더
-        // 기본 항목 표시 + selected
-        if(_chatFmBaseDisplay) _chatFmBaseDisplay.textContent = _shortPath(_chatFallbackPath);
-        if(_chatFmBaseItem){
-          var isBaseSel = (_chatEffectivePath === _chatFallbackPath);
-          _chatFmBaseItem.classList.toggle("selected", isBaseSel);
-        }
-        _chatFolderModalOv.classList.add("active");
-        _chatFolderModalOv.setAttribute("aria-hidden","false");
-        _fetchChatChildren();
-      })
-      .catch(function(){});
-  }
-
-  if(_chatFmBaseItem){
-    _chatFmBaseItem.addEventListener("click",function(){
-      if(_chatFallbackPath) _setChatPath(_chatFallbackPath);
-    });
-  }
-  if(_chatFmChildren){
-    _chatFmChildren.addEventListener("click",function(e){
-      var btn = e.target.closest(".fm-item");
-      if(!btn) return;
-      var p = btn.getAttribute("data-path");
-      if(p) _setChatPath(p);
-    });
-  }
-
-  var _chatChangeBtn = document.getElementById("chat-folder-change-btn");
-  if(_chatChangeBtn){
-    _chatChangeBtn.addEventListener("click",function(e){
-      e.stopPropagation();
-      openChatFolderModal();
-    });
-  }
-  // 폴더 row 자체 클릭도 모달 열기 (mobile-hero 와 동일)
-  var _chatFolderRow = document.getElementById("chat-folder-row");
-  if(_chatFolderRow){
-    _chatFolderRow.addEventListener("click",function(e){
-      if(e.target === _chatChangeBtn) return;  // 버튼 클릭은 위 핸들러가 처리
-      openChatFolderModal();
-    });
-  }
-
-  // WS save_path_changed broadcast 수신 시 chat 폴더 표시 갱신
-  // (PC 트레이뷰에서 chat 폴더 변경했을 때)
-  document.addEventListener("DOMContentLoaded", function(){
-    setTimeout(_refreshChatFolder, 200);
-  });
-  // v2.x: PC 파일 탐색 (보조 기능) — + 버튼 내부에 항상 노출
-  var _pb=document.getElementById("chooser-from-pc");
-  if(_pb)_pb.addEventListener("click",function(){
-    if(_connState!=="ok"){showToast("PC 연결 후 사용 가능합니다");return;}
-    closeChooser();
-    // 같은 탭에서 화면 전환 → 뒤로가기 시 채팅 복귀
-    location.href="/mobile-explorer";
-  });
   // V3 MOBILE-V3-UNIFY: CatchBox (큰 화면 재생) 진입 — + 메뉴 단 한 곳에만 노출
   //   - 새 탭으로 열어서 채팅 세션/소켓 상태를 유지
   //   - PWA 환경에서 새 창이 차단되면 같은 탭 fallback
@@ -1985,19 +1807,6 @@
       if (!w) location.href = "/box";
     } catch(_) { location.href = "/box"; }
   });
-  function _refreshChooserFromPc(){
-    var btn=document.getElementById("chooser-from-pc");
-    var sub=document.getElementById("chooser-from-pc-sub");
-    if(!btn)return;
-    var ok=(_connState==="ok");
-    if(ok){
-      btn.classList.remove("disabled");
-      if(sub)sub.textContent="내 PC 파일 탐색";
-    } else {
-      btn.classList.add("disabled");
-      if(sub)sub.textContent="PC 연결 후 사용 가능";
-    }
-  }
   [$inputGallery,$inputFile].forEach(function(inp){if(inp)inp.addEventListener("change",function(e){handleUpload(e.target.files);});});
 
   // ── 파일 업로드 ──
@@ -2740,8 +2549,6 @@
     }
     // v2.x: 연결 상태 변화 → 모든 원격 다운로드 액션 영역 재동기화
     _refreshAllRemoteDlAreas();
-    // v2.x: 액션시트 "PC에서 가져오기" 항목 활성/비활성 동기화
-    try{_refreshChooserFromPc();}catch(_){}
   }
 
   function connectWS() {

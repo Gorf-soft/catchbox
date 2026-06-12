@@ -2892,18 +2892,6 @@
           </span>
         </button>
 
-        <!-- 2026-05-31: 모바일 저장 폴더 선택 _폐기_ (정책 — PC 데스크탑 설정에서만 변경).
-             채팅 기본 = 나와의 채팅 고정. chat-folder-row 는 mobile.js 참조 호환 위해
-             hidden 유지 (DOM 존재 → null 에러 X). 추후 정리 시 JS 와 함께 제거. -->
-        <div class="folder-row chooser-folder-row" id="chat-folder-row" hidden style="display:none">
-          <span class="fr-icon" aria-hidden="true"></span>
-          <div class="fr-body">
-            <span class="fr-label">저장 폴더</span>
-            <span class="fr-path" id="chat-folder-path">나와의 채팅</span>
-          </div>
-          <button type="button" class="fr-change" id="chat-folder-change-btn">변경</button>
-        </div>
-
         <button class="chooser-cancel" onclick="document.getElementById('chooser-overlay').classList.remove('active')">취소</button>
       </div>
     </div>
@@ -2980,34 +2968,6 @@
         <button class="del-btn-cancel" id="del-cancel-btn">취소</button>
         <button class="del-btn-confirm" id="del-confirm-btn">삭제</button>
       </div>
-    </div>
-  </div>
-
-  <!-- Phase 6-U64 (2026-05-26): 채팅 저장 폴더 선택 모달 — mobile-hero 패턴 동일.
-       기본 = ~/Downloads/CatchBox/나와의 채팅, 하위 = default base 의 1단계 폴더.
-       선택 시 /api/system/save-paths/set with kind="chat" + 절대경로. -->
-  <div class="folder-modal-overlay" id="chat-folder-modal-overlay" aria-hidden="true"
-       onclick="if(event.target===this)this.classList.remove('active');">
-    <div class="folder-modal" role="dialog" aria-label="저장 폴더 선택">
-      <div class="fm-grip" aria-hidden="true"></div>
-      <div class="fm-title">저장 폴더 선택</div>
-
-      <!-- 기본 = chat fallback (~/Downloads/CatchBox/나와의 채팅) -->
-      <button type="button" class="fm-item" id="chat-fm-base-item">
-        <span class="fm-item-icon">⭐</span>
-        <span class="fm-item-body">
-          <span class="fm-item-title">기본</span>
-          <span class="fm-item-sub" id="chat-fm-base-display">—</span>
-        </span>
-      </button>
-
-      <!-- 하위 1단계 폴더 목록 -->
-      <div class="fm-children-list" id="chat-fm-children-list"></div>
-
-      <button type="button" class="fm-close"
-              onclick="document.getElementById('chat-folder-modal-overlay').classList.remove('active')">
-        취소
-      </button>
     </div>
   </div>
 
