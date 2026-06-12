@@ -1224,20 +1224,29 @@ def _submit_paths_to_hub(paths: list) -> dict:
             "message": " · ".join(parts) or "추가할 항목이 없어요"}
 
 
-_hub_drop_handler_ref = None  # 🔴 멱등 바인딩용 — 직전 등록 핸들러 ref(중복 제거)
+_last_hub_drop = {"key": None, "ts": 0.0}  # 🔴 동일 드롭 다중 발화 디바운스
 
 
 def _bind_hub_drop_handler(window) -> None:
     """HUB(/main) 창에 OS-level drop 핸들러 바인딩 — 검증된 _extract_drop_paths 재사용.
     파일/폴더 떨어뜨리면 라이브러리에 추가(path-only) 후 격자 갱신. (2026-06-03)
 
-    🔴 2026-06-12: 멱등 — events.loaded 가 _메인 + 채팅 iframe 로드_ 로 여러 번 발화해
-       += 로 핸들러가 누적되면 드롭 1번에 제출 2번(채팅 버블 2개) 발생. 직전 핸들러를
-       먼저 -= 로 제거 후 추가 → 항상 정확히 1개."""
-    global _hub_drop_handler_ref
+    🔴 2026-06-12 v2: events.loaded 가 _메인 + 채팅 iframe 로드_ 로 여러 번 발화 → += 로
+       핸들러가 누적되면 드롭 1번에 제출 N번(버블 N개). v1 의 -= 멱등은 실패(window.dom.
+       document.events 가 접근마다 새 컨테이너라 ref 제거 no-op). → 이중 방어:
+         (a) JS 플래그(window.__cbxHubDropBound)로 _document 당 1회만_ 바인딩.
+             플래그는 top-document 에 살아 iframe 로드로 loaded 또 떠도 재바인딩 안 함.
+             네비게이션(새 document)이면 플래그도 리셋 → 정상 재바인딩.
+         (b) 핸들러에서 동일 paths 1초 내 재진입 디바운스 — 잔여 다중 발화 최종 차단."""
     if window is None:
         return
     try:
+        # (a) 이미 이 document 에 바인딩됐으면 skip.
+        try:
+            if window.evaluate_js("!!window.__cbxHubDropBound"):
+                return
+        except Exception:
+            pass
         from webview.dom import DOMEventHandler
 
         def _handler(e):
@@ -1246,6 +1255,15 @@ def _bind_hub_drop_handler(window) -> None:
                 if not paths:
                     logger.warning("[drop-hub] no pywebviewFullPath in drop")
                     return
+                # (b) 동일 드롭 다중 발화 디바운스 — 같은 paths 가 1초 내 재진입이면 무시.
+                import time as _t
+                key = tuple(sorted(paths))
+                now = _t.time()
+                if _last_hub_drop["key"] == key and (now - _last_hub_drop["ts"]) < 1.0:
+                    logger.debug("[drop-hub] 중복 드롭 무시 (multi-fire)")
+                    return
+                _last_hub_drop["key"] = key
+                _last_hub_drop["ts"] = now
                 # 🔴 2026-06-05 (사용자 결정): 드롭 구역 분리 폐기 — 뷰 무관 _통일_ 처리.
                 #   낱개 파일 = 채팅(참조 + 폰 전송) → 끝나면 채팅 메뉴로 전환.
                 #   폴더 = 내 박스 출처 등록. (_submit_paths_to_hub 가 분기)
@@ -1268,16 +1286,11 @@ def _bind_hub_drop_handler(window) -> None:
             except Exception:
                 logger.exception("[drop-hub] handler failed")
 
-        events = window.dom.document.events
-        # 직전 핸들러 제거(같은 document 면 중복 방지, 새 document 면 no-op) → 누적 차단.
-        if _hub_drop_handler_ref is not None:
-            try:
-                events.drop -= _hub_drop_handler_ref
-            except Exception:
-                pass
-        _h = DOMEventHandler(_handler, True, True)
-        events.drop += _h
-        _hub_drop_handler_ref = _h
+        window.dom.document.events.drop += DOMEventHandler(_handler, True, True)
+        try:
+            window.evaluate_js("window.__cbxHubDropBound = true")
+        except Exception:
+            pass
         logger.debug("[drop] hub drop handler registered (/main)")
     except ImportError as e:
         logger.error("[drop] webview.dom import failed: %s", e)
