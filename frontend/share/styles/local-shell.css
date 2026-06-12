@@ -1099,37 +1099,60 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
 .np-norm { font-size: 13px; border: 1px solid rgba(255,255,255,0.20); padding: 6px 12px; }
 .np-vol { width: 120px; accent-color: #fff; }
 
-/* ── 🎵 음악 라이브러리 (hub 내부, 폴더=재생목록) — 2026-06-07 ── */
-.ml-view { height:100vh; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-.ml-head { display:flex; align-items:center; gap:14px; padding:22px 26px 10px; }
-.ml-h-left { flex:1 1 auto; min-width:0; }
-.ml-h-title { font-size:22px; font-weight:800; }
-.ml-h-desc { font-size:12.5px; color:var(--rail-sub,#999); margin-top:3px; }
-.ml-search { width:220px; padding:8px 12px; border-radius:999px; border:1px solid rgba(128,128,128,.3); background:rgba(127,127,127,.10); color:inherit; font-size:13px; outline:none; }
-.ml-add { border:0; background:#3b82f6; color:#fff; font-weight:700; font-size:13px; padding:9px 16px; border-radius:999px; cursor:pointer; white-space:nowrap; }
-.ml-add:hover { background:#2f6fe0; }
-.ml-tabs { display:flex; gap:6px; padding:4px 26px 12px; border-bottom:1px solid rgba(128,128,128,.18); }
-.ml-tab { border:0; background:none; color:var(--rail-sub,#999); font-size:14px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer; }
-.ml-tab.on { color:inherit; background:rgba(127,127,127,.16); }
+/* ── 🎵 음악 라이브러리 (hub 내부, 폴더=재생목록) — 2026-06-07
+   2026-06-12: 스포티파이식 near-black 다크 존(음악 영역만). 액센트=캐치박스 블루베리 #5558D9.
+   --rail-sub 를 실버로 로컬 오버라이드 → 기존 var(--rail-sub) 규칙이 자동 다크화. ── */
+.ml-view { height:100vh; display:flex; flex-direction:column; min-height:0; overflow:hidden;
+  background:#121212; color:#ffffff;
+  --rail-sub:#b3b3b3; --ml-accent:#5558D9; --ml-accent-hover:#6a6de6;
+  --ml-surface:#1f1f1f; --ml-card:#181818; }
+/* 탭 + 검색 + 추가 = 한 줄(음악 메뉴명 제거 후 빈 줄 정리) */
+.ml-head { display:flex; align-items:center; gap:12px; padding:16px 26px 14px; border-bottom:1px solid rgba(255,255,255,.08); }
+.ml-search { width:240px; margin-left:auto; padding:9px 16px; border-radius:999px; border:0; background:var(--ml-surface,#1f1f1f); color:#fff; font-size:13px; outline:none; box-shadow:inset 0 0 0 1px transparent; transition:box-shadow .15s; }
+.ml-search::placeholder { color:var(--rail-sub,#b3b3b3); }
+.ml-search:focus { box-shadow:inset 0 0 0 1px #7c7c7c; }
+.ml-add { border:0; background:var(--ml-accent,#5558D9); color:#fff; font-weight:700; font-size:13px; padding:9px 18px; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, transform .15s; }
+.ml-add:hover { background:var(--ml-accent-hover,#6a6de6); transform:scale(1.03); }
+.ml-tabs { display:flex; gap:8px; flex:0 0 auto; }
+.ml-tab { border:0; background:rgba(255,255,255,.07); color:var(--rail-sub,#b3b3b3); font-size:13px; font-weight:700; padding:7px 16px; border-radius:999px; cursor:pointer; transition:background .15s, color .15s; }
+.ml-tab:hover { background:rgba(255,255,255,.12); color:#fff; }
+.ml-tab.on { color:#fff; background:var(--ml-accent,#5558D9); }
 .ml-body { flex:1 1 auto; display:flex; min-height:0; min-width:0; }
 .ml-main { flex:1 1 auto; min-width:0; overflow-y:auto; padding:20px 28px 90px; }
-.ml-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:24px; }
-.ml-card { cursor:pointer; }
-.ml-card.sel .ml-cover { outline:3px solid #3b82f6; outline-offset:-1px; }
-.ml-cover { position:relative; aspect-ratio:1; border-radius:12px; overflow:hidden; background:#2a2a2e; }
-.ml-cover img { width:100%; height:100%; object-fit:cover; position:absolute; inset:0; }
-.ml-card-name { font-size:15px; font-weight:600; margin-top:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ml-card-sub { font-size:13px; color:var(--rail-sub,#999); margin-top:2px; }
+.ml-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:16px; }
+/* 앨범 카드 = 스포티파이식 패딩 컨테이너(#181818), hover 시 밝아짐 + 무거운 그림자 */
+.ml-card { cursor:pointer; background:var(--ml-card,#181818); padding:14px; border-radius:8px; transition:background .2s; }
+.ml-card:hover { background:#252525; }
+.ml-card.sel { background:#2a2a2a; }
+.ml-card.sel .ml-cover { outline:2px solid var(--ml-accent,#5558D9); outline-offset:-1px; }
+/* 🔴 클리핑을 img(border-radius:inherit)로 옮김 — overflow:hidden 제거해야 hover 플레이 FAB(특히 원형 커버)가 안 잘림 */
+.ml-cover { position:relative; aspect-ratio:1; border-radius:6px; background:#282828; box-shadow:0 8px 16px rgba(0,0,0,.4); }
+.ml-cover img { width:100%; height:100%; object-fit:cover; position:absolute; inset:0; border-radius:inherit; }
+.ml-card-name { font-size:14px; font-weight:700; margin-top:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ml-card-sub { font-size:12px; color:var(--rail-sub,#999); margin-top:4px; }
+/* 유튜브뮤직식 곡수 뱃지(앨범아트 위, 우하단). 평소 노출 → hover 시 재생 FAB 와 교차 */
+.ml-count { position:absolute; right:8px; bottom:8px; z-index:1; display:inline-flex; align-items:center; gap:3px;
+  background:rgba(0,0,0,.72); color:#fff; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px;
+  pointer-events:none; transition:opacity .18s; }
+.ml-card:hover .ml-count { opacity:0; }
+/* hover 시 떠오르는 스포티파이식 플레이 FAB(블루베리) */
+.ml-play-fab { position:absolute; right:8px; bottom:8px; width:44px; height:44px; border-radius:50%; border:0;
+  background:var(--ml-accent,#5558D9); color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  opacity:0; transform:translateY(8px); transition:opacity .18s, transform .18s, background .15s;
+  box-shadow:0 8px 16px rgba(0,0,0,.45); z-index:2; }
+.ml-card:hover .ml-play-fab { opacity:1; transform:translateY(0); }
+.ml-play-fab:hover { background:var(--ml-accent-hover,#6a6de6); transform:scale(1.06); }
+.ml-play-fab svg { width:20px; height:20px; fill:currentColor; margin-left:2px; }
 /* 아티스트 = 원형 카드(가수=원형, 폴더/앨범=사각 시각 구분) */
-.ml-cover-round { border-radius:50%; }
-.ml-card-artist.sel .ml-cover-round { outline:3px solid #3b82f6; outline-offset:2px; }
+.ml-cover-round, .ml-cover-round img { border-radius:50%; }
+.ml-card-artist.sel .ml-cover-round { outline:2px solid var(--ml-accent,#5558D9); outline-offset:2px; }
 .ml-card-artist { text-align:center; }
 .ml-card-artist .ml-cover { width:84%; margin:0 auto; }
 .ml-songs { display:flex; flex-direction:column; }
-.ml-song { display:flex; align-items:center; gap:12px; padding:8px 6px; cursor:pointer; border-radius:8px; }
-.ml-song:hover { background:rgba(127,127,127,.12); }
-.ml-song.sel { background:rgba(127,127,127,.18); }
-.ml-song-art { width:44px; height:44px; border-radius:5px; object-fit:cover; background:#2a2a2e; flex:0 0 auto; }
+.ml-song { display:flex; align-items:center; gap:12px; padding:8px 8px; cursor:pointer; border-radius:6px; }
+.ml-song:hover { background:rgba(255,255,255,.06); }
+.ml-song.sel { background:rgba(85,88,217,.16); }
+.ml-song-art { width:44px; height:44px; border-radius:5px; object-fit:cover; background:#282828; flex:0 0 auto; }
 .ml-song-mid { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .ml-song-name { font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ml-song-sub { font-size:11.5px; color:var(--rail-sub,#999); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -1137,37 +1160,41 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
 
 /* 곡 메타 패널(곡 탭에서 곡 클릭) */
 .ml-sd { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; align-items:center; gap:8px; overflow-y:auto; padding-top:6px; }
-.ml-sd-art { width:200px; height:200px; max-width:100%; border-radius:10px; object-fit:cover; background:#2a2a2e; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+.ml-sd-art { width:200px; height:200px; max-width:100%; border-radius:8px; object-fit:cover; background:#282828; box-shadow:0 8px 24px rgba(0,0,0,.5); }
 .ml-sd-title { font-size:16px; font-weight:700; text-align:center; line-height:1.3; margin-top:4px; }
 .ml-sd-artist { font-size:13px; color:var(--rail-sub,#999); text-align:center; }
-.ml-sd-play { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; background:#3b82f6; color:#fff; font-weight:700; padding:9px 22px; border-radius:999px; cursor:pointer; margin:6px 0 4px; }
-.ml-sd-play:hover { background:#2f6fe0; }
+.ml-sd-play { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; background:var(--ml-accent,#5558D9); color:#fff; font-weight:700; padding:9px 22px; border-radius:999px; cursor:pointer; margin:6px 0 4px; transition:background .15s, transform .15s; }
+.ml-sd-play:hover { background:var(--ml-accent-hover,#6a6de6); transform:scale(1.03); }
 .ml-sd-play svg { width:16px; height:16px; fill:currentColor; }
-.ml-sd-meta { align-self:stretch; display:flex; flex-direction:column; gap:8px; margin-top:8px; padding-top:12px; border-top:1px solid rgba(128,128,128,.18); }
+.ml-sd-meta { align-self:stretch; display:flex; flex-direction:column; gap:8px; margin-top:8px; padding-top:12px; border-top:1px solid rgba(255,255,255,.08); }
 .ml-sd-row { display:flex; gap:10px; font-size:12.5px; }
 .ml-sd-k { flex:0 0 56px; color:var(--rail-sub,#999); }
 .ml-sd-v { flex:1 1 auto; min-width:0; word-break:break-word; }
-.ml-detail { flex:0 0 360px; min-width:0; border-left:1px solid rgba(128,128,128,.18); padding:18px 18px 16px; display:none; flex-direction:column; min-height:0; }
+.ml-detail { flex:0 0 360px; min-width:0; border-left:1px solid rgba(255,255,255,.08); background:#0d0d0d; padding:18px 18px 16px; display:none; flex-direction:column; min-height:0; }
 .ml-detail.on { display:flex; }
 .ml-d-empty, .ml-empty { color:var(--rail-sub,#999); text-align:center; padding:48px 20px; font-size:13px; line-height:1.7; }
 .ml-d-head { display:flex; align-items:flex-start; gap:8px; }
 .ml-d-htitle { flex:1 1 auto; font-size:18px; font-weight:700; line-height:1.3; min-width:0; }
-.ml-d-close { background:none; border:0; color:var(--rail-sub,#999); font-size:20px; cursor:pointer; flex:0 0 auto; }
+.ml-d-close { background:none; border:0; color:var(--rail-sub,#999); font-size:20px; cursor:pointer; flex:0 0 auto; transition:color .15s; }
+.ml-d-close:hover { color:#fff; }
 .ml-d-sub { font-size:12.5px; color:var(--rail-sub,#999); margin:3px 0 12px; }
 .ml-d-acts { display:flex; gap:8px; margin-bottom:14px; }
 .ml-d-acts button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 .ml-d-acts button svg { width:16px; height:16px; fill:currentColor; flex:0 0 auto; }
-.ml-play-all { flex:1 1 auto; border:0; background:#3b82f6; color:#fff; font-weight:700; padding:9px; border-radius:999px; cursor:pointer; }
-.ml-play-all:hover { background:#2f6fe0; }
-.ml-shuffle { border:1px solid rgba(128,128,128,.3); background:none; color:inherit; padding:9px 14px; border-radius:999px; cursor:pointer; }
-.ml-shuffle:hover { background:rgba(127,127,127,.12); }
+.ml-play-all { flex:1 1 auto; border:0; background:var(--ml-accent,#5558D9); color:#fff; font-weight:700; padding:9px; border-radius:999px; cursor:pointer; transition:background .15s, transform .15s; }
+.ml-play-all:hover { background:var(--ml-accent-hover,#6a6de6); transform:scale(1.02); }
+.ml-shuffle { border:1px solid rgba(255,255,255,.22); background:none; color:#fff; padding:9px 14px; border-radius:999px; cursor:pointer; transition:border-color .15s, background .15s; }
+.ml-shuffle:hover { background:rgba(255,255,255,.08); border-color:rgba(255,255,255,.4); }
 .ml-tracks { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow-y:auto; }
-.ml-t { display:flex; align-items:center; gap:10px; padding:6px 4px; cursor:pointer; border-radius:8px; }
-.ml-t:hover { background:rgba(127,127,127,.12); }
-.ml-t-art { width:40px; height:40px; border-radius:5px; object-fit:cover; background:#2a2a2e; flex:0 0 auto; }
+.ml-t { display:flex; align-items:center; gap:10px; padding:6px 6px; cursor:pointer; border-radius:6px; }
+.ml-t:hover { background:rgba(255,255,255,.06); }
+.ml-t-art { width:40px; height:40px; border-radius:5px; object-fit:cover; background:#282828; flex:0 0 auto; }
 .ml-t-mid { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; }
 .ml-t-name2 { font-size:13px; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
 .ml-t-artist { font-size:11.5px; color:var(--rail-sub,#999); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ml-t-dur { font-size:11.5px; color:var(--rail-sub,#999); flex:0 0 auto; align-self:flex-start; padding-top:1px; }
-.ml-chip { position:fixed; right:20px; bottom:20px; background:rgba(20,20,22,0.96); color:#fff; padding:10px 16px; border-radius:999px; font-size:13px; cursor:pointer; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:900; }
-.ml-chip:hover { background:rgba(40,40,44,0.98); }
+/* 다크 존 내부 스크롤바 = 컴팩트·반투명(스포티파이식) */
+.ml-main::-webkit-scrollbar, .ml-tracks::-webkit-scrollbar, .ml-sd::-webkit-scrollbar { width:10px; }
+.ml-main::-webkit-scrollbar-thumb, .ml-tracks::-webkit-scrollbar-thumb, .ml-sd::-webkit-scrollbar-thumb { background:rgba(255,255,255,.18); border-radius:8px; border:3px solid transparent; background-clip:content-box; }
+.ml-chip { position:fixed; right:20px; bottom:20px; background:var(--ml-accent,#5558D9); color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.5); z-index:900; transition:background .15s, transform .15s; }
+.ml-chip:hover { background:var(--ml-accent-hover,#6a6de6); transform:translateY(-1px); }

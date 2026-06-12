@@ -87,17 +87,15 @@ function _buildArtists(){
 
 function _render(){
   if(!_container) return;
-  const tabs=[["folder","폴더"],["song","곡"],["artist","아티스트"]]
+  const tabs=[["folder","앨범"],["song","곡"],["artist","아티스트"]]
     .map(([id,l])=>`<button class="ml-tab${_tab===id?" on":""}" data-tab="${id}">${l}</button>`).join("");
   _container.innerHTML = `
     <div class="ml-view">
       <div class="ml-head">
-        <div class="ml-h-left"><div class="ml-h-title">🎵 음악</div>
-          <div class="ml-h-desc">폴더를 끌어다 놓으면 앨범아트·메타정보를 자동 정리합니다.</div></div>
+        <div class="ml-tabs">${tabs}</div>
         <input class="ml-search" type="search" placeholder="곡·가수 검색" value="${_esc(_q)}">
-        <button class="ml-add" type="button">＋ 폴더 추가</button>
+        <button class="ml-add" type="button">＋ 앨범 추가</button>
       </div>
-      <div class="ml-tabs">${tabs}</div>
       <div class="ml-body">
         <div class="ml-main" id="mlMain"></div>
         <div class="ml-detail" id="mlDetail"></div>
@@ -111,18 +109,20 @@ function _render(){
 
 function _renderMain(){
   const main=_container.querySelector("#mlMain"); if(!main) return;
-  if(!_all.length){ main.innerHTML=`<div class="ml-empty">음악이 없어요.<br>＋ 폴더 추가로 음악 폴더를 등록하세요.</div>`; return; }
+  if(!_all.length){ main.innerHTML=`<div class="ml-empty">음악이 없어요.<br>＋ 앨범 추가로 음악 폴더를 등록하세요.</div>`; return; }
   const q=_q.trim().toLowerCase();
   if(_tab==="folder"){
     const list=_folders.filter(g=>!q||g.label.toLowerCase().includes(q)||g.items.some(it=>_songMatch(it,q)));
     main.innerHTML = list.length ? `<div class="ml-grid">` + list.map(g=>{
       const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
       return `<div class="ml-card${_sel===g.key?" sel":""}" data-key="${_esc(g.key)}">
-        <div class="ml-cover"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0"></div>
+        <div class="ml-cover"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
+          <span class="ml-count">♪ ${g.items.length}곡</span>
+          <button class="ml-play-fab" data-pf="${_esc(g.key)}" aria-label="재생"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>
         <div class="ml-card-name" title="${_esc(g.label)}">${_esc(g.label)}</div>
-        <div class="ml-card-sub">${g.items.length}곡</div>
       </div>`; }).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
     main.querySelectorAll(".ml-card").forEach(c=>c.addEventListener("click",()=>{ _sel=c.dataset.key; _selSong=null; _selArtist=null; _renderMain(); _renderDetail(); }));
+    main.querySelectorAll(".ml-play-fab[data-pf]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); _play({folderKey:b.dataset.pf}); }));
   } else if(_tab==="song"){
     const list=_all.filter(it=>_songMatch(it,q))
       .sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
@@ -143,11 +143,13 @@ function _renderMain(){
     main.innerHTML = list.length ? `<div class="ml-grid">` + list.map(g=>{
       const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
       return `<div class="ml-card ml-card-artist${_selArtist===g.key?" sel":""}" data-akey="${_esc(g.key)}">
-        <div class="ml-cover ml-cover-round"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0"></div>
+        <div class="ml-cover ml-cover-round"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
+          <button class="ml-play-fab" data-pa="${_esc(g.key)}" aria-label="재생"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>
         <div class="ml-card-name" title="${_esc(g.label)}">${_esc(g.label)}</div>
         <div class="ml-card-sub">${g.items.length}곡</div>
       </div>`;}).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
     main.querySelectorAll(".ml-card-artist").forEach(c=>c.addEventListener("click",()=>{ _selArtist=c.dataset.akey; _sel=null; _selSong=null; _renderMain(); _renderDetail(); }));
+    main.querySelectorAll(".ml-play-fab[data-pa]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); const g=_artists.find(x=>x.key===b.dataset.pa); if(g) _artistPlay(g,null,false); }));
   }
 }
 
