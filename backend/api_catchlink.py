@@ -1227,6 +1227,9 @@ async def copy_file_to_clipboard(req: PathRequest, request: Request) -> Dict[str
             ["powershell", "-NoProfile", "-WindowStyle", "Hidden",
              "-Command", f"Set-Clipboard -Path '{ps_path}'"],
             capture_output=True, text=True, timeout=10,
+            # 🔴 2026-06-12: windowed 빌드에서 콘솔(cmd) 창 번쩍임 방지. -WindowStyle Hidden 은
+            #   PowerShell 창만 숨길 뿐 subprocess 가 만드는 콘솔은 못 막음 → CREATE_NO_WINDOW 필수.
+            creationflags=0x08000000,
         )
         if result.returncode != 0:
             logger.warning("Set-Clipboard rc=%s stderr=%s", result.returncode, result.stderr[:200])
@@ -1289,6 +1292,7 @@ async def save_as_dialog(req: PathRequest, request: Request) -> Dict[str, Any]:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command", ps_script],
             capture_output=True, text=True, encoding="utf-8", timeout=120,
+            creationflags=0x08000000,  # 🔴 2026-06-12: cmd 창 번쩍임 방지 (CREATE_NO_WINDOW)
         )
         target = (result.stdout or "").strip()
         if not target:
