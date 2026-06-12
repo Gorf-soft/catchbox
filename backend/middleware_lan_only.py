@@ -117,6 +117,28 @@ def _box_key_from_path(path: str):
     return m.group(1) if m else None
 
 
+# B안 (2026-06-13): 외부 가져오기(/mobile) 토큰 게이트 경로.
+#   외부 IP 는 이 경로들에 _토큰(쿠키/?u=)_ 있어야 통과. LAN 은 위에서 이미 면제.
+#   삭제 완료된 폴더브라우즈(base-dir/list)·저장위치변경(save-paths/set)·/mobile-explorer 는
+#   애초에 경로가 없으므로 토큰이 있어도 외부 접근 불가(404). 가져오기·채팅·업로드만 허용.
+_MOBILE_EXTERNAL_PATTERNS = [
+    re.compile(r"^/mobile(?:/.*)?$"),            # /mobile, /mobile/chat (HTML)
+    re.compile(r"^/api/mobile(?:[/-].*)?$"),     # /api/mobile/*, /api/mobile-status, /api/mobile-chat/*, /api/mobile-remote-download
+    re.compile(r"^/api/catchlink/.*$"),          # 채팅 timeline/post/file/zip/msg
+    re.compile(r"^/api/ws/mobile.*$"),           # 채팅·상태 WebSocket
+    re.compile(r"^/api/transfer-sessions/.*$"),  # 전송 기록
+    re.compile(r"^/api/og-preview$"),            # 링크 미리보기 (채팅)
+    re.compile(r"^/api/auto-catch$"),            # 링크 자동 인식 (채팅)
+]
+
+
+def _is_mobile_external_path(path: str) -> bool:
+    for pat in _MOBILE_EXTERNAL_PATTERNS:
+        if pat.match(path):
+            return True
+    return False
+
+
 def _is_share_path(path: str) -> bool:
     for pat in _SHARE_PATH_PATTERNS:
         if pat.match(path):
@@ -231,6 +253,39 @@ async def lan_only_middleware(request: Request, call_next):
             request.method, path, host, target,
         )
         return RedirectResponse(url=target, status_code=302)
+
+    # B안 (2026-06-13): 외부 가져오기 토큰 게이트 — 외부 IP 가 /mobile(+채팅/업로드) 접근 시
+    #   쿠키(cb_lan_session) 우선 검증 → 없으면 ?u={lan_token} 검증 → 통과 시 쿠키 발급(30일).
+    #   토큰 없거나 틀리면 차단(랜딩). LAN 은 위에서 이미 통과(토큰 면제 — 옛 실수 회피).
+    #   👉 지인이 QR(공인IP+?u=토큰) 스캔하면 진입, IP만 아는 외부인은 토큰 없어 차단.
+    if _is_mobile_external_path(path):
+        try:
+            from backend.lan_token import get_lan_token_store
+            store = get_lan_token_store(state)
+        except Exception:
+            store = None
+            logger.debug("[lan_only] lan_token store unavailable", exc_info=True)
+        if store is not None:
+            cookie_tok = (request.cookies.get(LAN_SESSION_COOKIE) or "").strip()
+            if cookie_tok and store.verify(cookie_tok):
+                return await call_next(request)
+            qtok = (request.query_params.get("u") or "").strip()
+            if qtok and store.verify(qtok):
+                resp = await call_next(request)
+                try:
+                    resp.set_cookie(
+                        LAN_SESSION_COOKIE, qtok,
+                        max_age=LAN_SESSION_TTL_SEC, path="/",
+                        httponly=True, samesite="lax",  # HTTP 직결이라 secure=False
+                    )
+                except Exception:
+                    logger.debug("[lan_only] set_cookie failed", exc_info=True)
+                return resp
+        logger.info(
+            "lan_only: external mobile blocked (no/invalid token) %s %s %s",
+            request.method, path, host,
+        )
+        return RedirectResponse(url=BRAND_HOME_URL, status_code=302)
 
     # 칸5-C (2026-06-04): 공유박스 외부 접근 — _공개(is_public) 박스만_ 허용.
     #   /box/{key}(HTML) + /api/box/{key}/*(데이터). 비공개 박스는 외부 차단(LAN 영향 0).

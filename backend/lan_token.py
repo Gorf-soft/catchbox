@@ -159,31 +159,21 @@ def verify_websocket(websocket, app_state) -> bool:
     # 127.* loopback → free pass (pywebview / 트레이뷰 자체)
     if ip.is_loopback:
         return True
-    # 외부 IP — WS 는 외부 share 화이트리스트 없음, 차단
+    # 외부 IP — B안 (2026-06-13): 외부 가져오기 WS 는 _토큰(쿠키/?u=)_ 검증 후 통과.
+    #   HTTP 진입(/mobile?u=)에서 쿠키(cb_lan_session) 발급 → WS 핸드셰이크가 쿠키 동봉 → 통과.
+    #   IP만 아는 외부인은 토큰 없어 차단. (옛 외부=무조건차단 → 토큰게이트로 전환.)
     if not (ip.is_private or ip.is_link_local):
-        return False
-    # Phase 6-U93 (2026-05-27): LAN 토큰 검증 _전면 폐기_ — 무조건 통과.
-    return True
-    # === 옛 토큰 검증 (재활성 시 복원) ===
-    store = get_lan_token_store(app_state)
-
-    # 1차: cookie (가장 흔한 케이스 — HTTP 진입 시 발급된 session 자동 동봉)
-    try:
-        cookie_tok = (websocket.cookies.get("cb_lan_session") or "").strip()
+        store = get_lan_token_store(app_state)
+        try:
+            cookie_tok = (websocket.cookies.get("cb_lan_session") or "").strip()
+        except Exception:
+            cookie_tok = ""
         if cookie_tok and store.verify(cookie_tok):
             return True
-    except Exception:
-        pass
-
-    # 2차: ?u= query
-    candidate = ""
-    try:
-        candidate = (websocket.query_params.get("u") or "").strip()
-    except Exception:
-        pass
-    if not candidate:
         try:
-            candidate = (websocket.headers.get("x-catchbox-lan-token") or "").strip()
+            qtok = (websocket.query_params.get("u") or "").strip()
         except Exception:
-            pass
-    return bool(candidate and store.verify(candidate))
+            qtok = ""
+        return bool(qtok and store.verify(qtok))
+    # LAN — Phase 6-U93 (2026-05-27): LAN 토큰 검증 폐기, 무조건 통과.
+    return True

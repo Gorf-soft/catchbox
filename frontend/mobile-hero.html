@@ -1125,18 +1125,6 @@
         </button>
       </div>
 
-      <!-- 2026-05-31: 모바일 저장 폴더 선택 _폐기_ (정책 — PC 데스크탑 설정에서만 변경).
-           보내기 기본 = 받은파일함 고정. folder-row 는 phone-send.js 참조 호환 위해
-           hidden 유지 (DOM 존재 → null 에러 X). 추후 정리 시 JS 와 함께 제거. -->
-      <div class="folder-row chooser-folder-row" id="folder-row" hidden style="display:none">
-        <span class="fr-icon" aria-hidden="true"></span>
-        <div class="fr-body">
-          <span class="fr-label">저장 폴더</span>
-          <span class="fr-path" id="folder-path">받은파일함</span>
-        </div>
-        <button type="button" class="fr-change" id="folder-change-btn">변경</button>
-      </div>
-
       <button class="chooser-cancel" type="button"
               onclick="document.getElementById('hero-chooser-overlay').classList.remove('active')">
         취소
@@ -1222,34 +1210,6 @@
 
       <!-- 워터마크 — Phase 6-P3: 도메인만 (CatchBox · 제거) -->
       <div class="sf-modal-watermark">catchbox.co.kr</div>
-    </div>
-  </div>
-
-  <!-- Phase 6-U27 (2026-05-26): 저장 폴더 선택 — PC base 의 _1단계 하위만_ 선택.
-       _상위로 / 자유 탐색_ 폐기 (사용자 보고: "너무 마스터 기능, 일반인 혼란").
-       더 깊은 폴더 원하면 PC 트레이뷰에서 base 변경. -->
-  <div class="folder-modal-overlay" id="folder-modal-overlay" aria-hidden="true"
-       onclick="if(event.target===this)this.classList.remove('active');">
-    <div class="folder-modal" role="dialog" aria-label="저장 폴더 선택">
-      <div class="fm-grip" aria-hidden="true"></div>
-      <div class="fm-title">저장 폴더 선택</div>
-
-      <!-- "기본" 항목 = base 직접 저장 (album="") -->
-      <button type="button" class="fm-item fm-default" id="fm-base-item">
-        <span class="fm-item-icon">⭐</span>
-        <span class="fm-item-body">
-          <span class="fm-item-title">기본</span>
-          <span class="fm-item-sub" id="fm-base-display">—</span>
-        </span>
-      </button>
-
-      <!-- 하위 1단계 폴더 목록 (탐색기 fs.scandir 결과) -->
-      <div class="fm-children-list" id="fm-children-list"></div>
-
-      <button type="button" class="fm-close"
-              onclick="document.getElementById('folder-modal-overlay').classList.remove('active')">
-        취소
-      </button>
     </div>
   </div>
 

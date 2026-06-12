@@ -37,6 +37,28 @@ logger = logging.getLogger("catchbox.api.mobile")
 router = APIRouter()
 
 
+# B안 (2026-06-13): 모바일 QR/URL 생성기.
+#   공인 IP(모뎀직결) = 외부 도달 → 게이트 통과용 ?u={lan_token} 부착(미들웨어가 검증·쿠키발급).
+#   사설(공유기 뒤)·CGNAT·루프백 = 같은 Wi-Fi 전용(토큰 면제) → URL 깨끗.
+def _mobile_qr_url(state, lan_ip: str, path: str) -> str:
+    import re as _re
+    base = f"http://{lan_ip}:{state.port}{path}"
+    # RFC1918 사설 + 루프백 + link-local + CGNAT(100.64/10) = '직접 도달 불가' → 토큰 불필요(LAN 전용)
+    not_public = bool(_re.match(
+        r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\."
+        r"|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)", lan_ip or ""))
+    if lan_ip and not not_public:
+        try:
+            from backend.lan_token import get_lan_token_store
+            tok = get_lan_token_store(state).token
+            if tok:
+                sep = "&" if "?" in base else "?"
+                return f"{base}{sep}u={tok}"
+        except Exception:
+            logger.debug("[mobile-qr] lan_token attach failed", exc_info=True)
+    return base
+
+
 # ---------------------------------------------------------------------------
 # Pydantic request models
 # ---------------------------------------------------------------------------
@@ -95,7 +117,7 @@ async def mobile_info(request: Request):
     # Stage M01-S (2026-04-20): LAN IP 동적 갱신 (Wi-Fi 변경/VPN 대응).
     from backend.mobile_transfer import refresh_lan_ip
     lan_ip = refresh_lan_ip(state)
-    url = f"http://{lan_ip}:{state.port}/mobile"
+    url = _mobile_qr_url(state, lan_ip, "/mobile")
     return {"success": True, "url": url, "lan_ip": lan_ip, "port": state.port}
 
 
@@ -423,7 +445,7 @@ async def mobile_qrcode(request: Request):
     # Stage M01-S (2026-04-20): LAN IP 동적 갱신 (Wi-Fi 변경/VPN 대응).
     from backend.mobile_transfer import refresh_lan_ip
     lan_ip = refresh_lan_ip(state)
-    url = f"http://{lan_ip}:{state.port}/mobile"
+    url = _mobile_qr_url(state, lan_ip, "/mobile")
     try:
         from backend.mobile_transfer import generate_qr_bytes
         qr_png = generate_qr_bytes(url)
@@ -459,7 +481,7 @@ async def mobile_qrcode_info(request: Request):
     # Phase 6-U93 (2026-05-27): LAN Token 폐기 — URL 깨끗 (?u= 부착 X).
     dest = (request.query_params.get("dest") or "").strip().lower()
     path = "/mobile/chat" if dest == "chat" else "/mobile"
-    url = f"http://{lan_ip}:{state.port}{path}"
+    url = _mobile_qr_url(state, lan_ip, path)
     return {
         "success":      True,
         "url":          url,
@@ -489,7 +511,7 @@ async def mobile_qr_image(request: Request):
     lan_ip = refresh_lan_ip(state)
     dest = (request.query_params.get("dest") or "").strip().lower()
     path = "/mobile/chat" if dest == "chat" else "/mobile"
-    url = f"http://{lan_ip}:{state.port}{path}"
+    url = _mobile_qr_url(state, lan_ip, path)
     try:
         import qrcode as _qrcode  # type: ignore
         import io as _io
