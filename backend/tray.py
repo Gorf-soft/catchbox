@@ -60,8 +60,11 @@ def set_autostart(enabled: bool):
             if enabled:
                 exe = _get_exe_path()
                 if exe:
-                    winreg.SetValueEx(key, _STARTUP_APP_NAME, 0, winreg.REG_SZ, f'"{exe}"')
-                    logger.info(f"Autostart registered: {exe}")
+                    # 🔴 2026-06-12: --tray 필수 — 없으면 부팅 시 인자 없이 실행돼 hub(전체 창)가
+                    #   떠버림. 자동시작 = 트레이 standby 만(메모리 최소). main.py 가 --tray →
+                    #   start_hidden=True → 창 미생성. (shell_integration.autostart_enable 과 동일 규약.)
+                    winreg.SetValueEx(key, _STARTUP_APP_NAME, 0, winreg.REG_SZ, f'"{exe}" --tray')
+                    logger.info(f"Autostart registered (tray standby): {exe} --tray")
             else:
                 try:
                     winreg.DeleteValue(key, _STARTUP_APP_NAME)
