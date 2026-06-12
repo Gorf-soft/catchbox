@@ -66,8 +66,8 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "바탕화면에 아이콘 만들기"; GroupDescription: "추가 작업:"
-; 🔴 자동 실행 = 작업 스케줄러(트레이 standby). 기본 해제(옵트인).
-Name: "autostart"; Description: "Windows 시작 시 자동 실행 (트레이에만 조용히 상주 — 원격 깨우기·안정 서빙)"; GroupDescription: "추가 작업:"; Flags: unchecked
+; 🔴 자동 실행 = HKCU Run 키(트레이 standby). 기본 체크('내 PC=클라우드 항상 켜짐').
+Name: "autostart"; Description: "Windows 시작 시 자동 실행 (트레이에만 조용히 상주)"; GroupDescription: "추가 작업:"
 
 [Files]
 ; 메인 앱 — dev 런타임 산물(data/logs)은 제외(사용자 첫 실행 시 새로 생성).
@@ -84,6 +84,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; 재설치 판별용 마커 (InitializeSetup 에서 RegKeyExists 로 install vs reinstall 구분).
 Root: HKCU; Subkey: "Software\{#AppNameEn}"; Flags: uninsdeletekey
+; 🔴 자동 실행(트레이) = HKCU Run 키. 인앱 설정 토글(tray.py set_autostart)과 _동일_
+;   키·값이름("CatchBox")·인자(--tray) → 설치 체크 ↔ 설정 OFF 가 한 몸. 체크 시에만 기록.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
+  ValueName: "CatchBox"; ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
 ; ── 1) 광고 모듈 = 작업 스케줄러 ONLOGON 등록(HIGHEST). 로그온 30초 후 시작. ──
@@ -92,11 +96,8 @@ Filename: "schtasks.exe"; \
   Flags: runhidden; StatusMsg: "서비스 등록 중..."
 Filename: "schtasks.exe"; Parameters: "/Run /TN ""{#TaskAd}"""; Flags: runhidden; StatusMsg: "서비스 시작 중..."
 
-; ── 2) 자동 실행(트레이 standby) = 작업 스케줄러 ONLOGON(HIGHEST). 체크한 사람만. ──
-;   /TR = "\"{app}\CatchBox.exe\" --tray"  →  부팅 시 창 없이 트레이만(start_hidden).
-Filename: "schtasks.exe"; \
-  Parameters: "/Create /F /TN ""{#TaskTray}"" /TR ""\""{app}\{#AppExe}\"" --tray"" /SC ONLOGON /RL HIGHEST /DELAY 0000:30"; \
-  Flags: runhidden; StatusMsg: "자동 실행(트레이) 등록 중..."; Tasks: autostart
+; ── 2) 자동 실행(트레이) = HKCU Run 키([Registry] 섹션). 인앱 설정과 동일 메커니즘. ──
+;   (작업 스케줄러 미사용 — 일반 권한이면 Run 키와 동작 동일 + 인앱 OFF 와 일치.)
 
 ; ── 3) 방화벽 — CatchBox.exe inbound 허용(외부 공유 도달). 프로그램 규칙(포트 무관). ──
 ;   재설치 시 중복 규칙 누적 방지 위해 delete 후 add.
@@ -115,7 +116,6 @@ Filename: "{app}\{#AppExe}"; Description: "{#AppName} 실행하기"; Flags: nowa
 Filename: "taskkill.exe"; Parameters: "/IM {#AppExe} /F /T"; Flags: runhidden; RunOnceId: "killApp"
 Filename: "taskkill.exe"; Parameters: "/IM {#AdSvcExe} /F /T"; Flags: runhidden; RunOnceId: "killSvc"
 Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""{#TaskAd}"""; Flags: runhidden; RunOnceId: "delTaskAd"
-Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""{#TaskTray}"""; Flags: runhidden; RunOnceId: "delTaskTray"
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox"""; Flags: runhidden; RunOnceId: "delFw"
 
 [UninstallDelete]
@@ -195,4 +195,10 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
     SendCounterRequest('{#CounterBase}&type=uninstall');
+
+  if CurUninstallStep = usPostUninstall then
+  begin
+    // 자동 실행 Run 키 무조건 제거 — 설치 시 미체크 후 인앱 설정으로 켠 경우까지 정리.
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CatchBox');
+  end;
 end;
