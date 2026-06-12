@@ -71,10 +71,10 @@ async function _render() {
           <span class="cbx-switch"><input type="checkbox" id="set-extshare" ${extEnabled ? "checked" : ""}><span class="cbx-switch-sl"></span></span>
         </label>
         <div class="cbx-set-ext-guide" id="set-ext-guide" style="display:none; margin-top:10px; padding:12px 14px; border:1px solid rgba(128,128,128,.28); border-radius:10px;">
-          <div class="cbx-set-desc" style="margin-bottom:8px">자동 연결을 못 했어요. ① 공유기 <b>UPnP/IPv6</b>를 켜거나 ② <b>포트포워딩</b>(프로토콜 <b>TCP</b>)을 추가한 뒤 <b>[연결 확인]</b>을 누르세요.</div>
+          <div class="cbx-set-desc" id="set-ext-intro" style="margin-bottom:8px"></div>
           <div class="sb-ext-pf" id="set-ext-pf"></div>
           <div class="cbx-set-desc" id="set-ext-msg" style="margin-top:8px"></div>
-          <div class="cbx-set-acts" style="margin-top:10px"><button class="cbx-set-btn" id="set-ext-verify" type="button">연결 확인</button></div>
+          <div class="cbx-set-acts" style="margin-top:10px"><button class="cbx-set-btn" id="set-ext-verify" type="button">다시 테스트</button></div>
         </div>
       </section>
 
@@ -219,48 +219,76 @@ function _bind() {
     } catch (e) { _toast("실패"); notify.checked = !notify.checked; }
   });
   // 🌐 외부 공유 마스터 토글 + 연결 확인 (설정 메인 진입점)
-  const _fillPf = () => {
+  //   🔴 2026-06-13: 공인 IP(모뎀직결)면 포트포워딩 불가·불필요 → 안내 다르게(방화벽만, 연결 확인).
+  const _isPriv = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)/.test(ip || "");
+  const _fillGuide = () => {
     const pf = _c.querySelector("#set-ext-pf");
+    const intro = _c.querySelector("#set-ext-intro");
     if (!pf) return;
-    const ip = (_extStatus && _extStatus.local_ip) || "192.168.0.x";
+    const ip = (_extStatus && _extStatus.local_ip) || "";
     const port = (_extStatus && _extStatus.local_port) || 8000;
-    pf.innerHTML = _pfRow("내부 IP", ip) + _pfRow("내부 포트", port) + _pfRow("외부 포트", port);
-    pf.querySelectorAll(".sb-ext-pfcopy").forEach(b => b.addEventListener("click", async () => {
-      try { await navigator.clipboard.writeText(b.dataset.v); _toast("복사했어요 · " + b.dataset.v); } catch (_) {}
-    }));
+    if (ip && !_isPriv(ip)) {
+      // 공인 IP = 모뎀직결인데 테스트 실패 → 방화벽 의심(포트포워딩은 불필요)
+      if (intro) intro.innerHTML = `이 PC는 <b>인터넷에 직접 연결</b>(공인 IP ${_esc(ip)})이라 포트포워딩은 필요 없어요. 외부에서 안 열렸다면 <b>Windows 방화벽</b>에서 캐치박스(포트 ${_esc(String(port))}) <b>인바운드 허용</b>을 확인한 뒤 <b>[다시 테스트]</b>를 누르세요. (설치본은 자동 허용)`;
+      pf.innerHTML = "";
+    } else {
+      // 사설 IP = 공유기 뒤 → UPnP 또는 포트포워딩 안내
+      if (intro) intro.innerHTML = `외부에서 아직 안 열려요. ① 공유기 <b>UPnP/IPv6</b>를 켜거나 ② <b>포트포워딩</b>(프로토콜 <b>TCP</b>)을 추가한 뒤 <b>[다시 테스트]</b>를 누르세요.`;
+      pf.innerHTML = _pfRow("내부 IP", ip || "192.168.0.x") + _pfRow("내부 포트", port) + _pfRow("외부 포트", port);
+      pf.querySelectorAll(".sb-ext-pfcopy").forEach(b => b.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(b.dataset.v); _toast("복사했어요 · " + b.dataset.v); } catch (_) {}
+      }));
+    }
   };
   const extToggle = _c.querySelector("#set-extshare");
   const extGuide = _c.querySelector("#set-ext-guide");
   const extMsg = _c.querySelector("#set-ext-msg");
+  const extVerify = _c.querySelector("#set-ext-verify");
+
+  // 🔴 2026-06-13 재설계: 토글 ON = 즉시 "연결 테스트"(진행+경과시간 표시).
+  //   통과하면 ON 유지, 실패하면 OFF + 안내. (예전: ON 누르면 OFF로 되돌아가고 별도 [연결 확인]을 또 눌러야 함)
+  let _extTimer = null;
+  const _stopTimer = () => { if (_extTimer) { clearInterval(_extTimer); _extTimer = null; } };
+  const _runTest = async () => {
+    extToggle.disabled = true; if (extVerify) extVerify.disabled = true;
+    const t0 = performance.now();
+    const secs = () => Math.max(0, Math.round((performance.now() - t0) / 1000));
+    if (extGuide) extGuide.style.display = "";
+    const intro = _c.querySelector("#set-ext-intro");
+    const pf = _c.querySelector("#set-ext-pf"); if (pf) pf.innerHTML = "";
+    if (intro) intro.innerHTML = `🔄 실제로 외부에서 열리는지 <b>연결 테스트 중</b>이에요. 잠깐만 기다려 주세요…`;
+    if (extMsg) extMsg.textContent = `테스트 중… ${secs()}초`;
+    _stopTimer();
+    _extTimer = setInterval(() => { if (extMsg) extMsg.textContent = `테스트 중… ${secs()}초`; }, 250);
+    try {
+      // 마스터 ON + 도달검증 + KV 등록. 공인 IP(모뎀직결)면 UPnP 탐지 스킵 → ~1초, 사설(UPnP)이면 더 걸림.
+      const v = await apiClient.externalVerify();
+      _stopTimer();
+      if (v && v.reachable) { _toast(`외부 공유 켜짐 ✅ (${Math.max(1, secs())}초)`); _render(); return; }
+      extToggle.checked = false; _fillGuide();
+      if (extMsg) extMsg.textContent = (v && v.message) || `외부에서 아직 안 열려요 (${secs()}초). 아래를 확인한 뒤 다시 테스트하세요.`;
+    } catch (e) {
+      _stopTimer(); extToggle.checked = false; _fillGuide();
+      if (extMsg) extMsg.textContent = "테스트 실패 — 잠시 후 다시 시도해 주세요.";
+    } finally {
+      _stopTimer(); extToggle.disabled = false; if (extVerify) extVerify.disabled = false;
+    }
+  };
+
   if (extToggle) extToggle.addEventListener("change", async () => {
-    extToggle.disabled = true;
     if (extToggle.checked) {
-      // 켜기 시도 — 도달되면 ON, 아니면 가이드 펼침(토글은 OFF로 되돌림 = 아직 안 켜짐)
-      try {
-        const r = await apiClient.externalToggle(true);
-        if (r && r.enabled && r.external_ready) { _toast("외부 공유 켜짐"); extToggle.disabled = false; _render(); return; }
-        extToggle.checked = false;
-        _fillPf();
-        if (extGuide) extGuide.style.display = "";
-        if (extMsg) extMsg.textContent = (r && r.message) || "자동 연결을 못 했어요. 아래대로 설정한 뒤 [연결 확인]을 눌러주세요.";
-      } catch (e) { extToggle.checked = false; _toast("실패"); }
+      await _runTest();   // 토글 ON = 연결 테스트 → 통과 시 ON 유지, 실패 시 OFF + 안내
     } else {
       // 끄기 — 전역 차단(공유박스·링크는 보존, 같은 Wi-Fi 는 계속 작동)
+      extToggle.disabled = true;
       try { await apiClient.externalToggle(false); _toast("외부 공유 꺼짐"); if (extGuide) extGuide.style.display = "none"; }
       catch (e) { _toast("실패"); extToggle.checked = true; }
+      extToggle.disabled = false;
     }
-    extToggle.disabled = false;
   });
-  const extVerify = _c.querySelector("#set-ext-verify");
   if (extVerify) extVerify.addEventListener("click", async () => {
-    extVerify.disabled = true; const t0 = extVerify.textContent; extVerify.textContent = "확인 중…";
-    if (extMsg) extMsg.textContent = "외부에서 실제로 열리는지 확인 중… (최대 10초)";
-    try {
-      const v = await apiClient.externalVerify();   // 도달 검증 + 마스터 ON + KV 등록(2026-06-13 fix)
-      if (v && v.reachable) { _toast("외부 공유 켜짐 ✅"); _render(); return; }
-      if (extMsg) extMsg.textContent = (v && v.message) || "외부에서 아직 안 열려요. 포트포워딩(TCP)을 확인하고 다시 눌러주세요.";
-    } catch (e) { if (extMsg) extMsg.textContent = "확인 실패 — 잠시 후 다시 시도해 주세요."; }
-    extVerify.disabled = false; extVerify.textContent = t0;
+    extToggle.checked = true;   // [다시 테스트] = 켜는 시도 재실행
+    await _runTest();
   });
   // 테마
   _c.querySelectorAll("[data-theme]").forEach(b => b.addEventListener("click", () => {

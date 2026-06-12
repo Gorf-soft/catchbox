@@ -980,13 +980,22 @@ async def external_share_verify_api(request: Request):
     port = int(getattr(state, "port", 0) or 8000)
     prev_master = bool(state.config.get(_EXTERNAL_SHARE_CONFIG_KEY, False))
 
-    # 1) 마스터 ON (게이트 통과용) + UPnP/IPv6 재탐지.
+    # 🔴 2026-06-13: 공인 IP(모뎀직결/IPv6식 직접 도달)면 UPnP 탐지 불필요 — 이미 외부에서 직접 닿음.
+    #   retry_all 의 SSDP 탐지(있지도 않은 공유기를 ~26초 찾는 헛수고)를 스킵하고 바로 probe.
+    #   (IPv6 가 공인주소라 바로 되는 것과 동일 원리 — 모뎀직결 공인 IPv4 도 같음.)
+    import re as _re
+    local_ip = (getattr(state, "lan_ip", "") or "").strip()
+    local_is_public = bool(local_ip) and not bool(_re.match(
+        r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)", local_ip))
+
+    # 1) 마스터 ON (게이트 통과용). UPnP/IPv6 재탐지는 _사설 IP일 때만_ (공인은 직접 도달이라 스킵).
     state.config.set(_EXTERNAL_SHARE_CONFIG_KEY, True)
-    try:
-        from backend.direct_share import retry_all
-        await asyncio.to_thread(retry_all, port)
-    except Exception as e:
-        logger.debug(f"[external-share] verify retry_all skipped: {e}")
+    if not local_is_public:
+        try:
+            from backend.direct_share import retry_all
+            await asyncio.to_thread(retry_all, port)
+        except Exception as e:
+            logger.debug(f"[external-share] verify retry_all skipped: {e}")
 
     def _revert_master():
         if not prev_master:
@@ -997,14 +1006,17 @@ async def external_share_verify_api(request: Request):
             except Exception:
                 pass
 
-    # 2) 공인 IP — UPnP 외부 IP 우선, 없으면 ipify.
-    public_ip = (getattr(state, "upnp_external_ip", "") or "").strip()
-    if not public_ip:
-        try:
-            from backend.direct_share import _detect_public_ip_sync
-            public_ip = await asyncio.to_thread(_detect_public_ip_sync, 5.0)
-        except Exception:
-            public_ip = ""
+    # 2) 공인 IP — 모뎀직결(local 이 공인)이면 그걸 그대로, 아니면 UPnP 외부 IP → ipify.
+    if local_is_public:
+        public_ip = local_ip
+    else:
+        public_ip = (getattr(state, "upnp_external_ip", "") or "").strip()
+        if not public_ip:
+            try:
+                from backend.direct_share import _detect_public_ip_sync
+                public_ip = await asyncio.to_thread(_detect_public_ip_sync, 5.0)
+            except Exception:
+                public_ip = ""
     if not public_ip:
         _revert_master()
         return {"ok": True, "reachable": False, "reason": "no_public_ip",

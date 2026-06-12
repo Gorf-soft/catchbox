@@ -792,9 +792,11 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
   box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .12s ease, background .15s ease; }
 .sb-vis-toggle.is-priv { background: rgba(20,20,24,.82); color: #fff; }
 .sb-vis-toggle.is-pub  { background: #5558D9; color: #fff; }   /* 🔴 블루베리 고정 (흰배경+흰글씨 버그 해결) */
+.sb-vis-toggle.is-off  { background: rgba(120,120,128,.92); color: #fff; }  /* 🔴 2026-06-13: 공개지만 외부공유 전체 OFF */
 .sb-vis-toggle:hover { transform: scale(1.05); }
 .sb-vis-toggle.is-priv:hover { background: rgba(45,45,52,.95); }
 .sb-vis-toggle.is-pub:hover { background: #6a6de6; }
+.sb-vis-toggle.is-off:hover { background: rgba(140,140,148,.98); }
 .sb-cardfoot { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .sb-cardinfo { flex: 1 1 auto; min-width: 0; }
 .sb-name { font-size: 15px; font-weight: 650; color: var(--rail-text);

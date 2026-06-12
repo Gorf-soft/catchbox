@@ -12,6 +12,9 @@ let _container = null;
 // 🔴 2026-06-11 개편: 구글 포토식 4탭 (공개여부로 분리). 기본 = all(모두).
 //   all=전부 / mine=비공개 manual / auto=자동 하이라이트 / pub=공개(외부) 전환된 것.
 let _tab = "all";
+// 🔴 2026-06-13: 외부 공유 마스터 상태. OFF면 공개 박스도 인터넷에서 안 열림(미들웨어가 /expired 차단)
+//   → 배지를 "🌐 공개"가 아니라 "⏸ 공유꺼짐"으로 표기. 로드 실패 시 기본 true(공개 박스를 오인 표기 안 함).
+let _extEnabled = true;
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -37,6 +40,15 @@ function _toast(msg) {
 // 🔴 2026-06-11 #4: 사진 메뉴의 _가상_ 하이라이트(getHighlights/getMemories)도 공유박스에 모음.
 //   하이라이트는 클릭 전엔 실제 share 가 없어(클릭 시 /highlight-share 로 생성) listShares 에 안 잡힘.
 //   → 여기서 가상 스토리를 직접 불러와 '하이라이트' 탭에 표시. 클릭=사진 메뉴와 _똑같이_ materialize→새창.
+// 공개/비공개/공유꺼짐 배지. 공개인데 마스터 OFF면 "⏸ 공유꺼짐"(눌러서 다시 켜기).
+function _visBadgeHtml(pub) {
+  if (pub && !_extEnabled) {
+    return `<button class="sb-vis-toggle is-off" type="button" data-vis data-extoff="1"
+      title="외부 공유가 전체 꺼져 있어요 — 눌러서 다시 켜기">⏸ 공유꺼짐</button>`;
+  }
+  return `<button class="sb-vis-toggle ${pub ? "is-pub" : "is-priv"}" type="button" data-vis
+    title="${pub ? "공개 중 — 눌러서 비공개로" : "비공개 — 눌러서 외부 공개로"}">${pub ? "🌐 공개" : "🔒 비공개"}</button>`;
+}
 function _shareCardHtml(s) {
   const pub = !!s.isPublic;
   // 🔑=비밀번호, 📤=업로드 허용 (비공개/공개는 아래 클릭 배지가 표시).
@@ -47,8 +59,7 @@ function _shareCardHtml(s) {
       <button class="sb-cover" type="button" aria-label="${_esc(s.name)} 열기">
         ${s.coverUrl ? `<img src="${_esc(s.coverUrl)}" alt="" loading="lazy">` : `<span class="sb-ph">📦</span>`}
       </button>
-      <button class="sb-vis-toggle ${pub ? "is-pub" : "is-priv"}" type="button" data-vis
-        title="${pub ? "공개 중 — 눌러서 비공개로" : "비공개 — 눌러서 외부 공개로"}">${pub ? "🌐 공개" : "🔒 비공개"}</button>
+      ${_visBadgeHtml(pub)}
       <div class="sb-cardfoot">
         <div class="sb-cardinfo">
           <div class="sb-name">${_esc(s.name)}</div>
@@ -106,6 +117,10 @@ async function _render() {
     shareCards = (((sd && sd.shares) || []).filter(s => !s.isAuto))
       .map(s => ({ ...s, isPublic: !!s.isPublic }));
   } catch (e) { console.warn("[sharebox] load failed", e); }
+
+  // 외부 공유 마스터 상태 — OFF면 공개 박스 배지를 "공유꺼짐"으로 표기.
+  try { const es = await apiClient.getExternalStatus(); _extEnabled = !(es && es.enabled === false); }
+  catch (_) { _extEnabled = true; }
 
   const lists = {
     all:  shareCards.map(s => ["share", s]),
@@ -235,6 +250,45 @@ function _openVisSimple(info) {
   m.querySelector(".sb-vis-close")?.addEventListener("click", close);
 }
 
+// ⏸ 공유꺼짐 배지 클릭 → 외부 공유 전체를 다시 켜기(연결 테스트). 통과하면 모든 공개 박스가 열림.
+function _actReenableExternal(name) {
+  document.getElementById("cbx-confirm-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-confirm-modal";
+  m.innerHTML =
+    `<div class="cbx-sm-card">` +
+      `<div class="cbx-sm-title">🌐 외부 공유가 꺼져 있어요</div>` +
+      `<div class="cbx-sm-sub">“${_esc(name || "이 박스")}”는 <b>공개</b>로 설정돼 있지만, 외부 공유가 <b>전체 꺼짐</b> 상태라 인터넷에서 안 열려요.<br>다시 켤까요? (모든 공개 박스가 인터넷에서 열립니다)</div>` +
+      `<div class="sb-reext-msg" style="font-size:12px;min-height:14px;margin-top:8px;color:var(--rail-sub)"></div>` +
+      `<div class="cbx-sm-acts">` +
+        `<button class="cbx-sm-cancel sb-reext-close" type="button">닫기</button>` +
+        `<button class="cbx-sm-ok sb-reext-on" type="button">외부 공유 켜기</button>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  function onKey(e) { if (e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey, true);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".sb-reext-close")?.addEventListener("click", close);
+  const onBtn = m.querySelector(".sb-reext-on");
+  const msg = m.querySelector(".sb-reext-msg");
+  onBtn?.addEventListener("click", async () => {
+    onBtn.disabled = true;
+    const t0 = performance.now();
+    const secs = () => Math.max(0, Math.round((performance.now() - t0) / 1000));
+    if (msg) msg.textContent = `외부 연결 테스트 중… ${secs()}초`;
+    const tmr = setInterval(() => { if (msg) msg.textContent = `외부 연결 테스트 중… ${secs()}초`; }, 250);
+    try {
+      const v = await apiClient.externalVerify();   // 마스터 ON + 도달검증 + KV 등록 (공인IP면 ~1초)
+      clearInterval(tmr);
+      if (v && v.reachable) { close(); _toast(`외부 공유 켜짐 ✅ (${Math.max(1, secs())}초)`); _render(); return; }
+      if (msg) msg.textContent = (v && v.message) || "외부에서 안 열려요. 설정 → 외부 공유에서 확인하세요.";
+    } catch (_) { clearInterval(tmr); if (msg) msg.textContent = "실패 — 설정에서 다시 시도해 주세요."; }
+    onBtn.disabled = false;
+  });
+}
+
 function _pfRow(label, val) {
   return `<div class="sb-ext-pfrow"><span class="sb-ext-pflab">${_esc(label)}</span>` +
     `<span class="sb-ext-pfval">${_esc(String(val))}</span>` +
@@ -255,6 +309,17 @@ async function _openVisFail(reason, ctx) {
   const ip = (st && st.local_ip) || "192.168.0.x";
   const port = (st && st.local_port) || 8000;
   const gw = /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.replace(/\.\d+$/, ".1") : "192.168.0.1";
+  // 🔴 2026-06-13: 공인 IP(모뎀직결)면 포트포워딩 불가·불필요 → 방화벽 안내. 사설이면 공유기 안내.
+  const _isPub = !!st && !!(st.local_ip) && !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)/.test(st.local_ip);
+  const methodsHtml = _isPub
+    ? `<div class="cbx-sm-sub">이 PC는 <b>인터넷에 직접 연결</b>(공인 IP)돼 있어 <b>포트포워딩이 필요 없어요.</b> 아래 <b>[연결 확인]</b>만 누르면 됩니다.</div>` +
+      `<div class="sb-ext-method"><div class="sb-ext-mbody">혹시 안 되면 <b>Windows 방화벽</b>에서 캐치박스(포트 8000) 인바운드 허용을 확인하세요. (설치본은 자동 설정됩니다.)</div></div>`
+    : `<div class="cbx-sm-sub">지금도 <b>같은 Wi-Fi</b> 에선 🔗 링크·📱 QR 로 열려요. 외부 인터넷 공개는 아래 둘 중 하나로 돼요.</div>` +
+      `<div class="sb-ext-method"><div class="sb-ext-mhead"><b>① 공유기 UPnP/IPv6 켜기</b> <span class="sb-ext-badge">추천</span></div>` +
+        `<div class="sb-ext-mbody">공유기 설정(예: <b>${_esc(gw)}</b>)에서 <b>UPnP</b> 또는 <b>IPv6</b> 메뉴를 <b>사용함</b>으로 바꾸세요.<br>포트포워딩 없이 자동 연결돼요.</div></div>` +
+      `<div class="sb-ext-method"><div class="sb-ext-mhead"><b>② 공유기 포트포워딩 설정</b></div>` +
+        `<div class="sb-ext-mbody">공유기 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.<br>완료한 뒤 아래 <b>[연결 확인]</b> 을 누르면 외부에서 실제로 열리는지 확인해요.</div>` +
+        `<div class="sb-ext-pf">${_pfRow("내부 IP", ip)}${_pfRow("내부 포트", port)}${_pfRow("외부 포트", port)}</div></div>`;
 
   document.getElementById("cbx-confirm-modal")?.remove();
   const m = document.createElement("div");
@@ -262,16 +327,7 @@ async function _openVisFail(reason, ctx) {
   m.innerHTML =
     `<div class="cbx-sm-card sb-ext-card">` +
       `<div class="cbx-sm-title">🔧 외부 자동 연결을 못 했어요</div>` +
-      `<div class="cbx-sm-sub">지금도 <b>같은 Wi-Fi</b> 에선 🔗 링크·📱 QR 로 열려요. 외부 인터넷 공개는 아래 둘 중 하나로 돼요.</div>` +
-      `<div class="sb-ext-method">` +
-        `<div class="sb-ext-mhead"><b>① 공유기 UPnP/IPv6 켜기</b> <span class="sb-ext-badge">추천</span></div>` +
-        `<div class="sb-ext-mbody">공유기 설정(예: <b>${_esc(gw)}</b>)에서 <b>UPnP</b> 또는 <b>IPv6</b> 메뉴를 <b>사용함</b>으로 바꾸세요.<br>포트포워딩 없이 자동 연결돼요.</div>` +
-      `</div>` +
-      `<div class="sb-ext-method">` +
-        `<div class="sb-ext-mhead"><b>② 공유기 포트포워딩 설정</b></div>` +
-        `<div class="sb-ext-mbody">공유기 <b>포트포워딩</b> 메뉴에 아래 규칙을 추가하세요. 프로토콜은 <b>TCP</b>.<br>완료한 뒤 아래 <b>[연결 확인]</b> 을 누르면 외부에서 실제로 열리는지 확인해요.</div>` +
-        `<div class="sb-ext-pf">${_pfRow("내부 IP", ip)}${_pfRow("내부 포트", port)}${_pfRow("외부 포트", port)}</div>` +
-      `</div>` +
+      methodsHtml +
       `<div class="sb-ext-msg"></div>` +
       `<div class="cbx-sm-acts">` +
         `<button class="cbx-sm-cancel sb-ext-close" type="button">닫기</button>` +
@@ -427,6 +483,8 @@ function _bind() {
     e.stopPropagation();
     const card = b.closest(".sb-card"); if (!card) return;
     const d = card.dataset;
+    // 공개인데 외부 공유 전체 꺼짐 → 공개↔비공개 토글 대신 "다시 켜기" 안내
+    if (b.dataset.extoff === "1") { _actReenableExternal(d.name); return; }
     if (d.kind === "hl") { if (!(await _materializeHl(card))) { _toast("처리 실패"); return; } }
     _actVisibility(d.id, d.key, d.name, d.pub === "1", d.haspw === "1", d.upload === "1");
   }));
