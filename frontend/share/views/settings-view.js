@@ -12,6 +12,14 @@
 import { apiClient } from "../core/api-client.js";
 
 let _c = null;
+let _extStatus = null;   // 외부공유 status 캐시 (포트포워딩 안내 값 채우기용)
+
+// 포트포워딩 안내 한 줄 (값 + 복사 버튼). sb-ext-* 스타일 재사용.
+function _pfRow(label, val) {
+  return `<div class="sb-ext-pfrow"><span class="sb-ext-pflab">${_esc(label)}</span>` +
+    `<span class="sb-ext-pfval">${_esc(String(val))}</span>` +
+    `<button class="sb-ext-pfcopy" type="button" data-v="${_esc(String(val))}" title="복사">⧉</button></div>`;
+}
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -35,6 +43,8 @@ async function _render() {
   let paths = {}, cfg = {};
   try { paths = await apiClient.getSavePaths(); } catch (e) {}
   try { const r = await apiClient.getAppConfig(); cfg = (r && r.config) || {}; } catch (e) {}
+  try { _extStatus = await apiClient.getExternalStatus(); } catch (e) { _extStatus = null; }
+  const extEnabled = !!(_extStatus && _extStatus.enabled);
 
   const inboxPath = (paths.default && paths.default.effective) || "—";
   const chatPath = (paths.chat && paths.chat.effective) || "—";
@@ -48,6 +58,25 @@ async function _render() {
   _c.innerHTML = `
     <div class="cbx-set-view">
       <div class="cbx-set-head"><h2 class="cbx-set-title">⚙ 설정</h2></div>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">🌐 외부 공유</h3>
+        <label class="cbx-set-row cbx-set-toggle-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">외부 공유 사용</div>
+            <div class="cbx-set-desc">${extEnabled
+              ? "공개로 전환한 박스가 <b>인터넷에서</b> 열려요."
+              : "꺼짐 — 인터넷 공개 안 됨. <b>같은 Wi-Fi</b> 가져오기·공유는 계속 작동해요."}</div>
+          </div>
+          <span class="cbx-switch"><input type="checkbox" id="set-extshare" ${extEnabled ? "checked" : ""}><span class="cbx-switch-sl"></span></span>
+        </label>
+        <div class="cbx-set-ext-guide" id="set-ext-guide" style="display:none; margin-top:10px; padding:12px 14px; border:1px solid rgba(128,128,128,.28); border-radius:10px;">
+          <div class="cbx-set-desc" style="margin-bottom:8px">자동 연결을 못 했어요. ① 공유기 <b>UPnP/IPv6</b>를 켜거나 ② <b>포트포워딩</b>(프로토콜 <b>TCP</b>)을 추가한 뒤 <b>[연결 확인]</b>을 누르세요.</div>
+          <div class="sb-ext-pf" id="set-ext-pf"></div>
+          <div class="cbx-set-desc" id="set-ext-msg" style="margin-top:8px"></div>
+          <div class="cbx-set-acts" style="margin-top:10px"><button class="cbx-set-btn" id="set-ext-verify" type="button">연결 확인</button></div>
+        </div>
+      </section>
 
       <section class="cbx-set-sec">
         <h3 class="cbx-set-sec-title">📁 저장 경로</h3>
@@ -188,6 +217,50 @@ function _bind() {
     try { await apiClient.setAppConfig({ notifications_enabled: notify.checked });
       _toast(notify.checked ? "알림 켜짐" : "알림 꺼짐");
     } catch (e) { _toast("실패"); notify.checked = !notify.checked; }
+  });
+  // 🌐 외부 공유 마스터 토글 + 연결 확인 (설정 메인 진입점)
+  const _fillPf = () => {
+    const pf = _c.querySelector("#set-ext-pf");
+    if (!pf) return;
+    const ip = (_extStatus && _extStatus.local_ip) || "192.168.0.x";
+    const port = (_extStatus && _extStatus.local_port) || 8000;
+    pf.innerHTML = _pfRow("내부 IP", ip) + _pfRow("내부 포트", port) + _pfRow("외부 포트", port);
+    pf.querySelectorAll(".sb-ext-pfcopy").forEach(b => b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(b.dataset.v); _toast("복사했어요 · " + b.dataset.v); } catch (_) {}
+    }));
+  };
+  const extToggle = _c.querySelector("#set-extshare");
+  const extGuide = _c.querySelector("#set-ext-guide");
+  const extMsg = _c.querySelector("#set-ext-msg");
+  if (extToggle) extToggle.addEventListener("change", async () => {
+    extToggle.disabled = true;
+    if (extToggle.checked) {
+      // 켜기 시도 — 도달되면 ON, 아니면 가이드 펼침(토글은 OFF로 되돌림 = 아직 안 켜짐)
+      try {
+        const r = await apiClient.externalToggle(true);
+        if (r && r.enabled && r.external_ready) { _toast("외부 공유 켜짐"); extToggle.disabled = false; _render(); return; }
+        extToggle.checked = false;
+        _fillPf();
+        if (extGuide) extGuide.style.display = "";
+        if (extMsg) extMsg.textContent = (r && r.message) || "자동 연결을 못 했어요. 아래대로 설정한 뒤 [연결 확인]을 눌러주세요.";
+      } catch (e) { extToggle.checked = false; _toast("실패"); }
+    } else {
+      // 끄기 — 전역 차단(공유박스·링크는 보존, 같은 Wi-Fi 는 계속 작동)
+      try { await apiClient.externalToggle(false); _toast("외부 공유 꺼짐"); if (extGuide) extGuide.style.display = "none"; }
+      catch (e) { _toast("실패"); extToggle.checked = true; }
+    }
+    extToggle.disabled = false;
+  });
+  const extVerify = _c.querySelector("#set-ext-verify");
+  if (extVerify) extVerify.addEventListener("click", async () => {
+    extVerify.disabled = true; const t0 = extVerify.textContent; extVerify.textContent = "확인 중…";
+    if (extMsg) extMsg.textContent = "외부에서 실제로 열리는지 확인 중… (최대 10초)";
+    try {
+      const v = await apiClient.externalVerify();   // 도달 검증 + 마스터 ON + KV 등록(2026-06-13 fix)
+      if (v && v.reachable) { _toast("외부 공유 켜짐 ✅"); _render(); return; }
+      if (extMsg) extMsg.textContent = (v && v.message) || "외부에서 아직 안 열려요. 포트포워딩(TCP)을 확인하고 다시 눌러주세요.";
+    } catch (e) { if (extMsg) extMsg.textContent = "확인 실패 — 잠시 후 다시 시도해 주세요."; }
+    extVerify.disabled = false; extVerify.textContent = t0;
   });
   // 테마
   _c.querySelectorAll("[data-theme]").forEach(b => b.addEventListener("click", () => {

@@ -784,7 +784,17 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 .sb-cover .sb-ph { display: grid; place-items: center; width: 100%; height: 100%; }
 .sb-cover-badge { position: absolute; top: 8px; left: 8px; font-size: 13px; line-height: 1;
   background: rgba(0,0,0,.5); border-radius: 999px; padding: 3px 7px; }
-.sb-card.is-public .sb-cover { box-shadow: inset 0 0 0 3px var(--rail-active-text); }
+.sb-card.is-public .sb-cover { box-shadow: inset 0 0 0 3px #5558D9; }
+/* 🔘 공개/비공개 클릭 토글 배지 (표지 우상단). 1클릭으로 전환 — 구 ⋮ 3클릭 대체. */
+.sb-vis-toggle { position: absolute; top: 8px; right: 8px; z-index: 3;
+  display: inline-flex; align-items: center; gap: 3px; border: 0; cursor: pointer;
+  font-size: 12px; font-weight: 700; line-height: 1; padding: 6px 10px; border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .12s ease, background .15s ease; }
+.sb-vis-toggle.is-priv { background: rgba(20,20,24,.82); color: #fff; }
+.sb-vis-toggle.is-pub  { background: #5558D9; color: #fff; }   /* 🔴 블루베리 고정 (흰배경+흰글씨 버그 해결) */
+.sb-vis-toggle:hover { transform: scale(1.05); }
+.sb-vis-toggle.is-priv:hover { background: rgba(45,45,52,.95); }
+.sb-vis-toggle.is-pub:hover { background: #6a6de6; }
 .sb-cardfoot { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .sb-cardinfo { flex: 1 1 auto; min-width: 0; }
 .sb-name { font-size: 15px; font-weight: 650; color: var(--rail-text);

@@ -1030,6 +1030,20 @@ async def external_share_verify_api(request: Request):
             recompute_direct_external_route()
         except Exception as e:
             logger.debug(f"[external-share] verify override save warn: {e}")
+        # 🔴 2026-06-13: verify 성공 → KV 등록 (부팅 _deferred_init 과 _동일_ 경로).
+        #   수동 포트포워딩 사용자는 toggle(UPnP 탐지 실패→revert)도, boot(외부공유 OFF였음→skip)도
+        #   KV 등록을 못 해서 origin 이 KV 에 안 박힘 → 게스트가 catchbox.co.kr/box/* 접속 시
+        #   Worker 가 PC 못 찾고 /offline. verify 가 origin 확정(recompute) 직후 등록해 해결.
+        try:
+            from backend.cloudflare_kv import get_kv_sync
+            user_token = getattr(getattr(state, "_share_v5", None), "user_token", "") or ""
+            if user_token:
+                kv_res = await get_kv_sync(state).migrate_kv_to_v5(user_token)
+                logger.info(f"[external-share] verify → KV register OK: {kv_res}")
+            else:
+                logger.warning("[external-share] verify → KV register skipped: no user_token")
+        except Exception as e:
+            logger.warning(f"[external-share] verify → KV register failed: {e}")
         try:
             from backend.api import manager
             await manager.broadcast({"type": "direct_share_retry_done", "ready": True, "source": "verified"})

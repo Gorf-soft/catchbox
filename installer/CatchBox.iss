@@ -95,8 +95,9 @@ Filename: "schtasks.exe"; Parameters: "/Create /F /TN ""CatchBoxService"" /TR ""
 Filename: "schtasks.exe"; Parameters: "/Run /TN ""CatchBoxService"""; Flags: runhidden; StatusMsg: "서비스 시작 중..."
 
 ; [추가] 방화벽 — CatchBox.exe inbound 허용(외부 공유 도달). 재설치 중복 방지 위해 delete 후 add.
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox"""; Flags: runhidden; StatusMsg: "방화벽 규칙 정리 중..."
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""CatchBox"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "방화벽 규칙 추가 중..."
+; 🔴 규칙 이름은 반드시 "CatchBox Direct Share" — main.py _check_firewall_rule 가 이 이름으로 확인함(불일치 시 영원히 not found).
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox Direct Share"""; Flags: runhidden; StatusMsg: "방화벽 규칙 정리 중..."
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""CatchBox Direct Share"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "방화벽 규칙 추가 중..."
 
 ; 메인 앱 체크박스 실행 옵션
 Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Flags: nowait postinstall skipifsilent
@@ -108,7 +109,7 @@ Filename: "taskkill"; Parameters: "/IM {#MyAppExeName} /F /T"; Flags: runhidden
 Filename: "taskkill"; Parameters: "/IM {#MyAppSvcName} /F /T"; Flags: runhidden
 Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""CatchBoxService"""; Flags: runhidden
 ; [추가] 방화벽 규칙 제거
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox"""; Flags: runhidden
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox Direct Share"""; Flags: runhidden
 
 [UninstallDelete]
 ; 🔴 앱 메타(data/·logs/·db·share 설정)는 설치 폴더({app}) 안 → 제거 시 함께 삭제(메타라 OK).

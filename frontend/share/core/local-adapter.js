@@ -387,6 +387,16 @@ export function installLocalAdapter() {
     try { const r = await fetch("/api/system/external-share/verify", { method: "POST" }); return r.json(); }
     catch (e) { return { ok: false, reachable: false, error: "network" }; }
   };
+  // 🌐 외부 공유 마스터 ON/OFF 토글 (설정 메인 진입점, 2026-06-13). ON=도달 시도, OFF=전역 차단(링크 보존).
+  apiClient.externalToggle = async (enabled) => {
+    try {
+      const r = await fetch("/api/system/external-share/toggle", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !!enabled }),
+      });
+      return r.json();
+    } catch (e) { return { ok: false, enabled: false, error: "network" }; }
+  };
   // ⚙ 허브 설정 (2026-06-04 칸5-S-2)
   apiClient.getSavePaths = async () => {
     const r = await fetch("/api/system/save-paths", { cache: "no-store" }); return r.json();
