@@ -920,6 +920,60 @@ function _unrenderSection(s) {
   s.grid.innerHTML = "";   // 높이는 유지(빈 자리) → 스크롤 길이 불변
 }
 
+// 🔴 2026-06-13: 새로 도착한 사진은 width/height(EXIF)가 아직 DB에 없어 4:3로 깔리고
+//   썸네일이 엉뚱한 칸 모양에 늘어나 흐릿/찌그러져 보임(새로고침해야 정상). 썸네일이 로드되면
+//   naturalWidth/Height 로 실제 치수를 알 수 있으니 채우고 _해당 섹션의 boxes까지_ 재계산 →
+//   새로고침 없이 자동 교정 + 스크롤 away/back 에도 유지(s.boxes 갱신).
+let _dimsFixTimer = null;
+const _dimsFixDirty = new Set();
+function _recomputeSection(s, gridEl) {
+  if (!s || !gridEl) return;
+  const opts = _layoutOpts(_getStableGridWidth(gridEl));
+  const result = justifiedLayout(s.items.map(_dimsOf), opts);
+  s.boxes = result.boxes;
+  s.grid.style.height = result.containerHeight + "px";
+  if (_packed) {
+    let w = 0;
+    for (const b of result.boxes) { const e = b.x + b.w; if (e > w) w = e; }
+    w = Math.ceil(w);
+    s.grid.style.width = w + "px";
+    s.sec.style.width = w + "px";
+  }
+  if (s.rendered) {   // 렌더돼 있으면 셀 위치/크기 즉시 갱신
+    const cells = s.grid.children;
+    for (let i = 0; i < cells.length; i++) {
+      const b = s.boxes[i]; if (!b) continue;
+      const c = cells[i];
+      c.style.left = b.x + "px"; c.style.top = b.y + "px";
+      c.style.width = b.w + "px"; c.style.height = b.h + "px";
+    }
+  }
+}
+function _flushDimsFix() {
+  _dimsFixTimer = null;
+  for (const s of _dimsFixDirty) {
+    const gridEl = s.grid && s.grid.closest(".gv-grid");
+    if (gridEl) _recomputeSection(s, gridEl);
+  }
+  _dimsFixDirty.clear();
+}
+function _onThumbLoad(e) {
+  const img = e.target;
+  if (!img || img.tagName !== "IMG") return;
+  const cell = img.closest && img.closest(".gv-cell");
+  if (!cell) return;
+  const p = (window._gridState || []).find(x => String(x.id) === String(cell.dataset.photoId));
+  if (!p || p.type === "video" || (p.width && p.height)) return;   // 영상 sprite·기존 치수는 제외
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return;
+  p.width = w; p.height = h;                                        // 썸네일의 실제 치수 주입
+  const secGrid = cell.closest(".gv-sec-grid");
+  const s = secGrid && _sections.find(x => x.grid === secGrid);
+  if (s) _dimsFixDirty.add(s);
+  if (_dimsFixTimer) clearTimeout(_dimsFixTimer);
+  _dimsFixTimer = setTimeout(_flushDimsFix, 120);   // 배치 로드 → 1회 재배치(디바운스)
+}
+
 // 가시 섹션만 렌더/언렌더 (root=실제 스크롤러, 위아래 1200px 선렌더).
 function _setupSectionIO() {
   if (_io) { _io.disconnect(); _io = null; }
@@ -1151,6 +1205,8 @@ async function _mountLocal(container, state, params = {}) {
     const gridEl = container.querySelector(".gv-grid");
     _scroller = _scrollerOf(gridEl);
     _buildSkeletonSections(container, list);
+    // 썸네일 로드 시 치수 누락분(새 도착 사진 등) 자동 교정 — load 는 버블 안 해 capture 로 위임.
+    gridEl.addEventListener("load", _onThumbLoad, true);
     _setupSectionIO();
     _buildScrubber(container, list);
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
