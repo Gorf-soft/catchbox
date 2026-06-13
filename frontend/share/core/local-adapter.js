@@ -130,6 +130,11 @@ export function installLocalAdapter() {
   // 🔴 가상 타임라인 뼈대 — 현재 필터의 _전체_ 항목을 초경량으로 한 번에.
   //   썸네일이 id 기반이라 path 불필요. width/height 로 섹션 높이를 미리 계산(연도 스크럽).
   //   풀스크린이 쓰는 필드(isFavorite/needsTranscode)까지 담아 페이징 없이 전체 네비 가능.
+  // 🔴 2026-06-13 P1-5: 백그라운드 인덱싱 진행률(진행률 배너용). {items, photo_pending, av_pending}.
+  apiClient.getIndexStatus = async () => {
+    try { const r = await fetch("/api/main/index-status", { cache: "no-store" }); return r.json(); }
+    catch (e) { return null; }
+  };
   apiClient.getSkeleton = async () => {
     const u = new URL("/api/main/photo-skeleton", location.origin);
     const f = _filter || {};

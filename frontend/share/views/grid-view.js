@@ -1170,6 +1170,7 @@ async function _mountLocal(container, state, params = {}) {
   container.innerHTML = `
     <div class="gv-root">
       ${_renderHeader(state)}
+      <div class="gv-index-banner" id="gv-index-banner" hidden></div>
       <div class="gv-grid"></div>
     </div>`;
   // 🔴 격자 fetch+빌드 동안 검정 격자 대신 스피너 (셸이 view-router 스피너를 교체했으므로
@@ -1207,6 +1208,7 @@ async function _mountLocal(container, state, params = {}) {
     _buildSkeletonSections(container, list);
     // 썸네일 로드 시 치수 누락분(새 도착 사진 등) 자동 교정 — load 는 버블 안 해 capture 로 위임.
     gridEl.addEventListener("load", _onThumbLoad, true);
+    _startIndexPoll(container);   // 백그라운드 인덱싱 진행률 배너 폴링 (P1-5)
     _setupSectionIO();
     _buildScrubber(container, list);
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
@@ -1401,6 +1403,37 @@ async function _hlOpen(storyId) {
       window.open(`/box/${key}`, "cbxBox", "width=1100,height=820");
     }
   } catch (e) {}
+}
+
+// 🔴 2026-06-13 P1-5: 백그라운드 인덱싱 진행률 배너. 사진/영상 보류 카운트가 줄어드는 걸 보여줘
+//   P0-2(사진 먼저→영상 나중)가 눈에 보이고, "기다려야"가 아니라 "이미 쓸 수 있음"을 전달.
+let _indexPollTimer = null;
+function _stopIndexPoll() {
+  if (_indexPollTimer) { clearInterval(_indexPollTimer); _indexPollTimer = null; }
+}
+function _startIndexPoll(container) {
+  _stopIndexPoll();
+  const banner = container && container.querySelector("#gv-index-banner");
+  if (!banner) return;
+  let idle = 0;
+  const tick = async () => {
+    let s = null;
+    try { s = await apiClient.getIndexStatus(); } catch (_) {}
+    if (!s) return;
+    const pp = s.photo_pending || 0, av = s.av_pending || 0;
+    if (pp > 0) {
+      banner.textContent = `🗓 사진 정보 정리 중 · ${pp.toLocaleString()}장 남음 — 지금 바로 볼 수 있어요`;
+      banner.hidden = false; idle = 0;
+    } else if (av > 0) {
+      banner.textContent = `🎬 영상·음악 정보 정리 중 · ${av.toLocaleString()}개 남음 — 지금 바로 볼 수 있어요`;
+      banner.hidden = false; idle = 0;
+    } else {
+      banner.hidden = true;
+      if (++idle >= 2) _stopIndexPoll();   // 둘 다 0 연속 = 유휴 → 폴링 중단(재마운트/도착 시 재개)
+    }
+  };
+  tick();
+  _indexPollTimer = setInterval(tick, 2500);
 }
 
 export const gridView = {
@@ -1653,6 +1686,7 @@ export const gridView = {
   },
 
   unmount() {
+    _stopIndexPoll();      // 진행률 배너 폴링 정지 (P1-5)
     _stopHoverPreview();   // hover 미리보기 영상/변환 정리
     _teardownBoxVideoIO(); // 박스 스크롤 자동재생 IO 정리
     // 🔴 완전 파괴 (구글포토식 2026-06-10) — 메뉴 떠나면 DOM·이미지·데이터 전부 회수.

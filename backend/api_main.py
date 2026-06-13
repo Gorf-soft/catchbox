@@ -1866,6 +1866,29 @@ async def main_rescan(request: Request):
     }
 
 
+@router.get("/main/index-status")
+async def main_index_status(request: Request):
+    """🔴 2026-06-13 P1-5: 백그라운드 인덱싱 진행률 (진행률 배너용, 읽기전용·count 3회).
+    photo_pending/av_pending 분리 → '사진 먼저, 영상 나중'(P0-2) 진행이 UI에 그대로 보임.
+    EXIF 백필 중엔 pending 이 감소(둘 다 0 = 완료/idle)."""
+    idx = _get_index(request)
+    try:
+        items = idx.count_items(include_hidden=True)
+    except Exception:
+        items = 0
+    try:
+        photo_pending = idx.count_pending_exif(("photo",))
+        av_pending = idx.count_pending_exif(("video", "audio"))
+    except Exception:
+        photo_pending = av_pending = 0
+    return {
+        "ok": True,
+        "items": items,
+        "photo_pending": photo_pending,
+        "av_pending": av_pending,
+    }
+
+
 @router.post("/main/add-source")
 async def main_add_source(request: Request, path: str = Body(..., embed=True)):
     """＋가져오기 → 폴더 추가 = add_source + 즉시 재귀 스캔 (path-only, 원본 불변).
