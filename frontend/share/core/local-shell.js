@@ -507,6 +507,10 @@ function _openShareCreate(idsArg, defaultName) {
 }
 // 내 박스(폴더 통째 공유)에서 호출 — 폴더의 item id 묶음 + 폴더명.
 try { window.cbxOpenShareCreate = (ids, name) => _openShareCreate(ids, name); } catch (_) {}
+// 🗑 음악 라이브러리 등 다른 뷰가 쓰는 공통 확인창(삭제함으로 보내기 등).
+try { window.cbxConfirm = (opts) => _confirmDialog(opts || {}); } catch (_) {}
+// 사이드바 수량 배지·여유공간 갱신 (음악 삭제 등 인덱스 변경 후).
+try { window.cbxRefreshStorage = () => _refreshStorageWidget(); } catch (_) {}
 
 // 🔴 채팅(iframe) HEVC 영상 → 부모 허브가 mpv 풀스크린 뷰어로 재생(WebView2 HEVC 불가 대응). 2026-06-07
 //   단일 item 만 넘김(params.items) → _gridState 안 건드림. 닫으면 채팅으로 복귀.
@@ -781,7 +785,17 @@ export function installLocalShell() {
       window.scrollTo({ top: 0 });
       return;
     }
+    // 🗑 삭제함 = 내박스식 탭 리스트 뷰(사진/영상/음악/문서). 선택→복원/비우기 = 기존 shareCart 툴바.
+    if (it.id === "trash") {
+      setLocalFilter({ view: "trash" });
+      document.body.dataset.hubView = "trash";
+      _setActive(it.id);
+      await viewRouter.switch("trash");
+      window.scrollTo({ top: 0 });
+      return;
+    }
     if (it.view) {                       // 채팅 등 별도 라우터 뷰 (필터 아님)
+      document.body.dataset.hubView = "";   // 삭제함 떠나면 복원/비우기 모드 해제
       _setActive(it.id);
       await viewRouter.switch(it.view);
       return;

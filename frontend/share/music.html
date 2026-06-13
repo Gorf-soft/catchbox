@@ -218,33 +218,55 @@ function renderList() {
   if (CUR) markPlaying();
 }
 
-function playSong(it) {
-  // 큐 = 같은 폴더만
-  QUEUE = ALL.filter(x => (x.folderKey||"") === (it.folderKey||"")).sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
-  IDX = Math.max(0, QUEUE.findIndex(x => String(x.id)===String(it.id)));
-  playCurrent();
+function shuffleArr(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+// QUEUE 를 섞되 keepItem 은 맨 앞으로(클릭한 곡부터 재생).
+function shuffleQueueKeeping(keepItem){
+  shuffleArr(QUEUE);
+  if (keepItem){ const i=QUEUE.findIndex(x=>String(x.id)===String(keepItem.id)); if(i>0){ const [it]=QUEUE.splice(i,1); QUEUE.unshift(it); } }
 }
 
-async function playCurrent() {
+function playSong(it) {
+  // 큐 = 같은 폴더(앨범)만, 파일명 정렬. 셔플이면 클릭곡을 맨 앞으로 섞음.
+  QUEUE = ALL.filter(x => (x.folderKey||"") === (it.folderKey||"")).sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
+  if (SHUFFLE) shuffleQueueKeeping(it);
+  const start = Math.max(0, QUEUE.findIndex(x => String(x.id)===String(it.id)));
+  commitQueue(start);
+}
+
+// 🔴 큐 전체를 백엔드 mpv 재생목록으로 커밋 → 곡이 끝나면 mpv 가 스스로 다음곡.
+// 음악창이 최소화/닫힘/트레이여도 끊김 없이 연속재생(프론트 타이머 의존 제거).
+async function commitQueue(startIdx) {
+  if (!QUEUE.length) return;
+  IDX = Math.max(0, Math.min(startIdx|0, QUEUE.length-1));
+  syncNowPlaying();   // 제목/아트/하이라이트 즉시 갱신
+  const ids = QUEUE.map(x => Number(x.id));
+  const r = await post("/api/main/audio-play-list", { ids, start: IDX, normalize: NORM, repeat: REPEAT });
+  if (!r || !r.played) { setTitle("재생할 수 없어요"); return; }
+  post("/api/main/audio-cmd", { action:"volume", value: VOL });
+  fetchMeta(CUR);
+  if (POLL) clearInterval(POLL);
+  POLL = setInterval(tick, 500);
+  setPP(true);
+}
+
+// 현재 곡(QUEUE[IDX]) 기준으로 now-playing UI 갱신.
+function syncNowPlaying() {
   CUR = QUEUE[IDX]; if (!CUR) return;
   setTitle(disp(CUR));
   $("#npArtist").textContent = CUR.artist || "";
-  const art = `/api/main/albumart?id=${CUR.id}`;
-  const ia = $("#npArt"); ia.style.visibility=""; ia.onerror=()=>{ia.style.visibility="hidden";}; ia.src = art;
+  const ia = $("#npArt"); ia.style.visibility=""; ia.onerror=()=>{ia.style.visibility="hidden";}; ia.src = `/api/main/albumart?id=${CUR.id}`;
   markPlaying();
-  const r = await post("/api/main/audio-play", { id: Number(CUR.id), normalize: NORM });
-  if (!r || !r.played) { setTitle("재생할 수 없어요"); return; }
-  post("/api/main/audio-cmd", { action:"volume", value: VOL });
-  const cid = CUR.id;
+}
+
+function fetchMeta(it) {
+  if (!it) return;
+  const cid = it.id;
   get(`/api/main/audio-meta?id=${cid}`).then(m => {
     if (m && m.ok && CUR && String(CUR.id)===String(cid)) {
       if (m.title) setTitle(m.title);
       $("#npArtist").textContent = m.artist || "";
     }
   });
-  if (POLL) clearInterval(POLL);
-  POLL = setInterval(tick, 500);
-  setPP(true);
 }
 
 // 재생 중 자동 전광판 제거 — 긴 제목 스크롤은 hover 시에만(_mq). 재생곡은 화면 중앙으로만 이동.
@@ -260,11 +282,18 @@ function markPlaying() {
   }
 }
 
+let LASTTIME = 0;
 async function tick() {
   const s = await get("/api/main/audio-state");
   if (!s || !s.ok) return;
-  if (s.eof) { if (POLL) { clearInterval(POLL); POLL = null; } next(true); return; }
+  // mpv 가 곡 끝나 스스로 다음곡으로 넘어갔으면(pos 변경) UI 만 동기화. (자동전환은 mpv 가 함)
+  if (typeof s.pos === "number" && s.pos >= 0 && s.pos !== IDX && s.pos < QUEUE.length) {
+    IDX = s.pos;
+    syncNowPlaying();
+    fetchMeta(CUR);
+  }
   CURDUR = s.duration || 0;
+  LASTTIME = s.time || 0;
   $("#npCur").textContent = fmt(s.time);
   $("#npDur").textContent = fmt(s.duration);
   if (!DRAG && s.duration>0) $("#npSeek").value = Math.round((s.time/s.duration)*1000);
@@ -275,46 +304,38 @@ function setPP(playing) {
     ? '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>'
     : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
 }
-function rand() { if (QUEUE.length<=1) return IDX; let n; do{ n=Math.floor(Math.random()*QUEUE.length);}while(n===IDX); return n; }
+// 다음/이전 = mpv 재생목록 이동(목록 순서 = QUEUE 순서, 셔플은 순서에 이미 반영). tick 이 pos 동기화.
+function next() { if (QUEUE.length) post("/api/main/audio-cmd", {action:"next"}); }
+function prev() { if (QUEUE.length) post("/api/main/audio-cmd", {action:"prev"}); }
 
-function next(auto) {
-  if (!QUEUE.length) return;
-  // 한 곡 반복: 리로드 없이 처음으로 되감고 재생(keep_open eof 안정 대응).
-  if (auto && REPEAT==="one") {
-    post("/api/main/audio-cmd", {action:"seek_to", value:0});
-    post("/api/main/audio-cmd", {action:"play"});
-    if (POLL) clearInterval(POLL);
-    POLL = setInterval(tick, 500);
-    setPP(true);
-    return;
-  }
-  if (SHUFFLE) { IDX = rand(); playCurrent(); return; }
-  if (IDX >= QUEUE.length-1) { if (auto && REPEAT==="off") { setPP(false); return; } IDX = 0; }
-  else IDX += 1;
-  playCurrent();
-}
-function prev() {
-  if (!QUEUE.length) return;
-  IDX = SHUFFLE ? rand() : (IDX-1+QUEUE.length)%QUEUE.length;
-  playCurrent();
-}
 // 명시적 큐 재생(아티스트 등). QUEUE = 받은 곡 목록 그대로, 폴더 경계 무시.
 function playQueue(items, shuffle) {
   if (!items || !items.length) return;
   QUEUE = items.slice();
-  IDX = shuffle ? Math.floor(Math.random()*QUEUE.length) : 0;
-  playCurrent();
+  if (shuffle) { SHUFFLE = true; updShuf(); shuffleQueueKeeping(null); }
+  commitQueue(0);
 }
 
 // 컨트롤 배선
 $("#btnPP").addEventListener("click", () => post("/api/main/audio-cmd", {action:"pause_toggle"}));
 $("#btnPrev").addEventListener("click", () => prev());
 $("#btnNext").addEventListener("click", () => next());
-$("#btnShuffle").addEventListener("click", () => { SHUFFLE=!SHUFFLE; $("#btnShuffle").classList.toggle("on",SHUFFLE); });
+$("#btnShuffle").addEventListener("click", async () => {
+  SHUFFLE=!SHUFFLE; $("#btnShuffle").classList.toggle("on",SHUFFLE);
+  if (!QUEUE.length) return;
+  // 순서를 바꿔 mpv 재생목록을 재구성해야 자동전환도 새 순서로. 현재곡 이어재생(위치 보존).
+  const cur = CUR, t = LASTTIME;
+  if (SHUFFLE) shuffleQueueKeeping(cur);
+  else QUEUE.sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
+  const start = cur ? Math.max(0, QUEUE.findIndex(x=>String(x.id)===String(cur.id))) : 0;
+  await commitQueue(start);
+  if (t > 1) post("/api/main/audio-cmd", {action:"seek_to", value:t});  // 듣던 위치로 복귀
+});
 $("#btnRepeat").addEventListener("click", () => {
   REPEAT = REPEAT==="off"?"all":REPEAT==="all"?"one":"off";
   $("#btnRepeat").classList.toggle("on", REPEAT!=="off");
   $("#repOne").style.display = REPEAT==="one"?"":"none";
+  post("/api/main/audio-repeat", { mode: REPEAT });   // 재생 중 즉시 반영
 });
 $("#btnNorm").addEventListener("click", () => {
   NORM=!NORM; try{localStorage.setItem("cbx_music_norm",NORM?"1":"0");}catch(e){}
@@ -360,12 +381,36 @@ function closeAlbumSheet() { $("#sheetBack").hidden = true; $("#albumSheet").hid
 $("#sheetBack").addEventListener("click", closeAlbumSheet);
 $("#sheetX").addEventListener("click", closeAlbumSheet);
 
+// 🔴 hub 에서 곡/앨범 삭제·복원 시 라이브러리 즉시 갱신 — 목록 다시 그리고, 재생 중인 큐에서도
+//   삭제된 곡을 빼서(자동전환에서 제외) 듣던 위치 이어서. (libver 폴링으로 감지)
+async function refreshLibrary(){
+  const t = LASTTIME, curId = CUR && CUR.id;
+  await load();   // ALL 새로고침 + renderList → 삭제된 곡 행이 목록에서 사라짐
+  if (!QUEUE.length) return;
+  const before = QUEUE.length;
+  QUEUE = QUEUE.filter(x => ALL.some(a => String(a.id)===String(x.id)));
+  if (QUEUE.length === before) { if(CUR) markPlaying(); return; }   // 큐에 삭제곡 없음 → 재생 영향 0
+  if (!QUEUE.length) return;   // 큐 전체가 삭제됨 (드묾) — 그대로 둠
+  // 현재곡이 남아있으면 그 곡부터 이어서(듣던 위치 복귀), 삭제됐으면 같은 자리(다음곡)부터.
+  let start = QUEUE.findIndex(x => String(x.id)===String(curId));
+  const keepCur = start >= 0;
+  if (!keepCur) start = Math.min(IDX, QUEUE.length-1);
+  await commitQueue(Math.max(0, start));
+  if (keepCur && t > 1) post("/api/main/audio-cmd", {action:"seek_to", value:t});   // 현재곡 유지 → 듣던 위치
+}
+
 // 🔴 hub 라이브러리 → 재생 명령(playreq) 폴링. 라이브러리에서 폴더/곡 클릭 시 여기서 재생.
-let LASTREQ = 0;
+let LASTREQ = 0, LASTLIBVER = -1;
 function updShuf(){ $("#btnShuffle").classList.toggle("on", SHUFFLE); }
 async function pollReq(){
   const r = await get("/api/main/audio-playreq");
-  if (!r || !r.seq || r.seq <= LASTREQ) return;
+  if (!r) return;
+  // 라이브러리 변경(삭제/복원) 감지 → 목록·재생큐 즉시 갱신.
+  if (typeof r.libver === "number") {
+    if (LASTLIBVER === -1) LASTLIBVER = r.libver;
+    else if (r.libver !== LASTLIBVER) { LASTLIBVER = r.libver; await refreshLibrary(); }
+  }
+  if (!r.seq || r.seq <= LASTREQ) return;
   LASTREQ = r.seq;
   if (!ALL.length) await load();
   if (r.ids && r.ids.length) {
@@ -381,9 +426,30 @@ async function pollReq(){
     if (list.length) { SHUFFLE = !!r.shuffle; updShuf(); playSong(r.shuffle ? list[Math.floor(Math.random()*list.length)] : list[0]); }
   }
 }
+// 🔴 트레이로 다시 열기(?resume=1): 마지막 재생 명령을 _재실행하지 않고_ 현재 mpv 재생
+//   상태(큐·위치)로 UI 만 복원 → '재열기 시 곡이 처음부터 다시 시작'하던 버그 회피. (2026-06-14)
+async function resumeFromBackend(){
+  const pr = await get("/api/main/audio-playreq");
+  if (pr){ if(typeof pr.seq==="number") LASTREQ = pr.seq; if(typeof pr.libver==="number") LASTLIBVER = pr.libver; }  // 진행 중 명령 = 처리됨으로 표시(재실행 안 함)
+  const q = await get("/api/main/audio-queue");
+  if (!q || !q.ok || !q.ids || !q.ids.length) return;
+  const byId = new Map(ALL.map(x => [String(x.id), x]));
+  // mpv 플레이리스트와 1:1 정렬 유지(pos 일치) — ALL 에 없는(숨김) 곡은 자리표시.
+  QUEUE = q.ids.map(id => byId.get(String(id)) || { id, filename: "음악", folderKey: "" });
+  IDX = Math.max(0, Math.min((q.pos|0) < 0 ? 0 : (q.pos|0), QUEUE.length-1));
+  syncNowPlaying();
+  fetchMeta(CUR);
+  if (POLL) clearInterval(POLL);
+  POLL = setInterval(tick, 500);   // mpv 가 이미 재생 중 → 시크바·재생버튼 동기화
+}
+
 setInterval(pollReq, 700);
 // 🔴 창을 닫으면 재생 정지 — pywebview closed 이벤트(main.py)가 audio_stop 호출.
-load().then(() => pollReq());
+const RESUME = new URLSearchParams(location.search).get("resume") === "1";
+load().then(async () => {
+  if (RESUME) await resumeFromBackend();   // 트레이 재열기 = 현재 재생 복원(재시작 X)
+  pollReq();
+});
 
 // 곡목 hover = 전광판(긴 제목 끝까지 스크롤). 오버플로면 끝까지 밀었다가 떠나면 복귀.
 function _mq(row){

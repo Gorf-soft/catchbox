@@ -588,8 +588,57 @@ def audio_play(path: str, normalize: bool = False) -> bool:
             return False
 
 
+def _audio_set_repeat(a, repeat: str):
+    """반복 모드 → mpv loop 속성. off / all(목록반복) / one(한곡반복)."""
+    try:
+        a.loop_playlist = "inf" if repeat == "all" else "no"
+        a.loop_file = "inf" if repeat == "one" else "no"
+    except Exception:
+        pass
+
+
+def audio_set_repeat(repeat: str):
+    with _audio_lock:
+        a = _audio
+        if a:
+            _audio_set_repeat(a, repeat)
+
+
+def audio_play_list(paths, start: int = 0, normalize: bool = False, repeat: str = "off") -> bool:
+    """🔴 재생목록 전체를 mpv 네이티브 플레이리스트로 재생. 곡이 끝나면 mpv가 스스로
+    다음 곡으로 넘어가므로 음악창이 최소화/닫힘/트레이여도 끊김 없이 연속재생된다.
+    (이전엔 프론트 JS 타이머가 eof 폴링 → 다음곡 호출이라, 창 최소화 시 throttle 로 ~20초 지연)
+    """
+    if not is_available():
+        return False
+    paths = [str(p) for p in (paths or [])]
+    if not paths:
+        return False
+    si = max(0, min(int(start), len(paths) - 1))
+    with _audio_lock:
+        a = _ensure_audio()
+        if a is None:
+            return False
+        try:
+            # 🔴 stop(=idle) 거치지 않고 'replace' 로 바로 재생 시작 — idle/EOF(직전 곡 끝나 멈춤)
+            #   상태에서 playlist_pos 만으론 재생이 안 켜지던 '재생중인데 멈춤' 버그 회피.
+            a.pause = True
+            a.command("loadfile", paths[0], "replace")   # 플레이리스트=[0], 엔진 기동(로드)
+            for p in paths[1:]:
+                a.command("loadfile", p, "append")
+            a.command("af", "set", _AUDIO_LOUDNORM if normalize else "")
+            _audio_set_repeat(a, repeat)
+            if si != 0:
+                a.playlist_pos = si                      # si 곡으로 점프(이미 로드된 상태라 안정)
+            a.pause = False                              # 재생 시작
+            return True
+        except Exception:
+            logger.warning("[mpv] audio_play_list 실패", exc_info=True)
+            return False
+
+
 def audio_cmd(action: str, value=None):
-    """음악 컨트롤. pause_toggle/play/pause/seek/seek_to/volume/normalize/stop."""
+    """음악 컨트롤. pause_toggle/play/pause/seek/seek_to/volume/normalize/stop/next/prev."""
     with _audio_lock:
         a = _audio
         if not a:
@@ -618,6 +667,10 @@ def audio_cmd(action: str, value=None):
                     pass
             elif action == "stop":
                 a.command("stop")
+            elif action == "next":
+                a.command("playlist-next", "force")   # mpv 가 다음곡(목록 순서)
+            elif action == "prev":
+                a.command("playlist-prev", "force")
         except Exception:
             logger.debug("[mpv] audio_cmd 실패: %s", action, exc_info=True)
 
@@ -636,6 +689,8 @@ def audio_state() -> dict:
                 "pause": bool(a.pause),
                 "volume": float(a.volume) if a.volume is not None else 100.0,
                 "eof": bool(getattr(a, "eof_reached", False)),
+                "pos": int(a.playlist_pos) if a.playlist_pos is not None else -1,
+                "count": int(a.playlist_count) if a.playlist_count is not None else 0,
             }
         except Exception:
             return {"ok": True, "time": 0, "duration": 0, "pause": False,

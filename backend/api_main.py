@@ -1294,10 +1294,76 @@ async def main_audio_play(request: Request, id: int = Body(..., embed=True),
     return {"ok": True, "played": bool(ok)}
 
 
+@router.post("/main/audio-play-list")
+async def main_audio_play_list(request: Request, ids: list = Body(..., embed=True),
+                               start: int = Body(0, embed=True),
+                               normalize: bool = Body(False, embed=True),
+                               repeat: str = Body("off", embed=True)):
+    """🔴 재생목록 전체를 mpv 네이티브 플레이리스트로 재생(곡 끝 자동전환 = 창 최소화/닫힘 무관).
+
+    ids = 재생할 곡 id 순서대로. start = 처음 재생할 인덱스. 누락/없는 파일은 건너뛰되
+    start 가 가리키던 곡으로 인덱스를 보정한다.
+    """
+    idx = _get_index(request)
+    ids = [int(x) for x in (ids or [])]
+    if not ids:
+        return JSONResponse({"ok": True, "played": False, "error": "empty"})
+    target_id = ids[start] if 0 <= start < len(ids) else ids[0]
+    paths, kept_ids, new_start = [], [], 0
+    for i in ids:
+        it = idx.get_item(i)
+        if not it:
+            continue
+        p = Path(it["path"])
+        if not p.is_file():
+            continue
+        if i == target_id:
+            new_start = len(paths)
+        paths.append(str(p))
+        kept_ids.append(i)
+    if not paths:
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+    try:
+        from backend import native_player
+        ok = await asyncio.to_thread(native_player.audio_play_list, paths, new_start,
+                                     bool(normalize), str(repeat or "off"))
+    except Exception:
+        logger.debug("[mpv] audio-play-list error", exc_info=True)
+        ok = False
+    if ok:
+        global _AUDIO_QUEUE_IDS
+        _AUDIO_QUEUE_IDS = kept_ids   # 재열기(트레이) 시 현재 큐 복원용 — mpv 플레이리스트 순서와 동일
+    return {"ok": True, "played": bool(ok)}
+
+
+@router.get("/main/audio-queue")
+async def main_audio_queue(request: Request):
+    """현재 재생 큐(곡 id 순서) + mpv 재생 위치 — 음악창을 트레이로 다시 열 때 UI 복원용.
+    (재생 명령 재실행 없이 '지금 재생 중'을 그대로 보여주기 위함.)"""
+    try:
+        from backend import native_player
+        st = native_player.audio_state()
+    except Exception:
+        st = {}
+    return {"ok": True, "ids": _AUDIO_QUEUE_IDS,
+            "pos": st.get("pos", -1), "count": st.get("count", 0)}
+
+
+@router.post("/main/audio-repeat")
+async def main_audio_repeat(request: Request, mode: str = Body("off", embed=True)):
+    """반복 모드 즉시 반영(off/all/one) — 재생 중 mpv loop 속성 변경."""
+    try:
+        from backend import native_player
+        native_player.audio_set_repeat(str(mode or "off"))
+    except Exception:
+        logger.debug("[mpv] audio-repeat error", exc_info=True)
+    return {"ok": True}
+
+
 @router.post("/main/audio-cmd")
 async def main_audio_cmd(request: Request, action: str = Body(..., embed=True),
                          value: float = Body(None, embed=True)):
-    """음악 컨트롤. pause_toggle/play/pause/seek/seek_to/volume/normalize/stop."""
+    """음악 컨트롤. pause_toggle/play/pause/seek/seek_to/volume/normalize/stop/next/prev."""
     try:
         from backend import native_player
         if action == "stop":
@@ -1321,6 +1387,16 @@ async def main_audio_state(request: Request):
 
 _AUDIO_PLAYREQ = {"seq": 0, "id": None, "folderKey": None, "ids": None, "label": None, "shuffle": False}
 
+# 🎵 음악 라이브러리 버전 — hub 에서 곡/앨범을 삭제/복원하면 +1. 플레이어 창이 폴링(audio-playreq)으로
+#   변화를 감지해 목록·재생큐를 즉시 갱신(삭제곡 사라짐 + 자동전환에서 제외). (2026-06-14)
+_AUDIO_LIB_VERSION = 0
+def _bump_audio_lib():
+    global _AUDIO_LIB_VERSION
+    _AUDIO_LIB_VERSION += 1
+
+# 🎵 현재 재생 큐(곡 id 순서, mpv 플레이리스트와 동일) — 음악창 재열기 시 복원용. (2026-06-14)
+_AUDIO_QUEUE_IDS = []
+
 
 @router.post("/main/audio-playreq")
 async def main_audio_playreq_set(request: Request, id: int = Body(None, embed=True),
@@ -1343,7 +1419,7 @@ async def main_audio_playreq_set(request: Request, id: int = Body(None, embed=Tr
 
 @router.get("/main/audio-playreq")
 async def main_audio_playreq_get(request: Request):
-    return {"ok": True, **_AUDIO_PLAYREQ}
+    return {"ok": True, "libver": _AUDIO_LIB_VERSION, **_AUDIO_PLAYREQ}
 
 
 @router.get("/main/audio-list")
@@ -1746,14 +1822,20 @@ async def main_bulk_hidden(
     (2026-06-02 선택 모델)"""
     idx = _get_index(request)
     n = 0
+    audio_hit = False
     for raw in (ids or []):
         try:
             iid = int(raw)
         except (TypeError, ValueError):
             continue
-        if idx.get_item(iid):
+        it = idx.get_item(iid)
+        if it:
             idx.set_hidden(iid, value)
             n += 1
+            if it.get("type") == "audio":
+                audio_hit = True
+    if audio_hit:
+        _bump_audio_lib()   # 음악 삭제/복원 → 플레이어 창 즉시 갱신
     return {"ok": True, "count": n, "isHidden": bool(value)}
 
 
@@ -1763,6 +1845,7 @@ async def main_bulk_dismiss(request: Request, ids: list = Body(..., embed=True))
     hidden_at backdate → 30일 필터 밖 → 어떤 뷰에도 안 뜸·로드 안 함). (2026-06-12)"""
     idx = _get_index(request)
     n = idx.dismiss_hidden(ids or [])
+    _bump_audio_lib()   # 음악 포함 가능 → 플레이어 창 즉시 갱신
     return {"ok": True, "count": n}
 
 
@@ -1785,6 +1868,7 @@ async def main_bulk_recycle(request: Request, ids: list = Body(..., embed=True))
             idx.remove_items_by_paths(moved)   # 휴지통으로 간 파일 = 인덱스 행 제거(재스캔 재등장 0)
         except Exception:
             logger.warning("[recycle] 행 정리 실패", exc_info=True)
+        _bump_audio_lib()   # 음악 포함 가능 → 플레이어 창 즉시 갱신
     return {"ok": True, "count": len(moved), "failed": len(failed), "error": res.get("error")}
 
 

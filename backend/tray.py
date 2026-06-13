@@ -551,12 +551,10 @@ class TrayManager:
                     "나에게 보내기",
                     lambda icon, item: manager._action_open_chat(),
                 ),
+                # 클릭 = 음악창 열기(재생/정지는 창 안에서). 2단 서브메뉴 폐기. (2026-06-14)
                 pystray.MenuItem(
-                    "음악플레이어",
-                    pystray.Menu(
-                        pystray.MenuItem("음악 열기", lambda icon, item: manager._action_open_music()),
-                        pystray.MenuItem("재생 / 정지", lambda icon, item: manager._action_toggle_music()),
-                    ),
+                    "음악 플레이어",
+                    lambda icon, item: manager._action_open_music(),
                 ),
                 pystray.Menu.SEPARATOR,
                 # v4.11.13 hotfix (2026-04-25): checked= 는 **config getter 직접 호출**.

@@ -887,6 +887,15 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 .bx-empty { padding: 56px 12px; text-align: center; color: var(--rail-sub); font-size: 14px; line-height: 1.7; }
 .bx-foot { margin-top: 18px; font-size: 12px; color: var(--rail-sub); }
 
+/* 🗑 삭제함 타입 탭 (사진/영상/음악/문서) — 음악 라이브러리 탭과 동일 룩 */
+.tv-tabs { display: flex; gap: 8px; margin: 2px 0 14px; flex-wrap: wrap; }
+.tv-tab { border: 0; background: var(--rail-hover-bg); color: var(--rail-sub); font-size: 13px; font-weight: 700;
+  padding: 7px 15px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+  transition: background .15s, color .15s; }
+.tv-tab:hover { color: var(--rail-text); }
+.tv-tab.on { color: #fff; background: var(--ml-accent, #5558D9); }
+.tv-cnt { font-size: 11.5px; font-weight: 600; opacity: .85; min-width: 14px; text-align: center; }
+
 /* 칸5-S-2: 허브 설정 뷰 (무채색 content-first) */
 .cbx-set-view { padding: 24px 32px 60px; max-width: 1400px; }
 .cbx-set-head { margin-bottom: 18px; }
@@ -1214,3 +1223,23 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
 .ml-main::-webkit-scrollbar-thumb, .ml-tracks::-webkit-scrollbar-thumb, .ml-sd::-webkit-scrollbar-thumb { background:rgba(255,255,255,.18); border-radius:8px; border:3px solid transparent; background-clip:content-box; }
 .ml-chip { position:fixed; right:20px; bottom:20px; background:var(--ml-accent,#5558D9); color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.5); z-index:900; transition:background .15s, transform .15s; }
 .ml-chip:hover { background:var(--ml-accent-hover,#6a6de6); transform:translateY(-1px); }
+
+/* 🗑 앨범/곡 ⋯ 메뉴(삭제함으로 보내기) — 평소 숨김, hover 시에만 노출(현재 UI 무변) */
+.ml-card { position:relative; }
+.ml-more { background:rgba(0,0,0,.45); border:0; color:#fff; cursor:pointer; border-radius:50%; width:28px; height:28px;
+  display:inline-flex; align-items:center; justify-content:center; opacity:0; transition:opacity .12s, background .12s; flex:0 0 auto; }
+.ml-more svg { width:16px; height:16px; fill:currentColor; }
+.ml-more:hover { background:rgba(0,0,0,.7); }
+/* 앨범 카드 = 표지 우상단 떠있는 ⋯ */
+.ml-card-more { position:absolute; top:8px; right:8px; z-index:3; }
+.ml-card:hover .ml-card-more { opacity:1; }
+/* 곡 행(ml-song / ml-t) = 오른쪽 끝 ⋯ */
+.ml-song .ml-more, .ml-t .ml-more { margin-left:4px; }
+.ml-song:hover .ml-more, .ml-t:hover .ml-more { opacity:.75; }
+.ml-song .ml-more:hover, .ml-t .ml-more:hover { opacity:1; }
+
+/* 컨텍스트 메뉴 */
+.ml-ctx { position:fixed; z-index:950; background:#282828; border-radius:10px; padding:5px; min-width:170px; box-shadow:0 10px 30px rgba(0,0,0,.55); }
+.ml-ctx button { display:block; width:100%; text-align:left; background:none; border:0; color:#eee; font-size:13px; padding:9px 12px; border-radius:7px; cursor:pointer; white-space:nowrap; }
+.ml-ctx button:hover { background:rgba(255,255,255,.1); }
+.ml-ctx button.danger { color:#ff8a80; }

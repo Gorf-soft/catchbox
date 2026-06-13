@@ -920,10 +920,13 @@ class _V4WindowBridge:
             logger.exception("toggle_fullscreen failed")
         return False
 
-    def open_music_window(self):
+    def open_music_window(self, resume=False):
         """🎵 음악 전용 창 — 화면 _우측 하단_ 에 별도 윈도우(이미 있으면 show/restore).
         독립 창: 자유 이동/리사이즈. 🔴 2026-06-12 창 닫아도 _음악은 백그라운드 계속_(네이티브 mpv).
-        정지 = 트레이 '음악 정지' 또는 창 재열기. (2026-06-07)"""
+        정지 = 트레이 '음악 정지' 또는 창 재열기. (2026-06-07)
+
+        resume=True (트레이로 다시 열기): 마지막 재생 명령을 _재실행하지 않고_ 현재 mpv 재생
+        상태(큐·위치)로 UI 만 복원 → '재열기 시 곡이 처음부터 다시 시작'하던 버그 회피. (2026-06-14)"""
         try:
             global _music_window
             port = getattr(app_state, "port", None) or 8000
@@ -942,9 +945,10 @@ class _V4WindowBridge:
                 y = int((_wy + _wh) / _sc - H - 12)
             except Exception:
                 x = y = None
+            _murl = f"http://127.0.0.1:{port}/music" + ("?resume=1" if resume else "")
             win = webview.create_window(
                 title="CatchBox 음악",
-                url=f"http://127.0.0.1:{port}/music",
+                url=_murl,
                 width=W, height=H, x=x, y=y,
                 min_size=(360, 480),
                 frameless=False, resizable=True, on_top=False,
@@ -2374,7 +2378,7 @@ def _tray_open_music():
        create_window 하면 'Main window failed to start' 먹통 → gui_alive 면 직접, 아니면 슈퍼바이저."""
     if _gui_alive():
         try:
-            _v4_bridge.open_music_window()
+            _v4_bridge.open_music_window(resume=True)   # 트레이 열기 = 현재 재생 복원(재시작 X)
             return
         except Exception:
             logger.debug("[music] direct open failed → supervisor", exc_info=True)
@@ -3321,7 +3325,7 @@ def start():
             _make_chat_window()
         elif target == "music":
             try:
-                _v4_bridge.open_music_window()   # 음악 미니창만 단독(standby → 슈퍼바이저 경로)
+                _v4_bridge.open_music_window(resume=True)   # 트레이 열기(standby) = 현재 재생 복원
             except Exception:
                 logger.exception("[supervisor] music window 생성 실패")
                 _make_hub_window()               # 실패 시 hub 폴백

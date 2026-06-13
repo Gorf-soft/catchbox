@@ -44,6 +44,8 @@ export const viewRouter = {
       ({ docListView: viewModule } = await import("../views/doc-list-view.js"));
     } else if (viewName === "musiclib") {
       ({ musicLibraryView: viewModule } = await import("../views/music-library-view.js"));
+    } else if (viewName === "trash") {
+      ({ trashView: viewModule } = await import("../views/trash-view.js"));
     } else if (viewName === "sharebox") {
       ({ shareBoxView: viewModule } = await import("../views/sharebox-view.js"));
     } else if (viewName === "import") {

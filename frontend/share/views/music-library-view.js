@@ -41,6 +41,46 @@ function _songMatch(it,q){ if(!q) return true;
       || (it.title||"").toLowerCase().includes(q)
       || (it.artist||"").toLowerCase().includes(q); }
 function _toast(msg){ let t=document.getElementById("cbx-toast"); if(!t){t=document.createElement("div");t.id="cbx-toast";document.body.appendChild(t);} t.textContent=msg; t.style.top="";t.style.bottom=""; t.classList.add("show"); clearTimeout(t._timer); t._timer=setTimeout(()=>t.classList.remove("show"),1700); }
+
+// ⋯ 케밥 버튼 + 컨텍스트 메뉴 (삭제함으로 보내기)
+const _KEBAB = '<svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z"/></svg>';
+function _moreBtn(extraClass){ return `<button class="ml-more${extraClass?" "+extraClass:""}" type="button" title="메뉴">${_KEBAB}</button>`; }
+let _ctxEl=null;
+function _closeCtx(){ if(_ctxEl){ _ctxEl.remove(); _ctxEl=null; } }
+function _openCtx(anchor, items){
+  _closeCtx();
+  const m=document.createElement("div"); m.className="ml-ctx";
+  items.forEach(it=>{ const b=document.createElement("button"); if(it.danger) b.className="danger"; b.textContent=it.label; b.onclick=()=>{ _closeCtx(); it.fn(); }; m.appendChild(b); });
+  document.body.appendChild(m);
+  const r=anchor.getBoundingClientRect();
+  m.style.visibility="hidden"; m.style.left="0"; m.style.top="0";
+  const mw=m.offsetWidth, mh=m.offsetHeight;
+  let left=Math.min(r.left, window.innerWidth-mw-8); let top=r.bottom+4;
+  if(top+mh>window.innerHeight-8) top=r.top-mh-4;
+  m.style.left=Math.max(8,left)+"px"; m.style.top=Math.max(8,top)+"px"; m.style.visibility="";
+  _ctxEl=m;
+  setTimeout(()=>window.addEventListener("click",_closeCtx,{once:true}),0);
+}
+
+// 🗑 선택 곡들을 삭제함으로 (bulk-hidden=true). 원본 음원 파일 0 영향, 30일 보관·복원 가능.
+async function _trashIds(ids, label){
+  ids=(ids||[]).map(Number).filter(Boolean);
+  if(!ids.length) return;
+  const go=async()=>{
+    try{
+      const r=await apiClient.bulkSetHidden(ids, true);
+      const n=(r&&r.count)||ids.length;
+      _toast(`삭제함으로 옮겼어요 · ${n}곡 (30일 보관)`);
+      try{ window.cbxInvalidateGridCache&&window.cbxInvalidateGridCache(); }catch(_){}
+      try{ window.cbxRefreshStorage&&window.cbxRefreshStorage(); }catch(_){}
+      await _load(); _render(); _pollChip();
+    }catch(e){ _toast("삭제 실패"); }
+  };
+  const body=ids.length>1 ? `${_esc(label)} · ${ids.length}곡을 삭제함으로 이동합니다.<br>30일간 보관되며 언제든 복구할 수 있어요. (원본 음원 파일은 그대로)`
+                          : `‘${_esc(label)}’ 을(를) 삭제함으로 이동합니다.<br>30일간 보관되며 언제든 복구할 수 있어요. (원본 음원 파일은 그대로)`;
+  if(window.cbxConfirm) window.cbxConfirm({ title:"삭제함으로 옮길까요?", body, okLabel:"삭제함으로 이동", danger:true, onOk:go });
+  else { if(confirm("삭제함으로 옮길까요? (30일 보관·복구 가능)")) go(); }
+}
 // 곡목 hover = 전광판(긴 제목 끝까지 스크롤 후 떠나면 복귀).
 function _mq(row){
   const wrap=row.querySelector(".ml-t-name"); if(!wrap) return;
@@ -116,6 +156,7 @@ function _renderMain(){
     main.innerHTML = list.length ? `<div class="ml-grid">` + list.map(g=>{
       const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
       return `<div class="ml-card${_sel===g.key?" sel":""}" data-key="${_esc(g.key)}">
+        <button class="ml-more ml-card-more" type="button" data-malbum="${_esc(g.key)}" title="메뉴">${_KEBAB}</button>
         <div class="ml-cover"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
           <span class="ml-count">♪ ${g.items.length}곡</span>
           <button class="ml-play-fab" data-pf="${_esc(g.key)}" aria-label="재생"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>
@@ -123,6 +164,10 @@ function _renderMain(){
       </div>`; }).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
     main.querySelectorAll(".ml-card").forEach(c=>c.addEventListener("click",()=>{ _sel=c.dataset.key; _selSong=null; _selArtist=null; _renderMain(); _renderDetail(); }));
     main.querySelectorAll(".ml-play-fab[data-pf]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); _play({folderKey:b.dataset.pf}); }));
+    main.querySelectorAll(".ml-card-more").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation();
+      const g=_folders.find(x=>x.key===b.dataset.malbum); if(!g) return;
+      _openCtx(b,[{label:`이 앨범 삭제함으로 (${g.items.length}곡)`,danger:true,fn:()=>_trashIds(g.items.map(it=>it.id), g.label)}]);
+    }));
   } else if(_tab==="song"){
     const list=_all.filter(it=>_songMatch(it,q))
       .sort((a,b)=>(a.filename||"").localeCompare(b.filename||"","ko"));
@@ -135,8 +180,13 @@ function _renderMain(){
           ${meta?`<div class="ml-song-sub">${_esc(meta)}</div>`:""}
         </div>
         <span class="ml-song-dur">${it.duration?_fmtDur(it.duration):""}</span>
+        <button class="ml-more" type="button" data-msong="${it.id}" title="메뉴">${_KEBAB}</button>
       </div>`;}).join("") + `</div>` : `<div class="ml-empty">검색 결과가 없어요.</div>`;
     main.querySelectorAll(".ml-song").forEach(s=>s.addEventListener("click",()=>_showSong(Number(s.dataset.id))));
+    main.querySelectorAll(".ml-song .ml-more").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation();
+      const id=Number(b.dataset.msong); const it=_all.find(x=>Number(x.id)===id);
+      _openCtx(b,[{label:"삭제함으로 보내기",danger:true,fn:()=>_trashIds([id], it?_disp(it):"곡")}]);
+    }));
   } else {
     // 아티스트 = 원형 카드 그리드. 정규화 그룹, 미상 포함, 곡수 많은 순.
     const list=_artists.filter(g=>!q||g.label.toLowerCase().includes(q)||g.items.some(it=>_songMatch(it,q)));
@@ -168,6 +218,7 @@ function _renderDetail(){
         <div class="ml-t-name2" title="${_esc(_disp(it))}">${_esc(_disp(it))}</div>
         ${it.artist?`<div class="ml-t-artist">${_esc(it.artist)}</div>`:""}
       </div>
+      <button class="ml-more" type="button" data-mtrack="${it.id}" title="메뉴">${_KEBAB}</button>
     </div>`).join("");
   d.innerHTML = `
     <div class="ml-d-head">
@@ -183,7 +234,11 @@ function _renderDetail(){
   d.querySelector(".ml-d-close").addEventListener("click",()=>{ _sel=null; _renderMain(); _renderDetail(); });
   d.querySelector(".ml-play-all").addEventListener("click",()=>_play({folderKey:_sel}));
   d.querySelector(".ml-shuffle").addEventListener("click",()=>_play({folderKey:_sel,shuffle:true}));
-  d.querySelectorAll(".ml-t").forEach(t=> t.addEventListener("click",()=>_play({id:Number(t.dataset.id)})));
+  d.querySelectorAll(".ml-t").forEach(t=> t.addEventListener("click",(e)=>{ if(e.target.closest(".ml-more"))return; _play({id:Number(t.dataset.id)}); }));
+  d.querySelectorAll(".ml-t .ml-more").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation();
+    const id=Number(b.dataset.mtrack); const it=_all.find(x=>String(x.id)===String(id));
+    _openCtx(b,[{label:"삭제함으로 보내기",danger:true,fn:()=>_trashIds([id], it?_disp(it):"곡")}]);
+  }));
 }
 
 // 곡 탭에서 곡 클릭 → 폴더 패널과 같은 사이드창에 메타정보(앨범아트/곡명/가수/앨범/길이/폴더/파일명) + 재생.
@@ -245,6 +300,7 @@ function _renderArtistDetail(d){
         <div class="ml-t-name2" title="${_esc(_disp(it))}">${_esc(_disp(it))}</div>
         ${it.folder?`<div class="ml-t-artist">${_esc(it.folder)}</div>`:""}
       </div>
+      <button class="ml-more" type="button" data-mtrack="${it.id}" title="메뉴">${_KEBAB}</button>
     </div>`).join("");
   d.innerHTML = `
     <div class="ml-d-head">
@@ -260,7 +316,11 @@ function _renderArtistDetail(d){
   d.querySelector(".ml-d-close").addEventListener("click",()=>{ _selArtist=null; _renderMain(); _renderDetail(); });
   d.querySelector(".ml-play-all").addEventListener("click",()=>_artistPlay(g,null,false));
   d.querySelector(".ml-shuffle").addEventListener("click",()=>_artistPlay(g,null,true));
-  d.querySelectorAll(".ml-t").forEach(t=> t.addEventListener("click",()=>_artistPlay(g,Number(t.dataset.id),false)));
+  d.querySelectorAll(".ml-t").forEach(t=> t.addEventListener("click",(e)=>{ if(e.target.closest(".ml-more"))return; _artistPlay(g,Number(t.dataset.id),false); }));
+  d.querySelectorAll(".ml-t .ml-more").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation();
+    const id=Number(b.dataset.mtrack); const it=_all.find(x=>String(x.id)===String(id));
+    _openCtx(b,[{label:"삭제함으로 보내기",danger:true,fn:()=>_trashIds([id], it?_disp(it):"곡")}]);
+  }));
 }
 
 function _bind(){
