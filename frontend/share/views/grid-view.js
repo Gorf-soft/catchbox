@@ -1211,7 +1211,8 @@ async function _mountLocal(container, state, params = {}) {
     _buildScrubber(container, list);
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
     //   자리 잡힘), 없으면 1회 fetch→캐시→렌더(첫 진입만 비동기). 메뉴 열 때마다 재fetch X.
-    if (_groupMode() === "taken") {
+    //   🔴 2026-06-13: 영상 메뉴는 사진 회상 카드 제외(어색) — 사진 메뉴에서만.
+    if (_groupMode() === "taken" && (getLocalFilter() || {}).type !== "video") {
       if (_highlightsCache !== null && _memoriesCache !== null) {
         _renderHighlights(container, _highlightsCache);
         if (_memoriesCache.length) _renderMemories(container, _memoriesCache);
@@ -1594,7 +1595,7 @@ export const gridView = {
       _buildSkeletonSections(_mounted, window._gridState);
       _setupSectionIO();
       _buildScrubber(_mounted, window._gridState);
-      if (_groupMode() === "taken") {
+      if (_groupMode() === "taken" && (getLocalFilter() || {}).type !== "video") {   // 영상 메뉴 회상 제외
         // 새 사진 도착 = 실제 변경 → 캐시 갱신(하이라이트는 지금 다시, 회상은 다음 진입 시).
         _memoriesCache = null;
         const cont = _mounted;

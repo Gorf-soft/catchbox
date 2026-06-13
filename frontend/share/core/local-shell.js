@@ -32,7 +32,7 @@ const NAV_TOP = [
 ];
 const NAV_GALLERY = [
   { id: "photo", ico: "📷", label: "사진", filter: { type: "media", view: "taken" } },   // 사진+영상, 촬영일 타임라인 (구글포토식, 2026-06-05)
-  { id: "video", ico: "🎬", label: "영상", type: "video" },
+  { id: "video", ico: "🎬", label: "영상", filter: { type: "video", view: "taken" } },   // 🎬 영상도 촬영일 날짜 타임라인 (사진과 동일·영상만, 2026-06-13)
   { id: "audio", ico: "🎵", label: "음악", type: "audio", list: true },
   { id: "doc",   ico: "📄", label: "문서", type: "doc",   list: true },
 ];
