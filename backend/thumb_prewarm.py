@@ -25,13 +25,15 @@ logger = logging.getLogger("catchbox.thumb")
 _THUMB_PREWARM_LOCK = threading.Lock()
 
 
-def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=None) -> int:
-    """그리드 썸네일/영상 포스터를 added 내림차순으로 1패스 사전 생성. 반환 = 새로 만든 수."""
+def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=None,
+                      idle_check=None) -> int:
+    """그리드 썸네일/영상 포스터를 added 내림차순으로 1패스 사전 생성. 반환 = 새로 만든 수.
+    🔴 idle_check(): False(사용자 활동 중)면 양보·대기 → 스크롤 on-demand 와 디스크 경합 회피 (P0-3)."""
     if not _THUMB_PREWARM_LOCK.acquire(blocking=False):
         logger.debug("[thumb] prewarm already running — skip duplicate")
         return 0
     try:
-        return _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check)
+        return _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idle_check)
     except Exception:
         logger.debug("[thumb] prewarm error", exc_info=True)
         return 0
@@ -39,7 +41,7 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
         _THUMB_PREWARM_LOCK.release()
 
 
-def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check) -> int:
+def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idle_check=None) -> int:
     cache_dir = Path(data_dir) / "hub_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     from backend.api_share import _generate_image_thumb, _thumb_webp_path, _IMAGE_THUMB_MAX_W
@@ -64,6 +66,11 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check) -> 
             if stop_check and stop_check():
                 return made
             time.sleep(1.0)
+        # 🔴 P0-3: 사용자 활동 중(스크롤·탐색)이면 양보 — idle 될 때까지 대기 (on-demand 와 경합 회피).
+        while idle_check and not idle_check():
+            if stop_check and stop_check():
+                return made
+            time.sleep(0.5)
         try:
             iid = it["id"]
             typ = it.get("type")

@@ -1581,7 +1581,9 @@ def create_app():
                     #   ④HEVC 클립(가장 무거움). 한 스레드 순차 실행 = 디스크 경합 없음. 파일당 1회·다음
                     #   실행부턴 재작업 0(exif_scanned 마커)·생성 시만 양보·전송중 대기·종료 시 중단.
                     _stop = lambda: app_state.shutdown_event.is_set()
-                    try:   # ① 사진 EXIF — 촬영일/해상도 (타임라인 정렬 enabler, 가벼움)
+                    from backend.api_main import is_idle as _is_idle   # 🔴 P0-3: 사용자 활동 중 양보
+                    _idle = lambda: _is_idle(app_state)
+                    try:   # ① 사진 EXIF — 촬영일/해상도 (타임라인 정렬 enabler, 가벼움, idle 무관 계속)
                         from backend.exif_backfill import run_exif_backfill
                         run_exif_backfill(hi, types=("photo",), stop_check=_stop)
                     except Exception:
@@ -1593,12 +1595,13 @@ def create_app():
                             hi, app_state.data_dir,
                             stop_check=_stop,
                             arrival_check=lambda: arrival_in_progress(app_state),
+                            idle_check=_idle,
                         )
                     except Exception:
                         logger.debug("[thumb] prewarm error", exc_info=True)
                     try:   # ③ 영상/오디오 EXIF — mpv probe + head/tail 읽기 (무거움, 정렬 후순위)
                         from backend.exif_backfill import run_exif_backfill
-                        run_exif_backfill(hi, types=("video", "audio"), stop_check=_stop)
+                        run_exif_backfill(hi, types=("video", "audio"), stop_check=_stop, idle_check=_idle)
                     except Exception:
                         logger.debug("[exif] av backfill error", exc_info=True)
                     try:   # ④ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
@@ -1607,6 +1610,7 @@ def create_app():
                         run_preview_pregen(
                             hi, app_state.data_dir,
                             arrival_check=lambda: arrival_in_progress(app_state),
+                            idle_check=_idle,
                         )
                     except Exception:
                         logger.debug("[preview] pregen error", exc_info=True)

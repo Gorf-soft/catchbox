@@ -15,6 +15,7 @@ import hashlib
 import logging
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -180,6 +181,27 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
             except Exception:
                 pass
     return {"ok": True, "saved": saved}
+
+
+# 🔴 2026-06-13 P0-3: idle 게이트. 사용자가 스크롤/탐색 중(썸네일·목록 요청 빈발)이면 무거운
+#   배치(썸네일 prewarm·영상/오디오 EXIF·HEVC 클립)를 양보·일시정지, 손 떼면(idle) 재개.
+#   사진 EXIF(가볍고 정렬에 필수)는 idle 무관 계속. _serve_thumb·skeleton 핸들러가 활동 시각 갱신.
+_UI_IDLE_SECONDS = 10.0
+
+
+def _mark_ui_activity(state) -> None:
+    try:
+        state._last_ui_activity = time.monotonic()
+    except Exception:
+        pass
+
+
+def is_idle(state) -> bool:
+    """최근 UI 활동(썸네일/목록 요청)이 _UI_IDLE_SECONDS 초 이상 없으면 idle=True(무거운 배치 OK)."""
+    try:
+        return (time.monotonic() - getattr(state, "_last_ui_activity", 0.0)) >= _UI_IDLE_SECONDS
+    except Exception:
+        return True
 
 
 def _folder_guard_reason(path) -> "str | None":
@@ -454,6 +476,8 @@ async def main_photo_skeleton(
     """가상 타임라인 뼈대 — 현재 필터의 _전체_ 항목을 초경량으로(id/type/w/h/날짜/duration).
     프론트가 이걸로 날짜 섹션 높이를 미리 계산해 전체 스크롤 길이를 확정(연도 스크럽 점프용).
     썸네일은 id 기반이라 path 불필요 → 1만 장도 수백 KB."""
+    try: _mark_ui_activity(request.app.state.app_state)   # P0-3: 탐색 활동 = idle 아님
+    except Exception: pass
     idx = _get_index(request)
     types = _resolve_types(type)
     only_hidden = (view == "trash")
@@ -624,6 +648,8 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     """item 행 → 썸네일 응답 (사진/영상). /main 과 /box 게스트가 공유.
     원본 없으면 404 — 뷰어 철학 "원본 없으면 안 보여줌". 영상=ffmpeg 첫프레임 포스터.
     local=True(/main, PC 허브 디스크직결) → 큰 프리뷰 / False(/box 게스트·모바일) → 작은 프리뷰."""
+    try: _mark_ui_activity(request.app.state.app_state)   # P0-3: 썸네일 요청 = 탐색 중(idle 아님)
+    except Exception: pass
     iid = it["id"]
     abs_path = Path(it["path"])
     if not abs_path.is_file():
@@ -1877,20 +1903,21 @@ async def main_rescan(request: Request):
         from backend.api_mobile_chat import arrival_in_progress
         _arr = lambda: arrival_in_progress(_ast)
         _stop = lambda: _ast.shutdown_event.is_set()
+        _idle = lambda: is_idle(_ast)   # 🔴 P0-3: 사용자 활동 중이면 무거운 배치 양보
         added = (after != before)
         def _maintenance():
-            # 🔴 2026-06-13 P0-2: 병렬 3스레드 → _직렬화_(디스크 경합 제거) + 사진 EXIF 우선.
-            #   ①사진EXIF(촬영일/치수=정렬 enabler) → ②썸네일(보이는 화면) → ③영상/오디오EXIF
-            #   (mpv probe, 무거움) → ④HEVC 클립(가장 무거움). 한 워커 스레드에서 순차.
+            # 🔴 2026-06-13 P0-2/P0-3: 병렬 3스레드 → _직렬화_ + 사진 EXIF 우선 + idle 게이트.
+            #   ①사진EXIF(촬영일/치수=정렬, idle 무관 계속) → ②썸네일 → ③영상/오디오EXIF →
+            #   ④HEVC 클립. ②③④는 사용자 활동 중이면 idle 될 때까지 양보(스크롤 경합 회피).
             try:
                 from backend.exif_backfill import run_exif_backfill, run_preview_pregen
                 from backend.thumb_prewarm import run_thumb_prewarm
-                run_exif_backfill(idx, types=("photo",), stop_check=_stop)          # ① 사진 촬영일/치수
+                run_exif_backfill(idx, types=("photo",), stop_check=_stop)          # ① 사진 (idle 무관)
                 if added:
-                    run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr)  # ② 썸네일
-                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop)  # ③ 영상/오디오 메타
+                    run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle)  # ②
+                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop, idle_check=_idle)  # ③ 영상/오디오
                 if added:
-                    run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr)      # ④ HEVC 클립
+                    run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ④ HEVC 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
         # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).

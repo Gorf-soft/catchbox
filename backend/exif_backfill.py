@@ -999,11 +999,13 @@ def extract_audio_meta(path: Path) -> dict:
 
 
 def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
-                      batch_pause: float = 0.4, types=None) -> int:
+                      batch_pause: float = 0.4, types=None, idle_check=None) -> int:
     """exif_scanned=0 사진/영상/오디오를 배치로 처리. 파일당 1회 EXIF → set_exif(DB 캐시).
 
     stop_check(): True 반환 시 즉시 중단 (종료 시그널 등). 반환 = 처리한 항목 수.
     🔴 types=("photo",) 식으로 타입 한정 가능 (사진 우선 패스 → 영상/오디오 패스 분리, 2026-06-13).
+    🔴 idle_check(): False(사용자 활동 중)면 양보·대기 (P0-3). 사진패스엔 미전달=항상 실행(가벼움·정렬 필수),
+       영상/오디오패스에만 전달(mpv probe 무거움 → 사용 중엔 양보).
     """
     try:
         pending = hub_index.count_pending_exif(types)
@@ -1016,12 +1018,12 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
         logger.info("[exif] backfill already running — skip duplicate (pending=%s)", pending)
         return 0
     try:
-        return _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types)
+        return _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types, idle_check)
     finally:
         _BACKFILL_RUN_LOCK.release()
 
 
-def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types=None) -> int:
+def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types=None, idle_check=None) -> int:
     logger.info("[exif] backfill start (pending=%s)", pending)
     total = 0
     while True:
@@ -1039,6 +1041,11 @@ def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending,
             if stop_check and stop_check():
                 logger.info("[exif] backfill stopped (processed=%d)", total)
                 return total
+            # 🔴 P0-3: 사용자 활동 중이면 양보 (영상/오디오 probe 무거움). 사진패스는 idle_check=None → 계속.
+            while idle_check and not idle_check():
+                if stop_check and stop_check():
+                    return total
+                time.sleep(0.5)
             try:
                 t = it.get("type")
                 if t == "video":
@@ -1127,22 +1134,23 @@ def run_video_pretranscode(hub_index, *, stop_check=None, arrival_check=None) ->
     return done
 
 
-def run_preview_pregen(hub_index, data_dir, *, arrival_check=None) -> int:
+def run_preview_pregen(hub_index, data_dir, *, arrival_check=None, idle_check=None) -> int:
     """🔴 HEVC 영상의 480p 5초 _미리보기 클립_ 을 백그라운드 순차 사전생성 (2026-06-06).
     → 격자 hover 시 0초 캐시 히트(변환 대기 없음). h264 는 raw 라 불필요(생성 안 함).
     경량(480p ultrafast ~1MB) + 낮은 우선순위 + 사용자 hover 변환 양보 + 전송 중 대기 +
     종료 시 즉시 중단. 이미 캐시된 건 skip → 보통 새 영상만 처리(증분).
+    🔴 idle_check(): False(사용자 활동 중)면 양보·대기 (P0-3 — 클립 인코딩이 가장 무거움).
     🔴 단일 실행 보장(_PREGEN_RUN_LOCK) — 동시 호출되면 _하나만_ 돌고 나머지는 즉시 skip."""
     if not _PREGEN_RUN_LOCK.acquire(blocking=False):
         logger.debug("[preview] pregen already running — skip")
         return 0
     try:
-        return _run_preview_pregen_inner(hub_index, data_dir, arrival_check=arrival_check)
+        return _run_preview_pregen_inner(hub_index, data_dir, arrival_check=arrival_check, idle_check=idle_check)
     finally:
         _PREGEN_RUN_LOCK.release()
 
 
-def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None) -> int:
+def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_check=None) -> int:
     try:
         from backend.api_main import (
             pregen_preview_clip, _hub_video_cache_path, pregen_stopped, _HUB_TC,
@@ -1190,6 +1198,11 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None) -> int
             if pregen_stopped():
                 return done
             time.sleep(2.0); waited += 2
+        # 🔴 P0-3: 사용자 활동 중(스크롤·탐색)이면 양보 — idle 될 때까지 대기 (클립 인코딩 가장 무거움).
+        while idle_check and not idle_check():
+            if pregen_stopped():
+                return done
+            time.sleep(0.5)
         # 사용자 hover 변환 진행 중이면 양보 (인터랙션 우선, 최대 ~15s)
         waited = 0.0
         while _HUB_TC.get("proc") is not None and waited < 15:
