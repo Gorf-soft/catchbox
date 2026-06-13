@@ -1804,19 +1804,26 @@ async def main_rescan(request: Request):
     idx = _get_index(request)
     from backend.hub_scan import scan_source, app_base_skip_for
     before = idx.count_items(include_hidden=True)
-    scanned = removed = 0
     sources = idx.get_sources()
-    for s in sources:
-        try:
-            if not Path(s["path"]).is_dir():
-                continue
-            # user 소스면 CatchBox 앱폴더 제외 (기본소스와 이중소유 방지). 2026-06-02
-            r = scan_source(idx, s["id"], s["path"],
-                            skip_subtree=app_base_skip_for(s["path"]))
-            scanned += r.get("scanned", 0)
-            removed += r.get("removed", 0)
-        except Exception as e:
-            logger.debug("rescan source %s failed: %s", s.get("id"), e)
+
+    # 🔴 2026-06-13 P0-1: os.scandir+stat walk 를 _스레드로_ 분리 → uvicorn 단일 이벤트 루프
+    #   블로킹 제거. 대형 소스(C:\ 등) walk 중에도 /main/list·thumb·채팅 등 다른 API 가 응답.
+    #   (DB 쓰기는 hub_index._conn 의 lock 으로 직렬화 — 스레드 안전. 배치커밋만 짧게 점유.)
+    def _do_rescan():
+        sc = rm = 0
+        for s in sources:
+            try:
+                if not Path(s["path"]).is_dir():
+                    continue
+                # user 소스면 CatchBox 앱폴더 제외 (기본소스와 이중소유 방지). 2026-06-02
+                r = scan_source(idx, s["id"], s["path"],
+                                skip_subtree=app_base_skip_for(s["path"]))
+                sc += r.get("scanned", 0)
+                rm += r.get("removed", 0)
+            except Exception as e:
+                logger.debug("rescan source %s failed: %s", s.get("id"), e)
+        return sc, rm
+    scanned, removed = await asyncio.to_thread(_do_rescan)
     after = idx.count_items(include_hidden=True)
     # 🔴 Bug2 (2026-06-05): 새 사진의 EXIF(촬영일·해상도·GPS·장비) + 미리보기/썸네일 사전생성.
     #   ⚠️ 2026-06-10 핵심 수정: 예전엔 exif 백필을 _await_ 했다 → 폴더 대량전송(수천 장) 시
@@ -1904,7 +1911,8 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
 
     from backend.hub_scan import add_and_scan
     try:
-        r = add_and_scan(idx, path)
+        # 🔴 2026-06-13 P0-1: add+scan(폴더 walk)을 스레드로 → 등록 중에도 이벤트 루프 안 막힘.
+        r = await asyncio.to_thread(add_and_scan, idx, path)
     except NotADirectoryError:
         return JSONResponse({"ok": False, "error": "not_a_dir"}, status_code=400)
     except Exception as e:
