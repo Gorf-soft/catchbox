@@ -136,6 +136,29 @@ begin
   end;
 end;
 
+// 📊 광고 효율 측정 — 자체 측정서버 uninstall 핑(POST JSON).
+//    install_id / base URL 은 _앱_ 이 실행 중 HKCU\Software\CatchBox 에 미러해 둔 값을 사용
+//    (InstallId, TrackBase). base 미설정/앱 미실행 PC 는 값이 없어 자동으로 건너뜀.
+//    ts 는 0 으로 보냄 → 서버가 _수신 시각_ 으로 기록(언인스톨 시각 정밀도는 비핵심,
+//    DLL(_time64) 외부의존을 피해 인스톨러 안정성 우선).
+procedure SendTrackPing(BaseUrl, Endpoint, JsonBody: String);
+var
+  WinHttpReq: Variant;
+begin
+  try
+    if BaseUrl = '' then Exit;
+    if Copy(BaseUrl, Length(BaseUrl), 1) = '/' then
+      BaseUrl := Copy(BaseUrl, 1, Length(BaseUrl) - 1);
+    WinHttpReq := CreateOleObject('WinHttp.WinHttpRequest.5.1');
+    WinHttpReq.Open('POST', BaseUrl + Endpoint, False);
+    WinHttpReq.SetRequestHeader('Content-Type', 'application/json');
+    WinHttpReq.SetTimeouts(5000, 5000, 5000, 5000);
+    WinHttpReq.Send(JsonBody);
+  except
+    // 측정 실패가 언인스톨을 막지 않음 — 무시
+  end;
+end;
+
 function InitializeSetup: Boolean;
 var
   ErrorCode: Integer;
@@ -195,9 +218,21 @@ end;
 // 삭제 카운터 전송 및 레지스트리 정리
 // ============================================================
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  TrackBase, InstallId: String;
 begin
   if CurUninstallStep = usUninstall then
+  begin
     SendCounterRequest('{#CounterBase}&type=uninstall');
+    // 📊 자체 측정서버 uninstall 핑 (앱이 registry 에 남긴 InstallId/TrackBase). registry 정리(usPostUninstall) _전_ 에 읽음.
+    TrackBase := '';
+    InstallId := '';
+    RegQueryStringValue(HKEY_CURRENT_USER, 'Software\{#MyAppNameEng}', 'TrackBase', TrackBase);
+    RegQueryStringValue(HKEY_CURRENT_USER, 'Software\{#MyAppNameEng}', 'InstallId', InstallId);
+    if (TrackBase <> '') and (InstallId <> '') then
+      SendTrackPing(TrackBase, '/track/uninstall',
+        '{"install_id":"' + InstallId + '","ts":0}');
+  end;
 
   if CurUninstallStep = usPostUninstall then
   begin

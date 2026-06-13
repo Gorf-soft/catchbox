@@ -1507,6 +1507,15 @@ def create_app():
         except Exception:
             app_state._main_loop = None
 
+        # 📊 광고 효율 측정 — install_id + 생애주기 핑(install/first_run/live). 비차단(자체 스레드+재시도 큐).
+        #   base URL(config 'tracking_base_url') 미설정이면 install_id 발급·미러만 하고 핑은 보류.
+        try:
+            from backend import tracking as _tracking
+            from backend.updater import CURRENT_VERSION as _CBX_VER
+            _tracking.init(app_state.data_dir, app_state.config, _CBX_VER)
+        except Exception:
+            logger.debug("[tracking] init 호출 실패(무시)", exc_info=True)
+
         # ── V5 (2026-04-26): per-user 토큰 + access keys 모델 ────────
         # 부팅 시점에 1회 마이그레이션 (catchbox_shares.json → catchbox_share.json),
         # 그 후 ShareStoreV5 싱글톤 생성. 동기 처리 — 매우 빠름 (수~수십 ms).
