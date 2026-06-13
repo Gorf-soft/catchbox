@@ -2852,7 +2852,8 @@
     </div>
 
     <!-- hidden inputs -->
-    <input type="file" id="fileInputGallery" accept="image/*,video/*" multiple hidden />
+    <!-- 🔴 2026-06-13: accept 제거 — iOS Safari HEIC→JPEG 선택-시점 변환 회피(아이폰 대량전송 지연 진범). 원본 패스스루. -->
+    <input type="file" id="fileInputGallery" multiple hidden />
     <!-- 2026-05-31: accept="*/*" 실험 → 효과 없음 (안드로이드가 그래도 작업 선택 띄움).
          웹 input 으로 파일앱 직행 = OS 한계 (네이티브 앱만 가능). 원복. -->
     <input type="file" id="fileInputFile" multiple hidden />

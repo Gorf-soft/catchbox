@@ -1133,7 +1133,10 @@
   </div>
 
   <!-- Hidden file inputs — user gesture context 유지용 -->
-  <input type="file" id="hero-input-quick" accept="image/*,video/*" multiple hidden />
+  <!-- 🔴 2026-06-13: accept 제거 — iOS Safari 가 accept="image/*" 면 사진첩 선택 즉시 HEIC→JPEG
+       _변환_ 을 강제(13mini 100장 = 5~10분 지연 진범). accept 없으면 원본 HEIC 패스스루(수 초).
+       캐치박스는 HEIC 원본 OS 네이티브 재생(변환 금지)이라 원본 전송이 정합. -->
+  <input type="file" id="hero-input-quick" multiple hidden />
   <input type="file" id="hero-input-bulk" multiple hidden />
   <!-- 2026-05-31: 폴더 보내기 — webkitdirectory (폴더 통째 선택). -->
   <input type="file" id="hero-input-folder" webkitdirectory multiple hidden />
