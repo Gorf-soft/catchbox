@@ -131,12 +131,20 @@ def shutdown_transcodes() -> None:
         pass
 
 
-def _creation_flags() -> int:
-    """Windows: CREATE_NO_WINDOW — 자식 콘솔 깜빡임 방지."""
+_BELOW_NORMAL_PRIORITY_CLASS = 0x00004000  # Windows: 배치 ffmpeg 을 UI 아래 우선순위로
+
+
+def _creation_flags(low_priority: bool = False) -> int:
+    """Windows: CREATE_NO_WINDOW — 자식 콘솔 깜빡임 방지.
+    🔴 2026-06-13 P1-6: low_priority=True 면 BELOW_NORMAL 추가 → _배치_ ffmpeg(백그라운드
+       전체변환 등)이 OS 스케줄러에서 UI 에 CPU 양보. 인터랙티브(hover·풀스크린)는 False(정상)."""
     try:
         import os
         if os.name == "nt":
-            return 0x08000000
+            flags = 0x08000000
+            if low_priority:
+                flags |= _BELOW_NORMAL_PRIORITY_CLASS
+            return flags
     except Exception:
         pass
     return 0
@@ -318,7 +326,7 @@ def _transcode_to_h264(ffmpeg: str, src: Path, dst: Path) -> bool:
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
-            timeout=600, creationflags=_creation_flags(),
+            timeout=600, creationflags=_creation_flags(low_priority=True),  # 🔴 P1-6: 배치 전체변환 = UI 양보
         )
         if proc.returncode != 0:
             logger.warning("[video] transcode rc=%d err=%s", proc.returncode, (proc.stderr or "")[:200])
