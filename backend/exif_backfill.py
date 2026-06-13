@@ -999,13 +999,14 @@ def extract_audio_meta(path: Path) -> dict:
 
 
 def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
-                      batch_pause: float = 0.4) -> int:
-    """exif_scanned=0 사진을 배치로 처리. 파일당 1회 EXIF → set_exif(DB 캐시).
+                      batch_pause: float = 0.4, types=None) -> int:
+    """exif_scanned=0 사진/영상/오디오를 배치로 처리. 파일당 1회 EXIF → set_exif(DB 캐시).
 
     stop_check(): True 반환 시 즉시 중단 (종료 시그널 등). 반환 = 처리한 항목 수.
+    🔴 types=("photo",) 식으로 타입 한정 가능 (사진 우선 패스 → 영상/오디오 패스 분리, 2026-06-13).
     """
     try:
-        pending = hub_index.count_pending_exif()
+        pending = hub_index.count_pending_exif(types)
     except Exception:
         pending = -1
     if pending == 0:
@@ -1015,12 +1016,12 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
         logger.info("[exif] backfill already running — skip duplicate (pending=%s)", pending)
         return 0
     try:
-        return _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending)
+        return _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types)
     finally:
         _BACKFILL_RUN_LOCK.release()
 
 
-def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending) -> int:
+def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types=None) -> int:
     logger.info("[exif] backfill start (pending=%s)", pending)
     total = 0
     while True:
@@ -1028,7 +1029,7 @@ def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending)
             logger.info("[exif] backfill stopped (processed=%d)", total)
             return total
         try:
-            rows = hub_index.items_pending_exif(batch)
+            rows = hub_index.items_pending_exif(batch, types)
         except Exception:
             logger.debug("[exif] pending query failed", exc_info=True)
             break

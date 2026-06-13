@@ -1835,33 +1835,27 @@ async def main_rescan(request: Request):
     try:
         _ast = request.app.state.app_state
         from backend.api_mobile_chat import arrival_in_progress
-        def _kick_heavy():
+        _arr = lambda: arrival_in_progress(_ast)
+        _stop = lambda: _ast.shutdown_event.is_set()
+        added = (after != before)
+        def _maintenance():
+            # 🔴 2026-06-13 P0-2: 병렬 3스레드 → _직렬화_(디스크 경합 제거) + 사진 EXIF 우선.
+            #   ①사진EXIF(촬영일/치수=정렬 enabler) → ②썸네일(보이는 화면) → ③영상/오디오EXIF
+            #   (mpv probe, 무거움) → ④HEVC 클립(가장 무거움). 한 워커 스레드에서 순차.
             try:
-                # EXIF 백필 (촬영일/해상도/GPS) — 보류 항목만, 락으로 중복 skip
-                from backend.exif_backfill import run_exif_backfill
-                threading.Thread(target=run_exif_backfill, args=(idx,),
-                                 name="exif-backfill-rescan", daemon=True).start()
-                # 새 항목이 실제로 추가됐을 때만 영상 미리보기 + 썸네일 prewarm
-                if after != before:
-                    from backend.exif_backfill import run_preview_pregen
-                    threading.Thread(
-                        target=run_preview_pregen,
-                        args=(idx, _ast.data_dir),
-                        kwargs={"arrival_check": lambda: arrival_in_progress(_ast)},
-                        name="preview-pregen-rescan", daemon=True,
-                    ).start()
-                    from backend.thumb_prewarm import run_thumb_prewarm
-                    threading.Thread(
-                        target=run_thumb_prewarm,
-                        args=(idx, _ast.data_dir),
-                        kwargs={"stop_check": lambda: _ast.shutdown_event.is_set(),
-                                "arrival_check": lambda: arrival_in_progress(_ast)},
-                        name="thumb-prewarm-rescan", daemon=True,
-                    ).start()
+                from backend.exif_backfill import run_exif_backfill, run_preview_pregen
+                from backend.thumb_prewarm import run_thumb_prewarm
+                run_exif_backfill(idx, types=("photo",), stop_check=_stop)          # ① 사진 촬영일/치수
+                if added:
+                    run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr)  # ② 썸네일
+                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop)  # ③ 영상/오디오 메타
+                if added:
+                    run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr)      # ④ HEVC 클립
             except Exception:
-                logger.debug("[rescan] heavy kick failed", exc_info=True)
-        # 그리드 첫 페인트 확보 후 무거운 작업 시작 (CPU 폭주가 첫 페인트를 굶기지 않게)
-        threading.Timer(3.0, _kick_heavy).start()
+                logger.debug("[rescan] maintenance failed", exc_info=True)
+        # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
+        threading.Timer(3.0, lambda: threading.Thread(
+            target=_maintenance, name="hub-maintenance-rescan", daemon=True).start()).start()
     except Exception:
         logger.debug("[rescan] exif/pregen skipped", exc_info=True)
     return {

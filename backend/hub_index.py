@@ -663,15 +663,18 @@ class HubIndex:
             """, (taken_at, width, height, duration, item_id))
 
     # ── EXIF 후작업 백필 (촬영일 타임라인 + GPS, DB 캐시) ─────────
-    def items_pending_exif(self, limit: int = 150) -> list[dict]:
-        """메타 아직 안 읽은 사진·영상 (exif_scanned=0). 최근 추가순 = 볼 가능성 높은 것부터.
-        🔴 영상도 포함 (2026-06-05): ffprobe 로 촬영일(creation_time)·해상도·길이 추출."""
+    def items_pending_exif(self, limit: int = 150, types=None) -> list[dict]:
+        """메타 아직 안 읽은 사진·영상·오디오 (exif_scanned=0). 최근 추가순 = 볼 가능성 높은 것부터.
+        🔴 영상도 포함 (2026-06-05): ffprobe 로 촬영일(creation_time)·해상도·길이 추출.
+        🔴 types= 지정 시 그 타입만 (사진 우선 패스 → 영상/오디오 패스 분리용, 2026-06-13)."""
+        types = tuple(types) if types else ("photo", "video", "audio")
+        ph = ",".join("?" * len(types))
         with self._conn() as c:
             rows = c.execute(
-                "SELECT id, path, type FROM items "
-                "WHERE type IN ('photo','video','audio') AND COALESCE(exif_scanned, 0) = 0 "
-                "ORDER BY added_at DESC, id DESC LIMIT ?",
-                (int(limit),),
+                f"SELECT id, path, type FROM items "
+                f"WHERE type IN ({ph}) AND COALESCE(exif_scanned, 0) = 0 "
+                f"ORDER BY added_at DESC, id DESC LIMIT ?",
+                (*types, int(limit)),
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -686,11 +689,14 @@ class HubIndex:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def count_pending_exif(self) -> int:
+    def count_pending_exif(self, types=None) -> int:
+        types = tuple(types) if types else ("photo", "video", "audio")
+        ph = ",".join("?" * len(types))
         with self._conn() as c:
             row = c.execute(
-                "SELECT COUNT(*) AS n FROM items "
-                "WHERE type IN ('photo','video','audio') AND COALESCE(exif_scanned, 0) = 0"
+                f"SELECT COUNT(*) AS n FROM items "
+                f"WHERE type IN ({ph}) AND COALESCE(exif_scanned, 0) = 0",
+                types,
             ).fetchone()
             return int(row["n"]) if row else 0
 

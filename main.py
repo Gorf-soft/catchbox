@@ -1575,18 +1575,33 @@ def create_app():
                             logger.info(f"[hub] boot scan #{s['id']} {s.get('label')}: {r}")
                         except Exception as e:
                             logger.warning(f"[hub] boot scan #{s['id']} failed: {e}")
-                    # 스캔 끝 → EXIF 촬영일/GPS 백필 (사진 타임라인 정렬 enabler, DB 1회 캐시).
-                    #   파일당 1회만 읽고 저장 → 다음 실행부턴 재작업 0. 새 파일만 추가 처리.
-                    try:
+                    # 🔴 2026-06-13 P0-2: 무거운 후작업 _직렬 + 우선순위 재정렬_. 옛 순서(EXIF전량→클립
+                    #   →썸네일)는 썸네일이 ~46분 뒤로 밀렸음. 새 순서: ①사진EXIF(촬영일/치수=정렬 enabler,
+                    #   가벼움) → ②썸네일(보이는 화면 즉시) → ③영상/오디오EXIF(mpv probe, 무거움) →
+                    #   ④HEVC 클립(가장 무거움). 한 스레드 순차 실행 = 디스크 경합 없음. 파일당 1회·다음
+                    #   실행부턴 재작업 0(exif_scanned 마커)·생성 시만 양보·전송중 대기·종료 시 중단.
+                    _stop = lambda: app_state.shutdown_event.is_set()
+                    try:   # ① 사진 EXIF — 촬영일/해상도 (타임라인 정렬 enabler, 가벼움)
                         from backend.exif_backfill import run_exif_backfill
-                        run_exif_backfill(hi)
+                        run_exif_backfill(hi, types=("photo",), stop_check=_stop)
                     except Exception:
-                        logger.debug("[exif] backfill error", exc_info=True)
-                    # 🔴 미리보기 클립 _사전 생성_ (2026-06-06): HEVC 480p 5초 클립을 백그라운드
-                    #   순차 생성 → 격자 hover 0초 캐시 히트. 경량(ultrafast ~1MB) + 낮은 우선순위 +
-                    #   hover 변환 양보 + 전송 중 대기 + 종료 시 kill(_kill_pregen). 이미 있으면 skip.
-                    #   (옛 전체변환 run_video_pretranscode 와 다름 — 그건 비활성 유지.)
-                    try:
+                        logger.debug("[exif] photo backfill error", exc_info=True)
+                    try:   # ② 그리드 썸네일 prewarm — 보이는 화면 즉시 (옛 맨끝 → 2순위)
+                        from backend.thumb_prewarm import run_thumb_prewarm
+                        from backend.api_mobile_chat import arrival_in_progress
+                        run_thumb_prewarm(
+                            hi, app_state.data_dir,
+                            stop_check=_stop,
+                            arrival_check=lambda: arrival_in_progress(app_state),
+                        )
+                    except Exception:
+                        logger.debug("[thumb] prewarm error", exc_info=True)
+                    try:   # ③ 영상/오디오 EXIF — mpv probe + head/tail 읽기 (무거움, 정렬 후순위)
+                        from backend.exif_backfill import run_exif_backfill
+                        run_exif_backfill(hi, types=("video", "audio"), stop_check=_stop)
+                    except Exception:
+                        logger.debug("[exif] av backfill error", exc_info=True)
+                    try:   # ④ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
                         from backend.exif_backfill import run_preview_pregen
                         from backend.api_mobile_chat import arrival_in_progress
                         run_preview_pregen(
@@ -1595,19 +1610,6 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[preview] pregen error", exc_info=True)
-                    # 🔴 그리드 썸네일 경량 prewarm (2026-06-08): 로컬 중심 속도 — 최근/사진/영상
-                    #   메뉴 첫 화면·스크롤을 즉시 캐시 히트로. added 순 1패스(같은 캐시라 3메뉴 커버),
-                    #   생성 시에만 양보, 전송 중 대기, 종료 시 중단. 1회 끝나면 멈춤(상시 감시 아님).
-                    try:
-                        from backend.thumb_prewarm import run_thumb_prewarm
-                        from backend.api_mobile_chat import arrival_in_progress
-                        run_thumb_prewarm(
-                            hi, app_state.data_dir,
-                            stop_check=lambda: app_state.shutdown_event.is_set(),
-                            arrival_check=lambda: arrival_in_progress(app_state),
-                        )
-                    except Exception:
-                        logger.debug("[thumb] prewarm error", exc_info=True)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th
