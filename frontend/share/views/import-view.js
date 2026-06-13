@@ -52,6 +52,8 @@ async function _pickFolder() {
     if (r && r.ok) { _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`); _goPhotos(); }
     else if (r && r.error === "inside_existing") _toast(`‘${r.label}’ 박스에 이미 포함된 폴더예요`);
     else if (r && r.error === "contains_existing") _toast(`이미 추가된 ‘${r.label}’ 를 포함하는 폴더예요`);
+    else if (r && r.error === "drive_root") _toast("드라이브 전체(C:\\)는 추가할 수 없어요 — 사진이 있는 폴더를 골라주세요");
+    else if (r && r.error === "system_folder") _toast("시스템 폴더(Windows·Program Files 등)는 추가할 수 없어요 — 사진 폴더를 골라주세요");
     else _toast(r && r.error === "not_a_dir" ? "폴더가 아니에요" : ("폴더 추가 실패: " + ((r && r.error) || "응답없음")));
   } catch (e) { console.warn("[import] addSource failed", e); _toast("폴더 추가 실패: " + (e && e.message || e)); }
 }

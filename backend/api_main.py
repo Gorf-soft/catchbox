@@ -182,6 +182,39 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
     return {"ok": True, "saved": saved}
 
 
+def _folder_guard_reason(path) -> "str | None":
+    """🔴 2026-06-13 A: 폴더 등록 가드. 차단 사유 문자열 반환(None=허용).
+    시스템 드라이브 루트(C:\\) + 시스템/프로그램 폴더(Windows/Program Files(x86)/ProgramData/
+    AppData/휴지통 등)는 사진 없이 수만~수십만 파일 → 통째 스캔 재앙(지인 C:\\ 통째등록 5시간 행).
+    🔴 프로그램 폴더는 파일이 가장 많아 _그 하위까지_ 차단(필요하면 다운로드 등으로 복사해 쓰면 됨,
+    사용자 결정 2026-06-13). 데이터 드라이브 루트(D:\\ 등)·일반 폴더는 허용. 원본 무접촉(path-only)."""
+    import os as _os
+    try:
+        p = Path(path).resolve()
+    except Exception:
+        return None
+    # 1) 드라이브 루트 — 시스템 드라이브(C:)면 차단, 데이터 드라이브(D: 등)는 허용.
+    if p.parent == p:
+        sysdrive = _os.environ.get("SystemDrive", "C:")
+        return "drive_root" if _os.path.normcase(p.drive) == _os.path.normcase(sysdrive) else None
+    # 2) 드라이브 루트 _직속_ 시스템/프로그램 폴더 + 그 _하위 전체_ (어느 드라이브든, 이름 기반).
+    #    parts = ('C:\\', 'Program Files', 'App', ...) → parts[1] 이 시스템 이름이면 차단.
+    _SYS_NAMES = {
+        "windows", "windows.old", "program files", "program files (x86)",
+        "programdata", "perflogs", "recovery", "$winreagent", "$sysreset",
+        "msocache", "config.msi", "$recycle.bin", "system volume information",
+    }
+    parts = p.parts
+    if len(parts) >= 2 and parts[1].lower() in _SYS_NAMES:
+        return "system_folder"
+    # 3) 사용자 AppData (앱 캐시·node_modules·설정 — 사진 없음, 파일 폭발).
+    appdata = _os.path.normcase(_os.path.normpath(str(Path.home() / "AppData")))
+    pn = _os.path.normcase(str(p))
+    if pn == appdata or pn.startswith(appdata + _os.sep):
+        return "system_folder"
+    return None
+
+
 @router.post("/main/drop-add")
 async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
     """OS 드래그앤드롭 추가 (pywebview 가 추출한 _실제 경로_).
@@ -205,6 +238,7 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
     failed = 0
     dup = 0       # 이미 추가된 동일 폴더 (재스캔만)
     nested = 0    # 이미 추가된 폴더의 상위/하위 (스킵)
+    blocked = 0   # 🔴 2026-06-13 A: C:\ 루트·시스템 폴더 (가드 차단)
     for raw in (paths or []):
         try:
             p = Path(str(raw))
@@ -213,6 +247,9 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
             continue
         try:
             if p.is_dir():
+                if _folder_guard_reason(str(p)):   # C:\ 루트·시스템 폴더 → 스킵 (스캔 재앙 방지)
+                    blocked += 1
+                    continue
                 new_norm = _os.path.normcase(_os.path.normpath(str(p)))
                 is_dup = False
                 skip = False
@@ -256,12 +293,15 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
         parts.append(f"{dup}개는 이미 추가된 폴더")
     if nested:
         parts.append(f"{nested}개는 이미 포함된 폴더")
+    if blocked:
+        parts.append(f"{blocked}개는 시스템 폴더라 제외(C:\\ 전체·Windows 등)")
     if failed:
         parts.append(f"{failed}개 실패")
     message = " · ".join(parts) if parts else "추가할 항목이 없어요"
 
     return {"ok": True, "folders": folders, "files": files,
-            "dup": dup, "nested": nested, "failed": failed, "message": message}
+            "dup": dup, "nested": nested, "blocked": blocked,
+            "failed": failed, "message": message}
 
 
 @router.post("/main/paste-image")
@@ -1894,6 +1934,11 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
     """＋가져오기 → 폴더 추가 = add_source + 즉시 재귀 스캔 (path-only, 원본 불변).
     pywebview pick_folder 가 준 _실제 경로_. 멱등(이미 등록된 폴더면 기존 id). (Phase D-2d)"""
     idx = _get_index(request)
+
+    # 🔴 2026-06-13 A: 폴더 가드 — C:\ 루트·시스템 폴더는 사진 없이 수만 파일 → 통째 스캔 재앙 차단.
+    _guard = _folder_guard_reason(path)
+    if _guard:
+        return JSONResponse({"ok": False, "error": _guard}, status_code=400)
 
     # 🔴 중첩 출처 방지 (2026-06-02): 이미 등록된 폴더의 _하위/상위_ 면 거부.
     #   파일은 source 1개만 가질 수 있고(path UNIQUE) 부모는 재귀 스캔하므로,
