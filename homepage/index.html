@@ -326,7 +326,7 @@
         <a href="#speed">빠릅니다</a>
         <a href="#faq">다됩니다</a>
       </nav>
-      <a class="nav-cta" href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-conversion="download-nav">무료 다운로드</a>
+      <a class="nav-cta cbx-download" href="/download" data-conversion="download-nav">무료 다운로드</a>
     </div>
   </header>
 
@@ -338,7 +338,7 @@
           <h1 id="hero-title">폰 용량 때문에<br><span class="primary">돈 쓰지 마세요</span><br>1분이면 해결돼요</h1>
           <p class="search-line">캐치박스가 1초당 100장씩 컴퓨터로 옮겨 드릴께요.</p>
           <p class="lead">비싼 폰으로 바꾸거나 매달 클라우드 요금 낼 필요 없어요. 폰 사진을 내 PC로 딸각 한번으로 옮기세요.</p>
-          <a id="cta-download" class="btn" href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-conversion="download-hero">
+          <a id="cta-download" class="btn cbx-download" href="/download" data-conversion="download-hero">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -413,7 +413,7 @@
         </div>
 
         <div class="center-cta">
-          <a class="btn" href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-conversion="download-after-steps">
+          <a class="btn cbx-download" href="/download" data-conversion="download-after-steps">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -484,7 +484,7 @@
       <div class="wrap">
         <h2 id="closing-title">쉽고 빠른 폰 사진 백업</h2>
 
-        <a class="btn" href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-conversion="download-closing">
+        <a class="btn cbx-download" href="/download" data-conversion="download-closing">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
@@ -510,7 +510,7 @@
   </footer>
 
   <div class="sticky-download" aria-label="모바일 다운로드 버튼">
-    <a class="btn" href="https://github.com/Gorf-soft/CatchBox/releases/latest/download/CatchBox_Installer.exe" data-conversion="download-sticky">
+    <a class="btn cbx-download" href="/download" data-conversion="download-sticky">
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
@@ -537,6 +537,27 @@
         gtag('event', 'conversion', { 'send_to': 'AW-18229930676/8MRlCKLI67wcELTV2vRD' });
       });
     });
+  </script>
+
+  <script>
+    // item-4 (2026-06-14): 광고 파라미터 → /click 토큰 발급 → 다운로드 버튼(.cbx-download)을
+    //   /download?ct=토큰 으로 업그레이드(키워드 귀속). 실패해도 다운로드는 됨(/download = 토큰없이 오가닉).
+    (async function () {
+      const p = new URLSearchParams(location.search);
+      const body = {
+        channel: p.get('ch') || (p.get('gclid') ? 'google' : (p.get('NaPm') ? 'naver' : '')),
+        keyword: p.get('kw') || '',
+        adgroup: p.get('ag') || '',
+        gclid:   p.get('gclid') || '',
+        napm:    p.get('NaPm') || '',
+        extra:   location.search
+      };
+      try {
+        const r = await fetch('/click', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const { token } = await r.json();
+        if (token) document.querySelectorAll('a.cbx-download').forEach(a => { a.href = '/download?ct=' + encodeURIComponent(token); });
+      } catch (e) { /* fail-open: 토큰 없어도 다운로드는 됨(귀속만 폴백) */ }
+    })();
   </script>
 </body>
 </html>

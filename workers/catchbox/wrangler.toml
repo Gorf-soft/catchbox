@@ -42,3 +42,9 @@ id = "05b1a8ba170244dabb9f0bf03f584e61"
 [[kv_namespaces]]
 binding = "OG_META"
 id = "62198eff867e47e6967f2270a23771a4"
+
+# R2 — item-4 다운로드 스텁(서명본 1개). /download 가 Content-Disposition 으로 파일명만 토큰 붙여 내림.
+#   R2 egress 무료 = 다운로드 대역폭 $0. (2026-06-14)
+[[r2_buckets]]
+binding = "STUB"
+bucket_name = "catchbox-downloads"

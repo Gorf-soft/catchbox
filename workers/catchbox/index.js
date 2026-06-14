@@ -293,6 +293,37 @@ export default {
       return new Response('Not found', { status: 404 });
     }
 
+    // ── item-4 다운로드 (2026-06-14) ─────────────────────────────────
+    // 항상 켜진 CF + R2(egress 무료)로 다운로드 — NAS 다운타임에도 다운로드 안 끊김(광고비 보호).
+    // (1) GET /download?ct=토큰 → R2 스텁(서명본 1개)을 'CatchBox_Setup_<토큰>.exe' 로 rename 해 내림.
+    //     파일 수정/재서명 0 — 헤더(Content-Disposition)로 파일명만 토큰 붙여 바꿈 = 평판 유지.
+    if (pathname === '/download') {
+      const token = (url.searchParams.get('ct') || '').replace(/[^A-Za-z0-9\-]/g, '').slice(0, 40);
+      const obj = await env.STUB.get('CatchBox_Setup.exe');
+      if (!obj) return new Response('stub not found', { status: 404 });
+      const fname = token ? `CatchBox_Setup_${token}.exe` : 'CatchBox_Setup.exe';
+      return new Response(obj.body, {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${fname}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+    // (2) POST /click → NAS 로 프록시(토큰 발급+키워드 매핑은 NAS 저장). same-origin → CORS 불필요.
+    if (pathname === '/click') {
+      const body = method === 'POST' ? await request.text() : '{}';
+      const resp = await fetch('https://police.synology.me:8443/click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      return new Response(await resp.text(), {
+        status: resp.status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     // (apex `/` 홈페이지 + 모든 정적 자산 = 맨 아래 catch-all 에서 Pages 로 프록시.
     //   동적 라우트(register/og-meta/og-image/album/box/probe)를 _먼저_ 매칭한 뒤 폴백.)
 
