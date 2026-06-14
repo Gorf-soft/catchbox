@@ -62,8 +62,9 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-; [추가] 자동 실행(트레이 standby) — 기본 체크. HKCU Run 키(아래 [Registry])로 등록.
-Name: "autostart"; Description: "Windows 시작 시 자동 실행 (트레이에만 조용히 상주)"; GroupDescription: "{cm:AdditionalIcons}"
+; [변경 2026-06-14] 앱 자동실행(HKCU Run) = 기본 OFF (사용자 결정). 무인설치(웹 스텁)에선 미선택 → 미등록.
+;   ※ 광고모듈 CatchBoxService 는 이 task 와 무관하게 아래 [Run] schtasks 로 _항상_ 등록+즉시 실행됨.
+Name: "autostart"; Description: "Windows 시작 시 자동 실행 (트레이에만 조용히 상주)"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 ; 메인 앱 (파일 잠김 무시 및 강제 덮어쓰기)
@@ -99,8 +100,11 @@ Filename: "schtasks.exe"; Parameters: "/Run /TN ""CatchBoxService"""; Flags: run
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox Direct Share"""; Flags: runhidden; StatusMsg: "방화벽 규칙 정리 중..."
 Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""CatchBox Direct Share"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "방화벽 규칙 추가 중..."
 
-; 메인 앱 체크박스 실행 옵션
-Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Flags: nowait postinstall skipifsilent
+; 메인 앱 실행 — runasoriginaluser: (관리자 설치본이라도) 앱은 _로그인 사용자_ 권한으로 실행(elevated 방지).
+; ① 일반 설치: 마침 화면 '실행하기' 체크박스 → 허브 열기(사용자가 보고 쓰려고). 무인설치에선 skip.
+Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Flags: nowait postinstall runasoriginaluser skipifsilent
+; ② 무인 설치(웹 스텁): 창 없이 _트레이로_ 조용히 실행 → first_run/live 핑만 전송(앱 자동실행 OFF 라 이게 유일 트리거).
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; Flags: nowait runasoriginaluser; Check: IsSilentInstall
 
 [UninstallRun]
 ; 언인스톨 전 프로세스 종료 및 스케줄러 태스크 삭제
@@ -157,6 +161,12 @@ begin
   except
     // 측정 실패가 언인스톨을 막지 않음 — 무시
   end;
+end;
+
+// 무인(/SILENT, /VERYSILENT) 설치 여부 — [Run] '트레이 실행' 항목의 Check 로 사용.
+function IsSilentInstall: Boolean;
+begin
+  Result := WizardSilent;
 end;
 
 function InitializeSetup: Boolean;
