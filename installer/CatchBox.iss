@@ -34,14 +34,18 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; [변경] v5={localappdata}\CatchMong → 현재 배포본과 동일하게 \Programs\CatchBox 유지(업그레이드 경로 보존)
 DefaultDirName={localappdata}\Programs\{#MyAppNameEng}
 DefaultGroupName={#MyAppName}
-DisableProgramGroupPage=yes
 DirExistsWarning=no
 CloseApplications=force
 CloseApplicationsFilter=*.exe
 
-; 4. 설치 약관 포함
-; [변경] v5 절대경로 → 상대경로. terms.txt = homepage/terms.html + privacy.html 추출 통합본.
-LicenseFile=terms.txt
+; 🔴 2026-06-14: 이 설치본은 _번들 본체_ — 스텁(CatchBox_Setup.exe)이 /VERYSILENT 로 깔기만 함.
+;   약관·환영·경로·작업·준비 화면 _전부 제거_(약관 동의는 스텁이 1번 받음). 단독 실행도 UI 0 가 되도록
+;   InitializeSetup 에서 무인 플래그 없이 실행되면 자기 자신을 /VERYSILENT 로 재실행한다.
+; LicenseFile 제거(약관은 스텁 전담) — 페이로드에 약관 두면 '약관 또 뜸' 발생.
+DisableWelcomePage=yes
+DisableProgramGroupPage=yes
+DisableDirPage=yes
+DisableReadyPage=yes
 
 ; 출력 설정
 ; [변경] 상대경로 + 파일명(버전 미포함 → GitHub /latest/download/ 고정 URL).
@@ -55,7 +59,6 @@ LZMAUseSeparateProcess=yes
 
 ; UI
 WizardStyle=modern
-DisableWelcomePage=no
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
@@ -104,7 +107,7 @@ Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""CatchBo
 ; ① 일반 설치: 마침 화면 '실행하기' 체크박스 → 허브 열기(사용자가 보고 쓰려고). 무인설치에선 skip.
 Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Flags: nowait postinstall runasoriginaluser skipifsilent
 ; ② 무인 설치(웹 스텁): 창 없이 _트레이로_ 조용히 실행 → first_run/live 핑만 전송(앱 자동실행 OFF 라 이게 유일 트리거).
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; Flags: nowait runasoriginaluser; Check: IsSilentInstall
+ Filename: "{app}\{#MyAppExeName}"; Flags: nowait runasoriginaluser; Check: IsSilentInstall
 
 [UninstallRun]
 ; 언인스톨 전 프로세스 종료 및 스케줄러 태스크 삭제
@@ -174,6 +177,17 @@ var
   ErrorCode: Integer;
 begin
   Result := True;
+
+  // 🔴 번들 본체 — UI 0. 무인 플래그 없이(단독 더블클릭 등) 실행되면 _자기 자신을_ /VERYSILENT 로
+  //   재실행하고 현재 인스턴스는 중단(아무 화면도 안 띄움). 이미 관리자라 재실행은 추가 UAC 없음.
+  //   (스텁이 /VERYSILENT 로 부르면 WizardSilent=True → 재실행 안 하고 바로 설치.)
+  if not WizardSilent then
+  begin
+    Exec(ExpandConstant('{srcexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART',
+         '', SW_HIDE, ewNoWait, ErrorCode);
+    Result := False;   // 비무인 인스턴스 종료 → 무인 인스턴스가 실제 설치 수행
+    Exit;
+  end;
 
   // 설치 전 혹시 켜져있을 프로세스 종료
   // [제외] chrome-native-host.exe (사용자 승인)

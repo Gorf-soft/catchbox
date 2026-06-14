@@ -175,3 +175,10 @@ begin
   if (CurStep = ssInstall) and (ClickToken <> '') then
     RegWriteStringValue(HKEY_CURRENT_USER, 'Software\CatchBox', 'ClickToken', ClickToken);
 end;
+
+// 약관 페이지 진입 시 '동의합니다'를 기본 선택(사용자는 [다음]만 누르면 됨).
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpLicense then
+    WizardForm.LicenseAcceptedRadio.Checked := True;
+end;
