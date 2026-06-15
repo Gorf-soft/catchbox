@@ -569,10 +569,13 @@ class HubIndex:
             return [dict(r) for r in rows]
 
     def places_map(self) -> dict:
-        """place_key → 지명(name). 격자 날짜헤더 라벨용 (작음 = distinct place_key 수)."""
+        """place_key → 지명. 격자 날짜헤더 라벨용 — _상세(detail: 시 구 동)_ 우선, 없으면 name.
+        (타일 그룹은 도시(name) 단위 유지, 헤더만 구·동까지. 2026-06-16 사용자 요청)."""
         with self._conn() as c:
-            rows = c.execute("SELECT place_key, name FROM places WHERE name IS NOT NULL").fetchall()
-            return {r["place_key"]: r["name"] for r in rows}
+            rows = c.execute(
+                "SELECT place_key, COALESCE(detail, name) AS label FROM places WHERE name IS NOT NULL"
+            ).fetchall()
+            return {r["place_key"]: r["label"] for r in rows}
 
     # ── 공유박스 (2026-06-02) — 담기로 모은 가상 묶음 = 공유 단위 ──
     def create_share(self, key: str, name: str, item_ids: list, is_auto: bool = False) -> int:
