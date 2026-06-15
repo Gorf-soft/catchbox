@@ -529,6 +529,15 @@ class HubIndex:
                 "LIMIT ?", (int(limit),)).fetchall()
             return [r["place_key"] for r in rows]
 
+    def count_pending_places(self) -> int:
+        """아직 지명 캐시 안 된 place_key 수 (장소 화면 '정리 중 N곳' 표시용)."""
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT COUNT(*) FROM (SELECT DISTINCT place_key FROM items "
+                "WHERE place_key IS NOT NULL AND place_key != '' AND is_hidden=0 "
+                "  AND place_key NOT IN (SELECT place_key FROM places))").fetchone()
+            return int(row[0]) if row else 0
+
     def upsert_place(self, place_key: str, name, detail, full, status: str = "ok") -> None:
         with self._conn() as c:
             c.execute(

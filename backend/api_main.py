@@ -154,7 +154,11 @@ async def main_places(request: Request):
         "coverUrl": (f"/api/main/thumb?id={r['cover_item_id']}&size=preview"
                      if r.get("cover_item_id") else None),
     } for r in rows]
-    return {"ok": True, "places": places}
+    try:
+        pending = idx.count_pending_places()   # 아직 지명 정리 중인 장소 수
+    except Exception:
+        pending = 0
+    return {"ok": True, "places": places, "pending": pending}
 
 
 @router.get("/main/places-map")

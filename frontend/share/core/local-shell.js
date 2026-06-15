@@ -911,13 +911,13 @@ export function installLocalShell() {
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
     try { await _refreshStorageWidget(); } catch (_) {}       // 🔴 2026-06-16 버그fix: 도착 후 사이드바 카운트 갱신
     const f = getLocalFilter() || {};
-    // 🔴 도착 후엔 사진(촬영일)으로 — '최근' 메뉴 제거(2026-06-10, 사용자 결정).
-    //   토글 없이 사진 타임라인으로 착지. (과거 사진 전송 시 촬영일 위치로 들어가 흩어질 수 있음 — 감수.)
-    const onPhotoGrid = stateStore.get("view") === "grid" && f.view === "taken";
-    if (!onPhotoGrid) {
-      setLocalFilter({ type: "media", view: "taken" });
-      document.body.dataset.hubView = "taken";
-      _setActive("photo");
+    // 🔴 2026-06-16: 도착(전송 완료) 후 = '최근 추가'(added순)로 착지 — 방금 보낸 사진을 바로 확인·정리.
+    //   (옛 '촬영일'은 과거 사진이 타임라인에 흩어져 "안 왔나?" 혼란. 최근추가 메뉴 부활로 직관적 착지.)
+    const onRecentGrid = stateStore.get("view") === "grid" && f.view === "added";
+    if (!onRecentGrid) {
+      setLocalFilter({ type: "media", view: "added" });
+      document.body.dataset.hubView = "added";
+      _setActive("recent");
     }
     try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }  // 재로드 → 새 사진 위(DB 최신)
     window.scrollTo({ top: 0 });

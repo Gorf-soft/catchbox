@@ -30,6 +30,12 @@
         var heroQuick = document.getElementById("hero-input-quick");
         var heroBulk  = document.getElementById("hero-input-bulk");
         var heroFolder = document.getElementById("hero-input-folder");  // 2026-05-31 폴더 보내기
+        // 🔴 2026-06-16 버그fix: 사진 input accept 를 _플랫폼별_ 로. (둘 다 충족하는 정적 속성이 없어 JS 분기)
+        //   안드로이드: image/video → 사진첩 바로 열림(파일과 구분). iOS: accept 없음 → 원본 HEIC 패스스루
+        //   (accept="image/*" 면 선택 즉시 HEIC→JPEG _변환_ 강제 = 대량전송 분 단위 지연 진범). 파일/폴더는 무관.
+        var _cbxIsIOS = /iP(hone|od|ad)/.test(navigator.userAgent) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        if (heroQuick) heroQuick.accept = _cbxIsIOS ? "" : "image/*,video/*";
         // Phase 6-D3 (2026-05-24): DOM 구조 = share_files 의 sf-upload-modal 와 일치.
         //   변수명은 phone-send 호출처 호환 (upOv, upBar, upMeta, upSlots, upReport, upClose) 유지.
         //   추가: upBarWrap (indeterminate 클래스 토글용).

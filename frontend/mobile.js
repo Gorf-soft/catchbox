@@ -1779,6 +1779,11 @@
   var $chooserOverlay=document.getElementById("chooser-overlay");
   var $inputGallery=document.getElementById("fileInputGallery");
   var $inputFile=document.getElementById("fileInputFile");
+  // 🔴 2026-06-16 버그fix: 사진 input accept 플랫폼별 — 안드=사진첩 바로(image/video, 파일과 구분),
+  //   iOS=accept없음(원본 HEIC 패스스루, accept="image/*" 의 선택-시점 HEIC→JPEG 변환·지연 회피).
+  var _cbxIsIOS = /iP(hone|od|ad)/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if ($inputGallery) $inputGallery.accept = _cbxIsIOS ? "" : "image/*,video/*";
   function openChooser(){if($chooserOverlay){$chooserOverlay.classList.add("active");}}
   function closeChooser(){if($chooserOverlay)$chooserOverlay.classList.remove("active");}
   if($chooserOverlay)$chooserOverlay.addEventListener("click",function(e){if(e.target===$chooserOverlay)closeChooser();});
