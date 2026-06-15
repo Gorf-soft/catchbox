@@ -20,6 +20,9 @@ DEFAULT_CONFIG = {
     "notify_sound": True,             # 알림 사운드 on/off (notifications_enabled=True 일 때만 의미)
     "notify_toast": True,             # 토스트 팝업 on/off (notifications_enabled=True 일 때만 의미)
     "autostart_enabled": False,       # 윈도우 시작 시 자동실행 (기본: OFF)
+    # 2026-06-16: 설치 직후 허브를 비우지 않기 — 윈도우 기본 라이브러리(사진/동영상/음악/문서)를
+    #   _첫 실행 1회_ 허브 소스로 자동 등록(참조만, 복사 X). 사용자가 지우면 재추가 안 함(1회성 플래그).
+    "default_libraries_seeded": False,
     "direct_share_enabled": True,     # V4: 직결형 공유(LAN 링크) 활성화
     # v4.11.4 (2026-04-23): 수동 외부 주소. 사용자가 직접 공유기 포트포워딩 설정했을 때
     #   "175.207.47.120:45343" 또는 "my.ddns.net:45343" 형태로 저장. 빈 문자열이면 UPnP 자동.

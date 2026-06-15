@@ -64,13 +64,17 @@ export function justifiedLayout(items, options = {}) {
     if (ratioSum <= 0) return;
 
     let rowHeight;
+    // 🔴 2026-06-16 버그fix: rowHeight 가 maxRowHeight 로 _깎이면_ 자연폭이 containerWidth 를 못 채움
+    //   → 그런 행의 마지막 셀을 containerWidth 로 clamp 하면 가로로 쭉 늘어남(넓은 모니터 + 단독 와이드
+    //   사진에서 "한 장이 가로로 길게 찌그러짐"). max-cap 된 행은 폭 clamp 하지 말고 자연폭(좌측정렬).
+    let maxCapped = false;
     if (isLast) {
       // 마지막 row 는 justified 하지 않음 (작은 사진들이 화면 가득 늘어나지 않게)
       rowHeight = Math.min(maxRowHeight, Math.max(minRowHeight, targetRowHeight));
     } else {
       rowHeight = (containerWidth - totalGap) / ratioSum;
       // 좁은 열로 사진이 너무 크게 stretch 되는 케이스 제한
-      if (rowHeight > maxRowHeight) rowHeight = maxRowHeight;
+      if (rowHeight > maxRowHeight) { rowHeight = maxRowHeight; maxCapped = true; }
       if (rowHeight < minRowHeight) rowHeight = minRowHeight;
     }
 
@@ -85,7 +89,7 @@ export function justifiedLayout(items, options = {}) {
       const isLastInRow = idx === row.length - 1;
       const boxX = Math.round(x);
       // 허브(naturalLastRow) 의 마지막 row 만 자연 폭, 그 외엔 마지막 셀로 폭 정확히 채움.
-      const clampThisCell = isLastInRow && !(isLast && naturalLastRow);
+      const clampThisCell = isLastInRow && !(isLast && naturalLastRow) && !maxCapped;
       const w = clampThisCell
         ? Math.max(1, containerWidth - boxX)               // 폭 정확히 채움 (justified)
         : Math.round(rowHeight * ratioOf(entry.item));      // 자연 폭 (안 늘림)

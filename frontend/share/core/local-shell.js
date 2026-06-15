@@ -21,24 +21,30 @@ import { shareCart }     from "./share-cart.js";
 const COLLAPSE_KEY = "cbx_hub_collapsed";
 const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 
-// 사이드바 묶음 (2026-06-03 재구성, '최근' 메뉴 제거 2026-06-10):
-//   ① 워크플로우(가져오기/채팅)
-//   ② 갤러리(사진/영상/음악/문서) — 사진=촬영일 타임라인이 홈 격
-//   ③ 컬렉션(즐겨찾기/공유박스/내박스) — 공유박스가 내박스보다 위(중요도)
-//   ④ 하단: 여유공간(구름) 한 줄 + [설정][삭제함] 한 줄 (마이박스식)
-const NAV_TOP = [
-  { id: "import", ico: "🚀", label: "가져오기", view: "import" },   // 초고속 가져오기 = 로케트 (모바일 히어로 CTA와 통일, 2026-06-11). nav 필터로 무채색 렌더.
-  { id: "chat",   ico: "💬", label: "나에게 보내기", view: "chat" },
+// 사이드바 묶음 (🔴 2026-06-16 콘텐츠 우선 개편 — 개인 사진관 정체성):
+//   ① 가져오기(상단 단독, 다음 단계서 +버튼화) — 매일 안 쓰지만 발견성 위해 상단
+//   ② 갤러리(사진/영상/음악/문서) — 사진=촬영일 타임라인이 홈/기본착지 (앱의 얼굴)
+//   ③ 컬렉션(즐겨찾기/공유박스) — (장소는 빌드#4서 추가)
+//   ④ 하단 워크플로우(최근 추가 / 나에게 보내기=채팅) — 가끔 쓰는 고급기능 데모트
+//   ⑤ 바닥: 여유공간(구름) + [설정][내박스][삭제함] (마이박스식)
+const NAV_IMPORT = [
+  { id: "import", ico: "🚀", label: "가져오기", view: "import" },   // 폰QR+폴더·외장하드+드롭 (시트는 ①b). nav 필터로 무채색 렌더.
 ];
 const NAV_GALLERY = [
-  { id: "photo", ico: "📷", label: "사진", filter: { type: "media", view: "taken" } },   // 사진+영상, 촬영일 타임라인 (구글포토식, 2026-06-05)
+  { id: "photo", ico: "📷", label: "사진", filter: { type: "media", view: "taken" } },   // 사진+영상, 촬영일 타임라인 (구글포토식, 2026-06-05) = 홈
   { id: "video", ico: "🎬", label: "영상", filter: { type: "video", view: "taken" } },   // 🎬 영상도 촬영일 날짜 타임라인 (사진과 동일·영상만, 2026-06-13)
   { id: "audio", ico: "🎵", label: "음악", type: "audio", list: true },
   { id: "doc",   ico: "📄", label: "문서", type: "doc",   list: true },
 ];
 const NAV_COLLECT = [
+  { id: "places",   ico: "📍", label: "장소", view: "places", soon: true },   // GPS 도시 클러스터 — 빌드#4서 연결(지금은 준비중)
   { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true, type: "media" } },
   { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
+];
+// 하단 워크플로우 (최근 추가 = 방금 가져온 것 확인 / 채팅 = 고급기능 데모트, 2026-06-16)
+const NAV_BOTTOM = [
+  { id: "recent", ico: "🕘", label: "최근 추가", filter: { type: "media", view: "added" } },   // added_at 순 — 외장하드 정리 동선 입구
+  { id: "chat",   ico: "💬", label: "나에게 보내기", view: "chat" },
 ];
 // 하단 한 줄(설정/내박스/삭제함 — 네이버 마이박스식 3버튼, 2026-06-08)
 const BOTTOM_ROW = [
@@ -47,7 +53,7 @@ const BOTTOM_ROW = [
   { id: "trash",    ico: "🗑", label: "삭제함", filter: { view: "trash" } },
 ];
 // 전체 메뉴(이벤트 배선용 — import/settings 는 팝오버라 별도)
-const ALL_NAV = [...NAV_TOP, ...NAV_GALLERY, ...NAV_COLLECT, ...BOTTOM_ROW];
+const ALL_NAV = [...NAV_IMPORT, ...NAV_GALLERY, ...NAV_COLLECT, ...NAV_BOTTOM, ...BOTTOM_ROW];
 
 let _installed = false;
 
@@ -386,8 +392,8 @@ function _openEmptyChoice() {
         `<div class="cbx-empty-opt-d">원본 파일은 그대로 두고 캐치박스 목록에서만 숨깁니다.</div>` +
       `</button>` +
       `<button class="cbx-empty-opt cbx-empty-recycle" type="button">` +
-        `<div class="cbx-empty-opt-t">Windows 휴지통으로 이동</div>` +
-        `<div class="cbx-empty-opt-d">원본 파일을 휴지통으로 옮깁니다. 휴지통에서 복원하면 다시 표시됩니다.</div>` +
+        `<div class="cbx-empty-opt-t">원본 파일 삭제</div>` +
+        `<div class="cbx-empty-opt-d">PC는 Windows 휴지통으로(복구 가능), 외장하드는 영구 삭제됩니다.</div>` +
       `</button>` +
       `<div class="cbx-sm-acts"><button class="cbx-sm-cancel cbx-empty-cancel" type="button">취소</button></div>` +
     `</div>`;
@@ -407,26 +413,55 @@ function _openEmptyChoice() {
       _afterTrashRefresh();
     } catch (e) { _toast("처리 실패"); }
   });
-  // ② Windows 휴지통으로 이동 (원본 이동 → 2차 강한 확인)
-  m.querySelector(".cbx-empty-recycle").addEventListener("click", () => {
+  // ② 원본 파일 삭제 — 드라이브별로 휴지통(NTFS) / 영구삭제(exFAT 외장하드) 자동 분기. (2026-06-16)
+  //    Windows 탐색기처럼: 휴지통 되는 곳은 "휴지통으로?", 안 되는 외장하드는 "복구불가 영구삭제?".
+  m.querySelector(".cbx-empty-recycle").addEventListener("click", async () => {
     close();
-    _confirmDialog({
-      title: "원본을 휴지통으로 옮길까요?",
-      body: `선택한 <b>원본 파일</b> ${n}개를 Windows 휴지통으로 옮깁니다.<br>` +
-        `휴지통에서 복원하면 원본이 다시 살아나 캐치박스에도 표시됩니다.<br>` +
-        `휴지통을 비우면 완전히 삭제됩니다.`,
-      okLabel: "휴지통으로 이동",
-      danger: true,
-      onOk: async () => {
-        try {
-          const r = await apiClient.bulkRecycle(ids);
-          shareCart.clear();
-          const moved = (r && r.count) || 0, failed = (r && r.failed) || 0;
-          _toast(failed ? `휴지통으로 ${moved}개 이동 (${failed}개 실패)` : `휴지통으로 옮겼어요 · ${moved}개`);
-          _afterTrashRefresh();
-        } catch (e) { _toast("휴지통 이동 실패"); }
-      },
-    });
+    let plan;
+    try { plan = await apiClient.deleteClassify(ids); }
+    catch (e) { _toast("삭제 준비 실패"); return; }
+    const rec = (plan && plan.recycle) || [];
+    const perm = (plan && plan.permanent) || [];
+    const drives = (plan && plan.permanentDrives) || [];
+
+    const finish = async () => {
+      try {
+        let moved = 0, failed = 0;
+        if (rec.length)  { const a = await apiClient.bulkRecycle(rec);          moved += (a && a.count) || 0; failed += (a && a.failed) || 0; }
+        if (perm.length) { const b = await apiClient.bulkDeletePermanent(perm); moved += (b && b.count) || 0; failed += (b && b.failed) || 0; }
+        shareCart.clear();
+        _toast(failed ? `${moved}개 삭제 (${failed}개 실패 — 권한/사용중)` : `${moved}개 삭제했어요`);
+        _afterTrashRefresh();
+      } catch (e) { _toast("삭제 실패"); }
+    };
+
+    if (perm.length && !rec.length) {
+      // 전부 외장하드(휴지통 없음) → 복구불가 영구삭제 단번 확인
+      _confirmDialog({
+        title: "복구 불가 — 영구 삭제할까요?",
+        body: `선택한 원본 ${perm.length}개는 <b>${drives.join(", ") || "외장하드"}</b>에 있어 ` +
+          `Windows 휴지통을 지원하지 않습니다.<br>` +
+          `<b style="color:#E5675C">바로 영구 삭제되며 복구할 수 없습니다.</b>`,
+        okLabel: "영구 삭제", danger: true, onOk: finish,
+      });
+    } else if (rec.length && !perm.length) {
+      // 전부 PC(NTFS) → 휴지통(복구 가능)
+      _confirmDialog({
+        title: "원본을 휴지통으로 옮길까요?",
+        body: `선택한 <b>원본 파일</b> ${rec.length}개를 Windows 휴지통으로 옮깁니다.<br>` +
+          `휴지통에서 복원하면 원본이 다시 살아나 캐치박스에도 표시됩니다.`,
+        okLabel: "휴지통으로 이동", danger: true, onOk: finish,
+      });
+    } else {
+      // 혼합 (PC + 외장하드)
+      _confirmDialog({
+        title: "원본 파일을 삭제할까요?",
+        body: `PC <b>${rec.length}개</b>는 Windows 휴지통으로(복구 가능),<br>` +
+          `외장하드(<b>${drives.join(", ")}</b>) <b>${perm.length}개</b>는 ` +
+          `<b style="color:#E5675C">영구 삭제(복구 불가)</b>됩니다.`,
+        okLabel: "삭제", danger: true, onOk: finish,
+      });
+    }
   });
 }
 
@@ -714,11 +749,13 @@ export function installLocalShell() {
   const nav = document.createElement("nav");
   nav.className = "cbx-nav";
   const _divider = () => { const d = document.createElement("div"); d.className = "cbx-divider"; return d; };
-  NAV_TOP.forEach(it => nav.appendChild(_navItem(it)));
+  NAV_IMPORT.forEach(it => nav.appendChild(_navItem(it)));
   nav.appendChild(_divider());
   NAV_GALLERY.forEach(it => nav.appendChild(_navItem(it)));
   nav.appendChild(_divider());
   NAV_COLLECT.forEach(it => nav.appendChild(_navItem(it)));
+  nav.appendChild(_divider());
+  NAV_BOTTOM.forEach(it => nav.appendChild(_navItem(it)));
 
   const spacer = document.createElement("div");
   spacer.className = "cbx-nav-spacer";
@@ -847,7 +884,10 @@ export function installLocalShell() {
       //   인덱싱돼도 '나에게 보내기'를 벗어나 최근으로 튀던 버그 fix. (채팅 첨부 = 라이브러리 도착 아님)
       //   nav active(동기 설정) + stateStore.view(비동기) 둘 다 확인 → 포커스 레이스 방지.
       const _chatActive = !!aside.querySelector('.cbx-nav-item[data-id="chat"]')?.classList.contains("is-active");
-      if (r && r.changed) { try { window.cbxInvalidateGridCache?.(); } catch (_) {} }  // 인덱스 변함 → 뷰 캐시 무효
+      if (r && r.changed) {
+        try { window.cbxInvalidateGridCache?.(); } catch (_) {}                 // 인덱스 변함 → 뷰 캐시 무효
+        try { await _refreshStorageWidget(); } catch (_) {}                      // 🔴 2026-06-16 버그fix: 삭제/추가 후 사이드바 카운트도 갱신
+      }
       if (r && r.changed && !document.querySelector(".fs-root")
           && !_chatActive && stateStore.get("view") !== "chat") {
         await viewRouter.switch("grid");
@@ -869,6 +909,7 @@ export function installLocalShell() {
   window.cbxArrivalFlush = async () => {
     try { await apiClient.rescan(); } catch (e) { /* 무시 */ }
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
+    try { await _refreshStorageWidget(); } catch (_) {}       // 🔴 2026-06-16 버그fix: 도착 후 사이드바 카운트 갱신
     const f = getLocalFilter() || {};
     // 🔴 도착 후엔 사진(촬영일)으로 — '최근' 메뉴 제거(2026-06-10, 사용자 결정).
     //   토글 없이 사진 타임라인으로 착지. (과거 사진 전송 시 촬영일 위치로 들어가 흩어질 수 있음 — 감수.)

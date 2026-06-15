@@ -293,6 +293,22 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // 🔴 삭제 전 분류 — 휴지통 가능(NTFS) vs 영구삭제만(exFAT 외장하드). (2026-06-16)
+  apiClient.deleteClassify = async (idsLike) => {
+    const r = await fetch("/api/main/delete-classify", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number) }),
+    });
+    return r.json();
+  };
+  // 🔴 영구 삭제 (복구 불가) — 휴지통 없는 드라이브 전용. 사용자 명시 확인 후만. (2026-06-16)
+  apiClient.bulkDeletePermanent = async (idsLike) => {
+    const r = await fetch("/api/main/bulk-delete-permanent", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: (idsLike || []).map(Number) }),
+    });
+    return r.json();
+  };
   apiClient.getItemInfo = async (id) => {
     const r = await fetch(`/api/main/info?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
     return r.json();

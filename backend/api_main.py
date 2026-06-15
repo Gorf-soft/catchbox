@@ -1872,6 +1872,48 @@ async def main_bulk_recycle(request: Request, ids: list = Body(..., embed=True))
     return {"ok": True, "count": len(moved), "failed": len(failed), "error": res.get("error")}
 
 
+@router.post("/main/delete-classify")
+async def main_delete_classify(request: Request, ids: list = Body(..., embed=True)):
+    """삭제 전 분류 — 각 파일이 휴지통 가능(NTFS)인지 영구삭제만 가능(exFAT 외장하드 등)인지.
+    프론트가 '휴지통으로?' vs '복구불가 영구삭제?' 올바른 확인문구를 띄우기 위함. (2026-06-16)"""
+    from backend import recycle as _recycle
+    idx = _get_index(request)
+    rows = idx.paths_for_ids(ids or [])
+    recycle_ids, permanent_ids, perm_drives = [], [], set()
+    for r in rows:
+        if _recycle.supports_recycle(r["path"]):
+            recycle_ids.append(r["id"])
+        else:
+            permanent_ids.append(r["id"])
+            d = Path(r["path"]).drive
+            if d:
+                perm_drives.add(d)
+    return {"ok": True, "recycle": recycle_ids, "permanent": permanent_ids,
+            "permanentDrives": sorted(perm_drives)}
+
+
+@router.post("/main/bulk-delete-permanent")
+async def main_bulk_delete_permanent(request: Request, ids: list = Body(..., embed=True)):
+    """🔴 영구 삭제 (os.remove, 복구 불가) — 휴지통 없는 드라이브(exFAT 외장하드 등) 전용.
+    사용자가 '영구삭제'를 _명시적으로 확인_ 했을 때만 프론트가 호출. 성공분만 행 정리. (2026-06-16)"""
+    from backend import recycle as _recycle
+    idx = _get_index(request)
+    rows = idx.paths_for_ids(ids or [])
+    if not rows:
+        return {"ok": True, "count": 0, "failed": 0}
+    paths = [r["path"] for r in rows]
+    res = _recycle.to_permanent_delete(paths)
+    moved = res.get("moved", [])
+    failed = res.get("failed", [])
+    if moved:
+        try:
+            idx.remove_items_by_paths(moved)   # 삭제된 파일 = 인덱스 행 제거
+        except Exception:
+            logger.warning("[delete] 행 정리 실패", exc_info=True)
+        _bump_audio_lib()
+    return {"ok": True, "count": len(moved), "failed": len(failed)}
+
+
 @router.get("/main/info")
 async def main_info(request: Request, id: int = Query(...)):
     """파일 정보 패널용 메타. DB 값 + 사진이면 _현재 1장만_ 파일 열어 EXIF/치수.

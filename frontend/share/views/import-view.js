@@ -73,10 +73,12 @@ export const importView = {
             <li><span class="iv-step-n">2</span><span class="iv-step-t">같은 Wi-Fi에서 위 QR 코드를 스캔하세요</span></li>
             <li><span class="iv-step-n">3</span><span class="iv-step-t">폰에서 가져올 사진 폴더를 선택하세요</span></li>
           </ol>
+          <div style="opacity:.55;font-size:13px;text-align:center;margin:18px 0 10px">— 또는 내 컴퓨터·외장하드에서 —</div>
           <div class="iv-folder-links" role="button" tabindex="0">
-            <span class="iv-folder-lead">내 컴퓨터에서 가져오기도 가능해요</span>
-            <span class="iv-folder-link">드래그 앤 드롭 또는 폴더 선택</span>
+            <span class="iv-folder-lead">📁 폴더·외장하드 추가</span>
+            <span class="iv-folder-link">PC·외장하드·노트북 사진을 복사 없이 그 자리에서 감상 — 클릭해 폴더 선택</span>
           </div>
+          <div style="opacity:.45;font-size:12px;text-align:center;margin-top:10px">또는 파일을 창 아무 곳에나 드래그 앤 드롭</div>
         </div>
       </div>`;
 

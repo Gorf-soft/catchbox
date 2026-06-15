@@ -1574,6 +1574,16 @@ def create_app():
             regd = register_default_sources(app_state._hub_index)
             logger.info(f"[hub] default sources registered: {len(regd)}")
 
+            # 🆕 2026-06-16: 설치 직후 1회 — 윈도우 기본 라이브러리(사진/동영상/음악/문서)를
+            #   허브 소스로 자동 등록(참조만). 아래 부팅 스캔이 그대로 인덱싱 → 설치 즉시 '내 사진관'.
+            try:
+                from backend.hub_sources import seed_library_sources
+                seeded = seed_library_sources(app_state._hub_index, app_state.config)
+                if seeded:
+                    logger.info(f"[hub] 기본 라이브러리 첫 등록: {[s['label'] for s in seeded]}")
+            except Exception as e:
+                logger.warning(f"[hub] 라이브러리 시드 실패: {e}")
+
             # 등록된 source 를 백그라운드 1회 스캔 → items 채우기.
             #   LAZY: 메타만(파일 안 엶, ~0.04s/수십개). UI 안 막게 데몬 스레드.
             #   증분: 이미 있는 파일 건너뜀, 사라진 파일 인덱스에서 제거.
