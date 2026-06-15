@@ -1598,6 +1598,10 @@ def create_app():
                             logger.info(f"[hub] boot scan #{s['id']} {s.get('label')}: {r}")
                         except Exception as e:
                             logger.warning(f"[hub] boot scan #{s['id']} failed: {e}")
+                    try:
+                        hi.mark_live_videos()   # 🆕 라이브포토 .mov 페어 숨김(정지컷만 표시)
+                    except Exception:
+                        logger.debug("[live] mark_live_videos 실패", exc_info=True)
                     # 🔴 2026-06-13 P0-2: 무거운 후작업 _직렬 + 우선순위 재정렬_. 옛 순서(EXIF전량→클립
                     #   →썸네일)는 썸네일이 ~46분 뒤로 밀렸음. 새 순서: ①사진EXIF(촬영일/치수=정렬 enabler,
                     #   가벼움) → ②썸네일(보이는 화면 즉시) → ③영상/오디오EXIF(mpv probe, 무거움) →

@@ -2016,6 +2016,10 @@ async def main_rescan(request: Request):
                 logger.debug("rescan source %s failed: %s", s.get("id"), e)
         return sc, rm
     scanned, removed = await asyncio.to_thread(_do_rescan)
+    try:
+        await asyncio.to_thread(idx.mark_live_videos)   # 🆕 라이브포토 .mov 페어 숨김(정지컷만)
+    except Exception:
+        logger.debug("[live] mark_live_videos 실패", exc_info=True)
     after = idx.count_items(include_hidden=True)
     # 🔴 Bug2 (2026-06-05): 새 사진의 EXIF(촬영일·해상도·GPS·장비) + 미리보기/썸네일 사전생성.
     #   ⚠️ 2026-06-10 핵심 수정: 예전엔 exif 백필을 _await_ 했다 → 폴더 대량전송(수천 장) 시

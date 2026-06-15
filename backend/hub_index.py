@@ -86,7 +86,7 @@ def _place_key(lat, lon):
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 17
+    SCHEMA_VERSION = 18
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -166,7 +166,8 @@ class HubIndex:
                     faces_count INTEGER,                  -- 임베드된 얼굴 영역 수(식별 아님) — '사람 있는' 렌즈
                     country     TEXT,                     -- 국가(삼성 MCC / GPS) — GPS 없어도 국가 단위 위치
                     lens_model  TEXT,                     -- 렌즈 모델(정보패널)
-                    is_slowmo   INTEGER NOT NULL DEFAULT 0   -- 슬로모 영상 플래그
+                    is_slowmo   INTEGER NOT NULL DEFAULT 0,  -- 슬로모 영상 플래그
+                    is_live_video INTEGER NOT NULL DEFAULT 0 -- 라이브포토 .mov(모션) = 격자/카운트서 제외(정지컷만)
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
@@ -424,6 +425,12 @@ class HubIndex:
                 logger.info("hub_index v17: reset %s photo/video for forensic meta re-scan", n)
             except Exception as e:
                 logger.debug("hub_index migrate v17 reset skip: %s", e)
+        if from_version < 18:
+            # 2026-06-16: 라이브포토 .mov(모션) 페어 = 격자/카운트서 제외(정지컷만). 컬럼만 추가, 마킹은 mark_live_videos().
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN is_live_video INTEGER NOT NULL DEFAULT 0")
+            except Exception as e:
+                logger.debug("hub_index migrate v18 add is_live_video skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -477,6 +484,26 @@ class HubIndex:
         with self._conn() as c:
             c.execute("UPDATE sources SET last_scanned_at=? WHERE id=?",
                       (int(time.time()), source_id))
+
+    def mark_live_videos(self) -> int:
+        """🆕 아이폰 라이브포토의 .mov(모션)를 페어 감지해 is_live_video=1 마킹 → 격자/카운트서 제외.
+        페어 = 같은 소스에 같은 파일명(확장자 제외)의 _사진_ 존재 (IMG_1234.HEIC + IMG_1234.MOV).
+        🔴 정지컷(사진)만 보이고 .mov 중복은 숨김(사용자 결정: 사진 우선). 한 번 마킹하면 증분(=0인 것만)."""
+        with self._conn() as c:
+            cur = c.execute("""
+                UPDATE items SET is_live_video = 1
+                WHERE type = 'video' AND lower(ext) = '.mov' AND COALESCE(is_live_video, 0) = 0
+                  AND EXISTS (
+                    SELECT 1 FROM items p
+                    WHERE p.source_id = items.source_id AND p.type = 'photo'
+                      AND lower(substr(p.filename, 1, length(p.filename) - length(p.ext)))
+                        = lower(substr(items.filename, 1, length(items.filename) - length(items.ext)))
+                  )
+            """)
+            n = cur.rowcount
+        if n:
+            logger.info("[live] 라이브포토 .mov 페어 %s개 격자서 숨김(정지컷만 표시)", n)
+        return n
 
     # ── 공유박스 (2026-06-02) — 담기로 모은 가상 묶음 = 공유 단위 ──
     def create_share(self, key: str, name: str, item_ids: list, is_auto: bool = False) -> int:
@@ -785,6 +812,8 @@ class HubIndex:
             params["hcut"] = int(time.time()) - 86400 * 30
         elif not include_hidden:
             where.append("is_hidden = 0")
+        if not only_hidden:
+            where.append("COALESCE(is_live_video, 0) = 0")   # 🆕 라이브포토 .mov 모션 제외(정지컷만)
         if types:
             marks = ",".join(f":t{i}" for i in range(len(types)))
             where.append(f"type IN ({marks})")
@@ -815,6 +844,8 @@ class HubIndex:
             params["hcut"] = int(time.time()) - 86400 * 30
         elif not include_hidden:
             where.append("is_hidden = 0")
+        if not only_hidden:
+            where.append("COALESCE(is_live_video, 0) = 0")   # 🆕 라이브포토 .mov 모션 제외(정지컷만)
         if types:
             marks = ",".join(f":t{i}" for i in range(len(types)))
             where.append(f"type IN ({marks})")
@@ -840,6 +871,8 @@ class HubIndex:
             params["hcut"] = int(time.time()) - 86400 * 30
         else:
             where.append("is_hidden = 0")
+        if not only_hidden:
+            where.append("COALESCE(is_live_video, 0) = 0")   # 🆕 라이브포토 .mov 모션 제외(정지컷만)
         if types:
             marks = ",".join(f":t{i}" for i in range(len(types)))
             where.append(f"type IN ({marks})")
