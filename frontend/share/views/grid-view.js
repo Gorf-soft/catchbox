@@ -79,12 +79,12 @@ const _SECCHK_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden
 const _SECCHK_ON_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-1.3 14.4L6.3 12l1.4-1.4 2.99 2.99 5.4-5.4 1.41 1.42-6.79 6.79z"/></svg>';
 
 // 날짜 섹션 헤더 마크업 — 로컬 허브면 원형 체크 동반(공유 게스트엔 미렌더).
-function _secHeadHtml(label) {
+function _secHeadHtml(label, place) {
   const chk = _isLocalHub()
     ? `<button class="gv-sec-check" type="button" aria-label="이 날 전체 선택" title="이 날 사진 전체 선택">${_SECCHK_SVG}</button>`
     : "";
   return `<div class="gv-sec-head">${chk}<span class="gv-sec-day">${_esc(label)}</span>` +
-    `<span class="gv-sec-loc"></span></div>`;
+    `<span class="gv-sec-loc">${place ? _esc(place) : ""}</span></div>`;
 }
 
 // 한 셀의 실제 photo id 들 — 버스트(묶음)면 멤버 _전체_ 펼침(100장 묶음 한방 삭제의 핵심).
@@ -159,6 +159,7 @@ let _packed = false;           // 🔴 구글식 패킹(촬영일 모드만) —
 let _sectionByEl = null;       // sec element → 섹션 객체
 let _scroller = null;          // 스크롤 컨테이너(null=뷰포트)
 let _scrubberEl = null;        // 연도/월 스크러버 레일
+let _placeMap = {};            // 📍 place_key → 지명 (날짜헤더 라벨용, 1회 로드)
 let _scrubberHideTimer = null;
 let _scrubMoveHandler = null;  // 우측 가장자리 hover 감지(레일 표시)
 let _scrubDragging = false;    // 드래그 중(자동 숨김 보류)
@@ -421,7 +422,7 @@ function _appendCells(container, token, key, photos, state) {
       lastSec.className = "gv-sec";
       lastSec.dataset.label = label;
       // .gv-sec-loc = 위치(장소) 자리 — 역지오코딩 도입 시 채움 (지금은 비어 렌더 0).
-      lastSec.innerHTML = _secHeadHtml(label) + `<div class="gv-sec-grid"></div>`;
+      lastSec.innerHTML = _secHeadHtml(label, _placeMap[p.placeKey]) + `<div class="gv-sec-grid"></div>`;
       gridEl.appendChild(lastSec);
       lastLabel = label;
     }
@@ -885,7 +886,7 @@ function _buildSkeletonSections(container, list) {
       curSec = document.createElement("div");
       curSec.className = "gv-sec";
       curSec.dataset.label = label;
-      curSec.innerHTML = _secHeadHtml(label) + `<div class="gv-sec-grid"></div>`;
+      curSec.innerHTML = _secHeadHtml(label, _placeMap[p.placeKey]) + `<div class="gv-sec-grid"></div>`;
       gridEl.appendChild(curSec);
       curLabel = label; curItems = []; curStart = i; curPlace = place;
     }
@@ -1185,6 +1186,7 @@ async function _mountLocal(container, state, params = {}) {
   let raw = [];
   try { raw = await apiClient.getSkeleton(); }
   catch (e) { console.warn("[grid] skeleton load failed", e); }
+  try { if (apiClient.getPlacesMap) _placeMap = await apiClient.getPlacesMap() || {}; } catch (_) {}
   // 연속촬영 묶음 = 커버 1장으로 접어서 격자/네비/스크럽 모두 동일 목록 사용(인덱스 정합).
   const list = _groupBursts(raw, _groupMode());
   window._gridState = list;

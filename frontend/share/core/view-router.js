@@ -48,6 +48,8 @@ export const viewRouter = {
       ({ trashView: viewModule } = await import("../views/trash-view.js"));
     } else if (viewName === "sharebox") {
       ({ shareBoxView: viewModule } = await import("../views/sharebox-view.js"));
+    } else if (viewName === "places") {
+      ({ placesView: viewModule } = await import("../views/places-view.js"));
     } else if (viewName === "import") {
       ({ importView: viewModule } = await import("../views/import-view.js"));
     } else if (viewName === "settings") {

@@ -21,7 +21,7 @@ let _installed = false;
 // 현재 사이드바 필터 (Phase D 셸이 setLocalFilter 로 갱신; 지금은 기본 photo).
 let _filter = { type: "media", view: "taken" };   // 📷사진 = 사진+영상, 촬영일 타임라인 (2026-06-05)
 export function setLocalFilter(f) {
-  _filter = Object.assign({ type: null, view: null, favorite: false, source: null }, f || {});
+  _filter = Object.assign({ type: null, view: null, favorite: false, source: null, place: null }, f || {});
 }
 export function getLocalFilter() { return _filter; }
 
@@ -107,6 +107,7 @@ export function installLocalAdapter() {
     u.searchParams.set("limit", String(opts.limit || 50));
     if (f.source != null) u.searchParams.set("source", String(f.source));
     if (f.view) u.searchParams.set("view", f.view);
+    if (f.place) u.searchParams.set("place", f.place);
     if (f.favorite) u.searchParams.set("favorite", "true");
     const r = await fetch(u.toString(), { cache: "no-store" });
     const j = await r.json();
@@ -141,6 +142,7 @@ export function installLocalAdapter() {
     if (f.type) u.searchParams.set("type", f.type);
     if (f.source != null) u.searchParams.set("source", String(f.source));
     if (f.view) u.searchParams.set("view", f.view);
+    if (f.place) u.searchParams.set("place", f.place);
     if (f.favorite) u.searchParams.set("favorite", "true");
     const r = await fetch(u.toString(), { cache: "no-store" });
     const j = await r.json();
@@ -177,6 +179,7 @@ export function installLocalAdapter() {
     if (f.type) u.searchParams.set("type", f.type);
     if (f.source != null) u.searchParams.set("source", String(f.source));
     if (f.view) u.searchParams.set("view", f.view);
+    if (f.place) u.searchParams.set("place", f.place);
     if (f.favorite) u.searchParams.set("favorite", "true");
     try {
       const r = await fetch(u.toString(), { cache: "no-store" });
@@ -292,6 +295,16 @@ export function installLocalAdapter() {
       body: JSON.stringify({ ids: (idsLike || []).map(Number) }),
     });
     return r.json();
+  };
+  // 📍 장소 타일 — 지명별 사진수 + 표지. (2026-06-16)
+  apiClient.getPlaces = async () => {
+    const r = await fetch("/api/main/places", { cache: "no-store" });
+    return r.json();
+  };
+  // 📍 place_key → 지명 맵 (격자 날짜헤더 라벨용). (2026-06-16)
+  apiClient.getPlacesMap = async () => {
+    try { const r = await fetch("/api/main/places-map", { cache: "no-store" }); const j = await r.json(); return (j && j.map) || {}; }
+    catch (_) { return {}; }
   };
   // 🔴 삭제 전 분류 — 휴지통 가능(NTFS) vs 영구삭제만(exFAT 외장하드). (2026-06-16)
   apiClient.deleteClassify = async (idsLike) => {

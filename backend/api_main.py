@@ -140,6 +140,33 @@ async def main_meta(request: Request):
     }
 
 
+@router.get("/main/places")
+async def main_places(request: Request):
+    """📍 장소 타일 — 지명별 사진수 + 표지. 역지오코딩 캐시(places) 기반."""
+    idx = _get_index(request)
+    try:
+        rows = idx.places_summary()
+    except Exception as e:
+        logger.error("main_places failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
+    places = [{
+        "name": r["name"], "count": r["count"],
+        "coverUrl": (f"/api/main/thumb?id={r['cover_item_id']}&size=preview"
+                     if r.get("cover_item_id") else None),
+    } for r in rows]
+    return {"ok": True, "places": places}
+
+
+@router.get("/main/places-map")
+async def main_places_map(request: Request):
+    """place_key → 지명 맵 (격자 날짜헤더 라벨용)."""
+    idx = _get_index(request)
+    try:
+        return {"ok": True, "map": idx.places_map()}
+    except Exception:
+        return {"ok": True, "map": {}}
+
+
 @router.post("/main/upload")
 async def main_upload(request: Request, files: list[UploadFile] = File(...)):
     """PC 온보딩/드래그앤드롭 업로드 — 파일을 받은파일함에 저장(사용자 _의도적_ 추가).
@@ -430,6 +457,7 @@ async def main_photos(
     source: Optional[int] = Query(None, description="출처 박스 id"),
     favorite: bool = Query(False),
     view: Optional[str] = Query(None, description="trash=삭제함 / recent=최근추가"),
+    place: Optional[str] = Query(None, description="📍장소(지명) 필터"),
     page: int = Query(1, ge=1),
     limit: int = Query(80, ge=1, le=500),
 ):
@@ -445,13 +473,13 @@ async def main_photos(
     try:
         items = idx.query_items(
             types=types, source_id=source, favorite=favorite,
-            only_hidden=only_hidden, order=order,
+            only_hidden=only_hidden, order=order, place_name=place,
             limit=limit + 1, offset=offset,   # +1 로 has_more 판정
         )
         has_more = len(items) > limit
         items = items[:limit]
         total = idx.count_items(types=types, source_id=source,
-                                favorite=favorite, only_hidden=only_hidden)
+                                favorite=favorite, only_hidden=only_hidden, place_name=place)
     except Exception as e:
         logger.error("main_photos query failed: %s", e, exc_info=True)
         return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
@@ -472,6 +500,7 @@ async def main_photo_skeleton(
     source: Optional[int] = Query(None),
     favorite: bool = Query(False),
     view: Optional[str] = Query(None),
+    place: Optional[str] = Query(None, description="📍장소(지명) 필터"),
 ):
     """가상 타임라인 뼈대 — 현재 필터의 _전체_ 항목을 초경량으로(id/type/w/h/날짜/duration).
     프론트가 이걸로 날짜 섹션 높이를 미리 계산해 전체 스크롤 길이를 확정(연도 스크럽 점프용).
@@ -484,7 +513,7 @@ async def main_photo_skeleton(
     order = "taken" if view == "taken" else "added"
     try:
         rows = idx.query_skeleton(types=types, source_id=source,
-                                  favorite=favorite, only_hidden=only_hidden, order=order)
+                                  favorite=favorite, only_hidden=only_hidden, order=order, place_name=place)
     except Exception as e:
         logger.error("photo_skeleton query failed: %s", e, exc_info=True)
         return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
@@ -1939,7 +1968,18 @@ async def main_info(request: Request, id: int = Query(...)):
         "takenAt": it.get("taken_at"),
         "addedAt": it.get("added_at"),
         "exists": exists,
+        "gpsLat": it.get("gps_lat"),     # 📍 지도 아웃링크용 (있을 때만)
+        "gpsLon": it.get("gps_lon"),
     }
+    # 📍 장소명 (역지오코딩 캐시) — 정보패널 표시
+    try:
+        pk = it.get("place_key")
+        if pk:
+            pl = idx.get_place(pk)
+            if pl and pl.get("name"):
+                info["place"] = pl.get("detail") or pl.get("name")
+    except Exception:
+        pass
     exif = {}
     if exists and it.get("type") == "photo":
         try:

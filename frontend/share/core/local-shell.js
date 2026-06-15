@@ -37,7 +37,7 @@ const NAV_GALLERY = [
   { id: "doc",   ico: "📄", label: "문서", type: "doc",   list: true },
 ];
 const NAV_COLLECT = [
-  { id: "places",   ico: "📍", label: "장소", view: "places", soon: true },   // GPS 도시 클러스터 — 빌드#4서 연결(지금은 준비중)
+  { id: "places",   ico: "📍", label: "장소", view: "places" },   // GPS 도시 클러스터(역지오코딩) — places-view
   { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true, type: "media" } },
   { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
 ];

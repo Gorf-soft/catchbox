@@ -1641,6 +1641,12 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[preview] pregen error", exc_info=True)
+                    try:   # ⑤ 장소 지명 역지오코딩 (place_key당 1회 캐시) — 설정 위치 ON 일 때만
+                        from backend.geocode_backfill import run_geocode_backfill
+                        run_geocode_backfill(hi, enabled=app_state.config.get("location_enabled", True),
+                                             stop_check=_stop)
+                    except Exception:
+                        logger.debug("[geocode] backfill error", exc_info=True)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th

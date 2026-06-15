@@ -205,6 +205,19 @@ class HubIndex:
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_share_items_share ON share_items(share_id)")
 
+            # ── 장소 지명 캐시 (2026-06-16): place_key(~1km 격자) → 한글 지명. 역지오코딩 1회 캐시. ──
+            #   🔴 좌표만 동의 하에 외부 조회(사진 원본 X). 한 번 받으면 오프라인 영속. additive=IF NOT EXISTS.
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS places (
+                    place_key   TEXT PRIMARY KEY,   -- "37.50,127.03"
+                    name        TEXT,               -- 타일/그룹 라벨 (서울특별시)
+                    detail      TEXT,               -- 헤더/정보 (서울특별시 강남구 역삼1동)
+                    full        TEXT,               -- 원문 display_name
+                    status      TEXT,               -- ok | empty | fail
+                    geocoded_at INTEGER
+                )
+            """)
+
             # ── 버전 기반 마이그레이션 (Q5: 이관 아니라 in-place) ──
             cur_v = c.execute("PRAGMA user_version").fetchone()[0]
             if cur_v == 0:
@@ -505,6 +518,53 @@ class HubIndex:
             logger.info("[live] 라이브포토 .mov 페어 %s개 격자서 숨김(정지컷만 표시)", n)
         return n
 
+    # ── 장소 지명 캐시 (2026-06-16) ──────────────────────────
+    def pending_place_keys(self, limit: int = 80) -> list:
+        """아직 지명 캐시 안 된 place_key (사진에 GPS 있는 것). 역지오코딩 대상."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT DISTINCT place_key FROM items "
+                "WHERE place_key IS NOT NULL AND place_key != '' AND is_hidden=0 "
+                "  AND place_key NOT IN (SELECT place_key FROM places) "
+                "LIMIT ?", (int(limit),)).fetchall()
+            return [r["place_key"] for r in rows]
+
+    def upsert_place(self, place_key: str, name, detail, full, status: str = "ok") -> None:
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO places (place_key, name, detail, full, status, geocoded_at) "
+                "VALUES (?,?,?,?,?,?) ON CONFLICT(place_key) DO UPDATE SET "
+                "name=excluded.name, detail=excluded.detail, full=excluded.full, "
+                "status=excluded.status, geocoded_at=excluded.geocoded_at",
+                (place_key, name, detail, full, status, int(time.time())))
+
+    def get_place(self, place_key: str):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM places WHERE place_key=?", (place_key,)).fetchone()
+            return dict(row) if row else None
+
+    def places_summary(self) -> list:
+        """장소 타일 — 지명별 사진수 + 표지(첫 item_id). 라이브포토 .mov·숨김 제외."""
+        with self._conn() as c:
+            rows = c.execute("""
+                SELECT pl.name AS name,
+                       COUNT(*) AS count,
+                       (SELECT i2.id FROM items i2 JOIN places p2 ON i2.place_key=p2.place_key
+                        WHERE p2.name = pl.name AND i2.is_hidden=0 AND COALESCE(i2.is_live_video,0)=0
+                        ORDER BY COALESCE(i2.taken_at,i2.mtime) DESC LIMIT 1) AS cover_item_id
+                FROM items i JOIN places pl ON i.place_key = pl.place_key
+                WHERE i.is_hidden=0 AND COALESCE(i.is_live_video,0)=0 AND pl.name IS NOT NULL
+                GROUP BY pl.name
+                ORDER BY count DESC
+            """).fetchall()
+            return [dict(r) for r in rows]
+
+    def places_map(self) -> dict:
+        """place_key → 지명(name). 격자 날짜헤더 라벨용 (작음 = distinct place_key 수)."""
+        with self._conn() as c:
+            rows = c.execute("SELECT place_key, name FROM places WHERE name IS NOT NULL").fetchall()
+            return {r["place_key"]: r["name"] for r in rows}
+
     # ── 공유박스 (2026-06-02) — 담기로 모은 가상 묶음 = 공유 단위 ──
     def create_share(self, key: str, name: str, item_ids: list, is_auto: bool = False) -> int:
         now = int(time.time())
@@ -795,7 +855,7 @@ class HubIndex:
     def query_items(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
                     favorite: bool = False, only_hidden: bool = False,
                     include_hidden: bool = False, order: str = "taken",
-                    limit: int = 50, offset: int = 0) -> list[dict]:
+                    limit: int = 50, offset: int = 0, place_name: Optional[str] = None) -> list[dict]:
         """메인 격자 조회.
         types        : ['photo'] 또는 ['video','audio'] 등. None=전체 타입.
         source_id    : 특정 출처 박스만.
@@ -824,6 +884,9 @@ class HubIndex:
             params["sid"] = source_id
         if favorite:
             where.append("is_favorite = 1")
+        if place_name:
+            where.append("place_key IN (SELECT place_key FROM places WHERE name = :placename)")
+            params["placename"] = place_name
 
         wsql = (" WHERE " + " AND ".join(where)) if where else ""
         order_col = "added_at" if order == "added" else "COALESCE(taken_at, mtime)"
@@ -837,7 +900,7 @@ class HubIndex:
 
     def count_items(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
                     favorite: bool = False, only_hidden: bool = False,
-                    include_hidden: bool = False) -> int:
+                    include_hidden: bool = False, place_name: Optional[str] = None) -> int:
         where, params = [], {}
         if only_hidden:
             where.append("is_hidden = 1 AND (hidden_at IS NULL OR hidden_at >= :hcut)")
@@ -856,13 +919,16 @@ class HubIndex:
             params["sid"] = source_id
         if favorite:
             where.append("is_favorite = 1")
+        if place_name:
+            where.append("place_key IN (SELECT place_key FROM places WHERE name = :placename)")
+            params["placename"] = place_name
         wsql = (" WHERE " + " AND ".join(where)) if where else ""
         with self._conn() as c:
             return int(c.execute(f"SELECT COUNT(*) FROM items{wsql}", params).fetchone()[0])
 
     def query_skeleton(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
                        favorite: bool = False, only_hidden: bool = False,
-                       order: str = "taken") -> list[dict]:
+                       order: str = "taken", place_name: Optional[str] = None) -> list[dict]:
         """가상 타임라인용 초경량 _전체_ 목록 — id/type/width/height/날짜/duration 만.
         썸네일이 id 기반이라 path 불필요 → 1만 장도 수백 KB. 정렬은 query_items 와 동일."""
         where, params = [], {}
@@ -883,6 +949,9 @@ class HubIndex:
             params["sid"] = source_id
         if favorite:
             where.append("is_favorite = 1")
+        if place_name:
+            where.append("place_key IN (SELECT place_key FROM places WHERE name = :placename)")
+            params["placename"] = place_name
         wsql = (" WHERE " + " AND ".join(where)) if where else ""
         # 라벨/그룹용 날짜(t)는 현재 그리드와 동일하게: taken 모드=raw taken_at
         #   (없으면 NULL→'날짜 미상'), added 모드=added_at. 정렬은 taken 모드에서

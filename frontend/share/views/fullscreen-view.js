@@ -1574,6 +1574,18 @@ async function _openInfoPanel(p) {
       row("ISO", exif.iso);
   }
 
+  // 📍 위치 — GPS 있으면 장소명 + 지도 아웃링크(네이버/구글, 사용자 선택). API 낭비 없이 검색 열기.
+  const _btnStyle = "padding:5px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;cursor:pointer;font-size:13px";
+  const hasGeo = info.gpsLat != null && info.gpsLon != null;
+  const geoHtml = hasGeo
+    ? `<div class="fs-info-sec">📍 위치</div>` +
+      row("장소", info.place || "") +
+      `<div class="fs-info-row"><div class="fs-info-v" style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">` +
+        `<button type="button" class="fs-map-btn" data-map="naver" data-lat="${info.gpsLat}" data-lon="${info.gpsLon}" style="${_btnStyle}">네이버 지도</button>` +
+        `<button type="button" class="fs-map-btn" data-map="google" data-lat="${info.gpsLat}" data-lon="${info.gpsLon}" style="${_btnStyle}">구글 지도</button>` +
+      `</div></div>`
+    : "";
+
   const bodyHtml = `
       ${row("파일명", info.filename)}
       ${row("종류", typeLabel)}
@@ -1584,6 +1596,7 @@ async function _openInfoPanel(p) {
       ${row("크기", _fmtBytes(info.size))}
       ${row("날짜", _fmtDate(info.takenAt))}
       ${info.exists === false ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f87171">원본 파일을 찾을 수 없어요</div></div>` : ""}
+      ${geoHtml}
       ${exifRows}`;
 
   // 이미 열려 있으면 내용만 교체(슬라이드 재생 X) — 탐색 중 갱신.
@@ -1616,6 +1629,16 @@ async function _openInfoPanel(p) {
     if (_mpvActive) _mpvSyncRect(true);   // 영상 다시 꽉 차게
   };
   panel.querySelector(".fs-info-close").addEventListener("click", _close);
+  // 📍 지도 버튼 — 위임(패널에 1회) 이라 내용 교체돼도 유지. 외부 브라우저로 좌표 검색 열기.
+  panel.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".fs-map-btn");
+    if (!b) return;
+    const lat = b.dataset.lat, lon = b.dataset.lon;
+    const url = b.dataset.map === "naver"
+      ? `https://map.naver.com/p/search/${lat},${lon}`
+      : `https://www.google.com/maps?q=${lat},${lon}`;
+    try { window.open(url, "_blank"); } catch (_) {}
+  });
 }
 
 // 2026-05-30 (3 AI 만장일치): Fullscreen API 호출 폐기.
