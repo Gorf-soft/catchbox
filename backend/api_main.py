@@ -288,6 +288,56 @@ def is_idle(state) -> bool:
         return True
 
 
+# 🔴 2026-06-16 (사용자 아이디어): 사용자가 _본_ 사진(격자 스크롤)의 2048 프리뷰를 _우선_ 굽기.
+#   prewarm 은 added 순이라 멀리 스크롤한 화면은 한참 뒤 → 본 것 먼저 구워야 '썸네일 보이면 프리뷰 있다'
+#   보장 + 오프라인 대비. 단일 워커(젠틀) + dedup. AVIF 인코딩이 GIL 풀어 스크롤 안 막음.
+import concurrent.futures as _cf_pv
+_PV_POOL = _cf_pv.ThreadPoolExecutor(max_workers=1, thread_name_prefix="cbx-pv")
+_PV_INFLIGHT: set = set()
+_PV_LOCK = threading.Lock()
+
+
+def _kick_preview_bake(cache_dir: Path, it: dict) -> None:
+    """격자 썸네일을 본 사진의 2048 프리뷰가 없으면 백그라운드 1워커로 굽기(논블로킹·dedup)."""
+    try:
+        if (it.get("type") != "photo"):
+            return
+        iid = it.get("id")
+        with _PV_LOCK:
+            if iid in _PV_INFLIGHT:
+                return
+            _PV_INFLIGHT.add(iid)
+    except Exception:
+        return
+
+    def _job():
+        try:
+            from backend.api_share import _generate_thumb_and_preview, _thumb_webp_path
+            abs_path = Path(it["path"])
+            if not abs_path.is_file():
+                return
+            ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
+            lossless = (ext == "png")
+            ll = ".ll" if lossless else ""
+            tp = _thumb_webp_path(cache_dir / f"{iid}.jpg")
+            if lossless:
+                tp = tp.with_name(tp.stem + ".ll" + tp.suffix)
+            pp = cache_dir / f"{iid}.pv2048{ll}.avif"
+            if pp.is_file() and pp.stat().st_size > 0:
+                return   # 이미 있음(prewarm/이전 클릭이 만듦)
+            _generate_thumb_and_preview(abs_path, tp, pp, lossless)   # 400 은 이미 있으면 skip, 2048 만 생성
+        except Exception:
+            logger.debug("[pv] kick bake skip", exc_info=True)
+        finally:
+            with _PV_LOCK:
+                _PV_INFLIGHT.discard(iid)
+    try:
+        _PV_POOL.submit(_job)
+    except Exception:
+        with _PV_LOCK:
+            _PV_INFLIGHT.discard(iid)
+
+
 def _folder_guard_reason(path) -> "str | None":
     """🔴 2026-06-13 A: 폴더 등록 가드. 차단 사유 문자열 반환(None=허용).
     시스템 드라이브 루트(C:\\) + 시스템/프로그램 폴더(Windows/Program Files(x86)/ProgramData/
@@ -853,6 +903,10 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target, use_lossless, force_quality)
     if not ok or not cache_path.is_file():
         return JSONResponse({"ok": False, "error": "thumb_failed"}, status_code=404)
+    # 🔴 격자 썸네일(비-preview)을 _본_ 사진 = 2048 프리뷰도 백그라운드 우선 굽기(논블로킹).
+    #   prewarm 보다 본 것 먼저 → '썸네일 보이면 프리뷰 있다' 보장 + 오프라인 대비. 로컬 hub 만.
+    if (not is_preview) and local:
+        _kick_preview_bake(cache_dir, it)
     return _serve_thumb_file(cache_path)
 
 
@@ -1240,17 +1294,10 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
     if it.get("type") != "video":
         return JSONResponse({"ok": False, "error": "not_video"}, status_code=400)
     src = Path(it["path"])
-    if not src.is_file():
-        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
 
-    from backend.api_share_video import _ffmpeg_paths
-    ffmpeg, _ = _ffmpeg_paths()
-    if not ffmpeg:
-        return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=503)
-
-    # 🔴 미리보기 클립(clip>0)만 캐시 — 작고(~1MB) 사전생성·재hover 재사용 가치 큼.
-    #   풀스크린 전체(clip=0, 감상용)는 _캐시 안 함_: ① 끝까지 봐야 저장돼 효용 낮음
-    #   ② tee 디스크쓰기 오버헤드 ③ 용량 폭증. 그냥 progressive 스트림(tee 없음).
+    # 🔴 2026-06-16: 미리보기 클립(clip>0) _캐시 히트면 원본 없어도_ 재생 (오프라인/게스트).
+    #   캐시 경로는 src _경로_ 기반(파일 내용 X)이라 외장하드 분리돼도 계산·조회 가능.
+    #   → src.is_file() 404 _전에_ 캐시 먼저 본다. 이미 구운 5초 클립은 분리 후에도 움직임.
     cache_tmp = cache_final = None
     if clip > 0:
         cache_dir = _hub_cache_dir(request) / "videos"
@@ -1267,6 +1314,17 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
                          "Cache-Control": "private, max-age=86400",
                          "X-CatchBox-Transcode": "clip"},
             )
+
+    # 여기부턴 _생성_ 필요 → 원본 있어야 함. (오프라인인데 클립 캐시도 없으면 여기서 404)
+    if not src.is_file():
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
+
+    from backend.api_share_video import _ffmpeg_paths
+    ffmpeg, _ = _ffmpeg_paths()
+    if not ffmpeg:
+        return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=503)
+
+    if clip > 0 and cache_final is not None:
         cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
 
     return StreamingResponse(

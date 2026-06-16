@@ -819,6 +819,8 @@ function _cleanupVideoDetect() {
   }
   _videoOnTimeUpdate = null;
   _videoOnError = null;
+  // 오프라인 클립 재생(루프·무음) 잔여 상태가 다음 정상 영상에 새지 않게 리셋.
+  if (_videoEl) { try { _videoEl.loop = false; _videoEl.muted = false; } catch (_) {} }
 }
 
 // 🔴 2026-06-05 (사용자 승인): 영상 재생 = _코덱 기준 미리 갈림길_.
@@ -1074,6 +1076,26 @@ function _showVideoStill(p) {
     _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;   // 영상 포스터(캐시)
   }
 }
+function _playOfflineClip(p) {
+  // 🔴 2026-06-16: 원본 없어도(외장하드 분리) _이미 구운 5초 클립_ 이 있으면 루프·무음 재생.
+  //   클립 캐시 없으면 video onerror → 포스터 스틸 폴백. (백엔드가 캐시히트면 원본 없이 서빙)
+  if (!_videoEl) { _showVideoStill(p); return; }
+  try { _mpvStop(); } catch (_) {}
+  _cleanupVideoDetect();
+  if (_imgEl) _imgEl.hidden = true;
+  _videoEl.hidden = false;
+  _videoEl.loop = true;
+  _videoEl.muted = true;
+  _videoEl.poster = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;
+  const _fb = function () {
+    if (_photos[_idx] && _photos[_idx].id === p.id) _showVideoStill(p);
+  };
+  _videoEl.addEventListener("error", _fb, { once: true });
+  try { _videoEl.pause(); } catch (_) {}
+  _videoEl.src = `/api/main/transcode?id=${encodeURIComponent(p.id)}&clip=5`;
+  const pp = _videoEl.play();
+  if (pp && pp.catch) pp.catch(function () {});
+}
 function _showPhotoStill(p) {
   // 🔴 사진 원본 없음(외장하드 분리) → 작은 격자 썸네일(캐시)을 스틸로 표시(검정 방지).
   //   격자 썸네일조차 없으면(prewarm 미완료) 백엔드 404 → 어쩔 수 없이 검정.
@@ -1117,7 +1139,7 @@ function _goTo(newIdx) {
     (async () => {
       const exists = await apiClient.itemExists(p.id).catch(() => true);
       if (_photos[_idx]?.id !== p.id) return;
-      if (!exists) { _showVideoStill(p); _setPreviewIcon(true); return; }   // 원본 없음 = 정지 스틸(사진처럼) + 아이콘
+      if (!exists) { _playOfflineClip(p); _setPreviewIcon(true); return; }   // 원본 없음 = 구운 5초 클립 재생(없으면 스틸 폴백) + 아이콘
       const ok = await _mpvPlay(p);
       if (_photos[_idx]?.id !== p.id) return;
       if (!ok && p.nativePath) _fsToast("재생할 수 없는 영상입니다");
