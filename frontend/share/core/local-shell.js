@@ -1036,14 +1036,21 @@ export function installLocalShell() {
   }
   // 🔌 외장하드 분리 — 메시지만(재스캔 X = 불필요한 재로딩 방지). 캐시 썸네일로 계속 감상.
   function _onSourceDisconnect(letter) {
-    _driveNotice(`🔌 외부장치(${letter}) 연결 해제됨 — 저장된 썸네일로 계속 볼 수 있어요`,
-                 { kind: "off", autohide: 6000 });
+    _driveNotice(`🔌 ${letter} 분리됨 · 썸네일은 계속 표시`, { kind: "off", autohide: 6000 });
+    // 🔴 분리 = 카운트/격자 갱신 (C 불변, D는 캐시된 만큼으로). 재스캔은 안 함(불필요한 재로딩 방지).
+    try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+    try { _refreshStorageWidget(); } catch (_) {}          // 사이드바 카운트 즉시 갱신
+    try { window.cbxRefreshBgWork?.(); } catch (_) {}       // 진행 위젯 총량 갱신
+    // 격자가 떠 있으면 다시 그려 분리된 미캐시 항목 숨김 (풀스크린/채팅 중이면 방해 X)
+    if (stateStore.get("view") === "grid" && !document.querySelector(".fs-root")) {
+      try { viewRouter.switch("grid"); } catch (_) {}
+    }
   }
   // 🔌 외장하드 재연결 — 메시지 + 재스캔 + 준비되면 새로고침.
   async function _onSourceReconnect(letter) {
     if (_reconnecting) return;
     _reconnecting = true;
-    _driveNotice(`🔌 외부장치(${letter}) 연결됨 — 사진 준비 중…`, { kind: "on", autohide: 0, spin: true });
+    _driveNotice(`🔌 ${letter} 연결됨 · 사진 준비 중…`, { kind: "on", autohide: 0, spin: true });
     try { await apiClient.rescan(); } catch (_) {}
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}
     try { await _refreshStorageWidget(); } catch (_) {}

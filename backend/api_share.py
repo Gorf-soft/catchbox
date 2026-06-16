@@ -971,6 +971,68 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
         return False
 
 
+def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: Path,
+                                lossless: bool = False) -> tuple:
+    """🔴 2026-06-16: 원본을 _1번만_ 디코드해서 격자썸네일(400)+프리뷰(2048)을 _동시_ 생성.
+    실측상 디코드(읽기+압축풀기)가 굽기 비용의 50%+ → 둘을 한 디코드로 뽑으면 장당 ~절반.
+    둘 다 AVIF, ICC 보존. 이미 있는 출력은 건너뜀. 반환 (thumb_made, preview_made).
+    품질: 썸 q78 / 프리뷰 q85 / lossless(PNG 스크린샷) q90. 프리뷰만 약한 UnsharpMask."""
+    need_thumb = not (thumb_path.is_file() and thumb_path.stat().st_size > 0)
+    need_prev = not (preview_path.is_file() and preview_path.stat().st_size > 0)
+    if not need_thumb and not need_prev:
+        return (False, False)
+    tmp_t = tmp_p = None
+    made_t = made_p = False
+    try:
+        from PIL import Image, ImageOps, ImageFile, ImageFilter
+        ImageFile.LOAD_TRUNCATED_IMAGES = True
+        with Image.open(str(abs_path)) as src:
+            icc = src.info.get("icc_profile")
+            try:
+                src = ImageOps.exif_transpose(src)
+            except Exception:
+                pass
+            src = _flatten_to_rgb(src)
+            # ── 프리뷰 2048 (q85 / 무손실 q90) + 약한 샤픈 ──
+            if need_prev:
+                preview_path.parent.mkdir(parents=True, exist_ok=True)
+                pv = src.copy()
+                pv.thumbnail((_IMAGE_PREVIEW_MAX_W, _IMAGE_PREVIEW_MAX_W), Image.LANCZOS)
+                try:
+                    pv = pv.filter(ImageFilter.UnsharpMask(radius=0.6, percent=45, threshold=2))
+                except Exception:
+                    pass
+                kw = {"quality": 90 if lossless else 85, "speed": 8}
+                if icc:
+                    kw["icc_profile"] = icc
+                tmp_p = preview_path.with_name(preview_path.name + f".{uuid.uuid4().hex[:8]}.tmp.avif")
+                pv.save(str(tmp_p), "AVIF", **kw)
+                os.replace(str(tmp_p), str(preview_path)); tmp_p = None
+                made_p = preview_path.is_file() and preview_path.stat().st_size > 0
+            # ── 격자 400 (q78 / 무손실 q90) ──
+            if need_thumb:
+                thumb_path.parent.mkdir(parents=True, exist_ok=True)
+                th = src.copy()
+                th.thumbnail((_IMAGE_THUMB_MAX_W, _IMAGE_THUMB_MAX_W), Image.LANCZOS)
+                kw = {"quality": 90 if lossless else 78, "speed": 8}
+                if icc:
+                    kw["icc_profile"] = icc
+                tmp_t = thumb_path.with_name(thumb_path.name + f".{uuid.uuid4().hex[:8]}.tmp.avif")
+                th.save(str(tmp_t), "AVIF", **kw)
+                os.replace(str(tmp_t), str(thumb_path)); tmp_t = None
+                made_t = thumb_path.is_file() and thumb_path.stat().st_size > 0
+        return (made_t, made_p)
+    except Exception as e:
+        logger.debug(f"[share-thumb] combo skip: {abs_path.name} ({e})")
+        for t in (tmp_t, tmp_p):
+            try:
+                if t and t.exists():
+                    t.unlink()
+            except OSError:
+                pass
+        return (made_t, made_p)
+
+
 def _preview_cache_path(thumb_cache_path: Path) -> Path:
     """thumb 캐시 경로에서 preview 캐시 경로 도출.
        2026-06-10: .preview.webp → .preview.avif (풀스크린 프리뷰도 AVIF).

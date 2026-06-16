@@ -49,7 +49,8 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
 def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idle_check=None) -> int:
     cache_dir = Path(data_dir) / "hub_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    from backend.api_share import _generate_image_thumb, _thumb_webp_path, _IMAGE_THUMB_MAX_W
+    from backend.api_share import (_generate_image_thumb, _generate_thumb_and_preview,
+                                    _thumb_webp_path, _IMAGE_THUMB_MAX_W)
 
     try:
         # 🔴 최근(added desc) 우선 = 가장 많이 쓰는 메뉴의 첫 화면부터 캐시.
@@ -59,6 +60,23 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     except Exception:
         logger.debug("[thumb] prewarm query failed", exc_info=True)
         return 0
+
+    # 🔴 2026-06-16: 외장하드 _분리_ 된 드라이브 항목은 원본을 못 읽어 어차피 못 구움 →
+    #   작업목록·총량에서 제외(진행 위젯 "0/9636 stuck" 방지). 재연결 시 다시 포함돼 굽는다.
+    try:
+        import os as _os
+        disc_roots = []
+        for s in hub_index.get_sources():
+            p = s.get("path") or ""
+            if p and not Path(p).is_dir():
+                disc_roots.append(_os.path.normcase(_os.path.normpath(p)))
+        if disc_roots:
+            def _on_disc(pth):
+                pn = _os.path.normcase(_os.path.normpath(pth or ""))
+                return any(pn == r or pn.startswith(r + _os.sep) for r in disc_roots)
+            rows = [r for r in rows if not _on_disc(r.get("path"))]
+    except Exception:
+        logger.debug("[thumb] prewarm disc-filter skip", exc_info=True)
 
     from backend import bg_progress
     _total = len(rows)
@@ -102,14 +120,21 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                     made += 1
                     time.sleep(0.02)
             elif typ == "photo":
+                # 🔴 2026-06-16: 격자 썸네일(400) + 풀스크린/공유 프리뷰(2048)를 _원본 1번 디코드로 동시_ 생성.
+                #   (옛날엔 400만 굽고 2048은 on-demand → 외장하드 빼면 풀스크린 깨짐. 이제 둘 다 미리.)
                 ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
                 lossless = (ext == "png")   # _serve_thumb 와 동일 규칙 (PNG=무손실 .ll)
-                cache_path = _thumb_webp_path(cache_dir / f"{iid}.jpg")
+                ll = ".ll" if lossless else ""
+                thumb_path = _thumb_webp_path(cache_dir / f"{iid}.jpg")
                 if lossless:
-                    cache_path = cache_path.with_name(cache_path.stem + ".ll" + cache_path.suffix)
-                if cache_path.is_file() and cache_path.stat().st_size > 0:
+                    thumb_path = thumb_path.with_name(thumb_path.stem + ".ll" + thumb_path.suffix)
+                preview_path = cache_dir / f"{iid}.pv2048{ll}.avif"   # _serve_thumb 통일 경로와 동일
+                t_have = thumb_path.is_file() and thumb_path.stat().st_size > 0
+                p_have = preview_path.is_file() and preview_path.stat().st_size > 0
+                if t_have and p_have:
                     continue
-                if _generate_image_thumb(abs_path, cache_path, _IMAGE_THUMB_MAX_W, lossless):
+                mt, mp = _generate_thumb_and_preview(abs_path, thumb_path, preview_path, lossless)
+                if mt or mp:
                     made += 1
                     time.sleep(0.015)   # 생성했을 때만 양보 (캐시 히트는 빠르게 스킵)
         except Exception:

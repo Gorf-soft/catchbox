@@ -980,10 +980,19 @@ class HubIndex:
         else:
             label_col, sort_col = "taken_at", "COALESCE(taken_at, mtime)"
         sql = (f"SELECT id, type, width, height, duration, vcodec, "
-               f"is_favorite, place_key, src_url, {label_col} AS ts "
+               f"is_favorite, place_key, src_url, source_id, {label_col} AS ts "
                f"FROM items{wsql} ORDER BY {sort_col} DESC, id DESC")
         with self._conn() as c:
             return [dict(r) for r in c.execute(sql, params).fetchall()]
+
+    def item_id_type_for_source(self, source_id: int) -> list:
+        """🔴 2026-06-16: 외장하드 분리 시 카운트 정직화용 — source 의 _보이는_ 항목 (id, type).
+        skeleton 가시성과 동일 조건(is_hidden=0, 라이브포토 모션 제외)."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, type FROM items WHERE source_id=? AND is_hidden=0 "
+                "AND COALESCE(is_live_video,0)=0", (source_id,)).fetchall()
+            return [(r["id"], r["type"]) for r in rows]
 
     def list_paths_for_source(self, source_id: int) -> dict:
         """스캔 diff 용: {path: mtime}. 인덱스엔 있는데 디스크에 없는 파일 = 삭제 감지."""

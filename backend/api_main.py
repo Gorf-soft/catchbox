@@ -56,6 +56,44 @@ def _hub_cache_dir(request: Request) -> Path:
     return d
 
 
+import re as _re
+_CACHE_GRID_RE = _re.compile(r"^(\d+)(?:\.ll)?\.avif$")     # 격자 썸네일(사진): {id}.avif / {id}.ll.avif
+_CACHE_POSTER_RE = _re.compile(r"^(\d+)\.poster\.webp$")    # 영상 포스터: {id}.poster.webp
+
+
+def _disconnected_render_filter(idx, cache_dir: Path):
+    """🔴 2026-06-16: 외장하드 분리 시 _보여줄 수 있는_ 항목 판정 (빈칸 방지 + 카운트 정직화).
+    반환 None(드라이브 전부 연결 = 필터 불필요) 또는 (disc_source_ids:set[int], cached_ids:set[str]).
+      - disc = 지금 도달불가(분리)된 source id 들.
+      - cached = 격자 썸네일/포스터 캐시가 _실제로_ 있는 항목 id (분리돼도 캐시로 감상 가능).
+    → 분리된 드라이브 항목 중 캐시 없는 건 격자/카운트에서 숨김. C: 등 연결된 건 영향 0."""
+    try:
+        sources = idx.get_sources()
+    except Exception:
+        return None
+    disc = set()
+    for s in sources:
+        p = s.get("path") or ""
+        try:
+            if p and not Path(p).is_dir():
+                disc.add(s["id"])
+        except Exception:
+            pass
+    if not disc:
+        return None
+    import os as _os
+    cached = set()
+    try:
+        with _os.scandir(cache_dir) as it:
+            for e in it:
+                m = _CACHE_GRID_RE.match(e.name) or _CACHE_POSTER_RE.match(e.name)
+                if m:
+                    cached.add(m.group(1))
+    except Exception:
+        pass
+    return (disc, cached)
+
+
 def _resolve_types(type_param: Optional[str]) -> Optional[list]:
     """?type= 파라미터를 내부 type 리스트로. 그룹명(doc→doc+other) 또는 단일 type."""
     if not type_param:
@@ -123,7 +161,22 @@ async def main_meta(request: Request):
         logger.error("main_meta stats failed: %s", e, exc_info=True)
         return JSONResponse({"ok": False, "error": "stats_failed"}, status_code=500)
 
-    bt = st.get("by_type", {})
+    bt = dict(st.get("by_type", {}))
+    total = st.get("total", 0)
+    # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 카운트에서 제외(격자와 일치).
+    #   C: 등 연결된 건 그대로 → "C 불변 / D 분리 시 캐시된 만큼" 일관성.
+    _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
+    if _filt:
+        _disc, _cached = _filt
+        for sid in _disc:
+            try:
+                for iid, typ in idx.item_id_type_for_source(sid):
+                    if str(iid) not in _cached:
+                        if typ in bt:
+                            bt[typ] = max(0, bt[typ] - 1)
+                        total = max(0, total - 1)
+            except Exception:
+                pass
     groups = {
         "photo": bt.get("photo", 0),
         "video": bt.get("video", 0),
@@ -132,7 +185,7 @@ async def main_meta(request: Request):
     }
     return {
         "ok": True,
-        "total": st.get("total", 0),
+        "total": total,
         "groups": groups,               # 사이드바 사진/영상/음악/문서 카운트
         "favorites": st.get("favorites", 0),  # ⭐ 즐겨찾기
         "hidden": st.get("hidden", 0),        # 🗑 삭제함
@@ -429,6 +482,25 @@ async def main_storage(request: Request):
     total = {"count": sum(g(t)["count"] for t in st),
              "bytes": sum(g(t)["bytes"] for t in st)}
 
+    # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 카운트에서 제외(격자와 일치).
+    #   C: 등 연결된 건 그대로. → "C 불변 / D 분리 시 캐시된 만큼" 일관성. (count 만 보정, bytes 는 모달용이라 유지)
+    _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
+    if _filt:
+        _disc, _cached = _filt
+        dec = {}
+        for sid in _disc:
+            try:
+                for iid, typ in idx.item_id_type_for_source(sid):
+                    if str(iid) not in _cached:
+                        dec[typ] = dec.get(typ, 0) + 1
+            except Exception:
+                pass
+        photo["count"] = max(0, photo["count"] - dec.get("photo", 0))
+        video["count"] = max(0, video["count"] - dec.get("video", 0))
+        audio["count"] = max(0, audio["count"] - dec.get("audio", 0))
+        doc["count"] = max(0, doc["count"] - dec.get("doc", 0) - dec.get("other", 0))
+        total["count"] = max(0, total["count"] - sum(dec.values()))
+
     # 받은파일함이 있는 드라이브의 여유공간 (업로드가 실제로 쓰는 곳)
     disk = None
     try:
@@ -521,8 +593,13 @@ async def main_photo_skeleton(
     except Exception as e:
         logger.error("photo_skeleton query failed: %s", e, exc_info=True)
         return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
+    # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 격자에서 숨김(빈칸 방지). 캐시된 건 계속 감상.
+    _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
+    _disc, _cached = _filt if _filt else (set(), set())
     items = []
     for r in rows:
+        if _disc and r["source_id"] in _disc and str(r["id"]) not in _cached:
+            continue
         d = {
             "id": str(r["id"]), "type": r["type"],
             "w": r["width"] or 0, "h": r["height"] or 0,
@@ -725,7 +802,7 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
 
     from backend.api_share import (
         _generate_image_thumb, _thumb_webp_path,
-        _serve_thumb_file, _IMAGE_THUMB_MAX_W,
+        _serve_thumb_file, _IMAGE_THUMB_MAX_W, _IMAGE_PREVIEW_MAX_W,
     )
     base = cache_dir / f"{iid}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
     is_preview = (size == "preview")
@@ -740,8 +817,10 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
         # 🔴 Phase 1-B (2026-06-05): 로컬/모바일 프리뷰 해상도 분리.
         #   로컬(PC 허브·디스크직결·대역폭0) = 큰 프리뷰(선명, 풀스크린서 원본 swap 의 placeholder).
         #   모바일/게스트(네트워크·데이터) = 작은 프리뷰(빠름·데이터 절약).
-        #   캐시 파일명에 크기를 박아 둘이 _같은 파일 재사용_ 충돌 안 나게.
-        target = 2048 if local else 1280
+        #   🔴 2026-06-16 통일: hub·게스트(박스)·모바일 _전부 2048_ 단일 캐시(`{id}.pv2048.avif`).
+        #   옛날엔 local=2048 / 게스트=1280 따로 → 굽기·디스크 2배 + 공유 시 HDD 없으면 게스트가
+        #   1280 못 만듦. 한국=데이터/속도 최강이라 모바일도 2048 OK. local 파라미터는 프리뷰 크기엔 무관.
+        target = _IMAGE_PREVIEW_MAX_W   # 2048 (api_share)
         cache_path = cache_dir / f"{iid}.pv{target}{ll}.avif"
     else:
         # 🔴 w(실험용 너비) 지정 시 그 크기로 — 미지정/범위밖이면 기본 400. 커스텀은 별도 캐시명.
