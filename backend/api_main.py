@@ -61,6 +61,26 @@ _CACHE_GRID_RE = _re.compile(r"^(\d+)(?:\.ll)?\.avif$")     # 격자 썸네일(�
 _CACHE_POSTER_RE = _re.compile(r"^(\d+)\.poster\.webp$")    # 영상 포스터: {id}.poster.webp
 
 
+# 🔴 2026-06-16 드라이브 단위 버킷 — 경로 → 드라이브 글자. [[project_catchbox_drive_unit_model]]
+def _drive_key(path: str) -> str:
+    """'C:\\...'→'C', 'D:\\...'→'D'. UNC(\\\\..)·상대경로 → '' (드라이브 칩 제외)."""
+    p = (path or "").strip()
+    if len(p) >= 2 and p[1] == ":" and p[0].isalpha():
+        return p[0].upper()
+    return ""
+
+
+def _drive_source_ids(idx, drive_key: str) -> list:
+    """그 드라이브 글자에 속한 source id 묶음 (drive 필터 스코프용). drive_key 없으면 None(전체)."""
+    dk = (drive_key or "").upper()
+    if not dk:
+        return None
+    try:
+        return [s["id"] for s in idx.get_sources() if _drive_key(s.get("path") or "") == dk]
+    except Exception:
+        return None
+
+
 def _disconnected_render_filter(idx, cache_dir: Path):
     """🔴 2026-06-16: 외장하드 분리 시 _보여줄 수 있는_ 항목 판정 (빈칸 방지 + 카운트 정직화).
     반환 None(드라이브 전부 연결 = 필터 불필요) 또는 (disc_source_ids:set[int], cached_ids:set[str]).
@@ -627,6 +647,7 @@ async def main_photo_skeleton(
     favorite: bool = Query(False),
     view: Optional[str] = Query(None),
     place: Optional[str] = Query(None, description="📍장소(지명) 필터"),
+    drive: Optional[str] = Query(None, description="🔴 드라이브 버킷 스코프(C/D/E). 없으면 전체."),
 ):
     """가상 타임라인 뼈대 — 현재 필터의 _전체_ 항목을 초경량으로(id/type/w/h/날짜/duration).
     프론트가 이걸로 날짜 섹션 높이를 미리 계산해 전체 스크롤 길이를 확정(연도 스크럽 점프용).
@@ -637,15 +658,19 @@ async def main_photo_skeleton(
     types = _resolve_types(type)
     only_hidden = (view == "trash")
     order = "taken" if view == "taken" else "added"
+    sids = _drive_source_ids(idx, drive)   # 드라이브 버킷 스코프 (drive 없으면 None=전체)
     try:
-        rows = idx.query_skeleton(types=types, source_id=source,
+        rows = idx.query_skeleton(types=types, source_id=source, source_ids=sids,
                                   favorite=favorite, only_hidden=only_hidden, order=order, place_name=place)
     except Exception as e:
         logger.error("photo_skeleton query failed: %s", e, exc_info=True)
         return JSONResponse({"ok": False, "error": "query_failed"}, status_code=500)
-    # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 격자에서 숨김(빈칸 방지). 캐시된 건 계속 감상.
-    _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
-    _disc, _cached = _filt if _filt else (set(), set())
+    # 🔴 드라이브 스코프(drive 지정)면 그 버킷만 = 빼기 로직 불필요(클린). drive 없을 때만 옛 분리-숨김 폴백.
+    if sids is None:
+        _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
+        _disc, _cached = _filt if _filt else (set(), set())
+    else:
+        _disc, _cached = set(), set()
     items = []
     for r in rows:
         if _disc and r["source_id"] in _disc and str(r["id"]) not in _cached:
@@ -2192,6 +2217,42 @@ async def main_exists(request: Request, id: int = Query(...)):
         return {"ok": True, "exists": Path(it["path"]).is_file()}
     except Exception:
         return {"ok": True, "exists": False}
+
+
+@router.get("/main/drives-nav")
+async def main_drives_nav(request: Request):
+    """🔴 드라이브 셀렉터 칩 데이터 — source 가 있는 드라이브별 버킷.
+    반환 drives=[{key,letter,label,system,connected,count}]. 프론트: 2개 이상이면 칩 노출(1개=숨김).
+    각 카운트=그 드라이브 _자기 항목 전체_ (빼기 없음). [[project_catchbox_drive_unit_model]]"""
+    idx = _get_index(request)
+    import os as _os
+    sys_letter = ((_os.environ.get("SystemDrive") or "C:")).upper().rstrip("\\")[:1]
+    buckets = {}
+    try:
+        for s in idx.get_sources():
+            p = s.get("path") or ""
+            k = _drive_key(p)
+            if not k:
+                continue
+            b = buckets.setdefault(k, {"key": k, "letter": f"{k}:", "sids": [], "paths": []})
+            b["sids"].append(s["id"]); b["paths"].append(p)
+    except Exception:
+        return {"ok": True, "drives": [], "system": sys_letter}
+    out = []
+    for k in sorted(buckets):
+        b = buckets[k]
+        connected = any(Path(p).is_dir() for p in b["paths"])
+        is_sys = (k == sys_letter)
+        try:
+            cnt = idx.count_items(source_ids=b["sids"])
+        except Exception:
+            cnt = 0
+        out.append({"key": k, "letter": b["letter"],
+                    "label": ("내 PC" if is_sys else f"{b['letter']} 외장하드"),
+                    "system": is_sys, "connected": connected, "count": cnt})
+    # 외장(비시스템) 먼저, 시스템(내 PC) 끝 — 칩 순서. (작업 순서도 외장 먼저)
+    out.sort(key=lambda d: (d["system"], d["key"]))
+    return {"ok": True, "drives": out, "system": sys_letter}
 
 
 @router.get("/main/drives")
