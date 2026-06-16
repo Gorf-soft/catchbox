@@ -15,7 +15,7 @@
 import { apiClient }     from "./api-client.js";
 import { stateStore }    from "./state-store.js";
 import { viewRouter }    from "./view-router.js";
-import { setLocalFilter, getLocalFilter } from "./local-adapter.js";
+import { setLocalFilter, getLocalFilter, setLocalDrive, getLocalDrive } from "./local-adapter.js";
 import { shareCart }     from "./share-cart.js";
 
 const COLLAPSE_KEY = "cbx_hub_collapsed";
@@ -845,6 +845,12 @@ export function installLocalShell() {
   brandText.addEventListener("click", () => { try { location.reload(); } catch (_) {} });
   brand.append(collapseBtn, brandText);
 
+  // 🔴 드라이브 셀렉터 칩 — 2개 이상 드라이브일 때만 노출(1개=숨김=현재대로). _refreshDriveChips 가 채움.
+  const driveChips = document.createElement("div");
+  driveChips.className = "cbx-drive-chips";
+  driveChips.id = "cbx-drive-chips";
+  driveChips.hidden = true;
+
   // 네비 — 4묶음: ①워크플로우 ②갤러리 ③컬렉션 (구분선으로 묶음 분리)
   const nav = document.createElement("nav");
   nav.className = "cbx-nav";
@@ -887,7 +893,7 @@ export function installLocalShell() {
 
   bottom.append(storage, row);
 
-  aside.append(brand, nav, spacer, bottom);
+  aside.append(brand, driveChips, nav, spacer, bottom);
   document.body.appendChild(aside);
   _refreshStorageWidget();   // 여유공간 비동기 로드
 
@@ -1041,6 +1047,7 @@ export function installLocalShell() {
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}
     try { _refreshStorageWidget(); } catch (_) {}          // 사이드바 카운트 즉시 갱신
     try { window.cbxRefreshBgWork?.(); } catch (_) {}       // 진행 위젯 총량 갱신
+    try { window.cbxRefreshDriveChips?.(); } catch (_) {}   // 드라이브 칩 = 그 칩 회색/숨김
     // 격자가 떠 있으면 다시 그려 분리된 미캐시 항목 숨김 (풀스크린/채팅 중이면 방해 X)
     if (stateStore.get("view") === "grid" && !document.querySelector(".fs-root")) {
       try { viewRouter.switch("grid"); } catch (_) {}
@@ -1055,6 +1062,7 @@ export function installLocalShell() {
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}
     try { await _refreshStorageWidget(); } catch (_) {}
     try { window.cbxRefreshBgWork?.(); } catch (_) {}            // 새 항목 정리작업 → 위젯 갱신
+    try { window.cbxRefreshDriveChips?.(); } catch (_) {}        // 드라이브 칩 = 재연결 칩 복귀
     // 풀스크린/채팅 중이 아니면 그리드 새로고침(준비된 사진 반영)
     if (!document.querySelector(".fs-root") && stateStore.get("view") !== "chat") {
       try { await viewRouter.switch("grid"); } catch (_) {}
@@ -1101,6 +1109,7 @@ export function installLocalShell() {
             window.scrollTo({ top: 0 });
             try { await _refreshStorageWidget(); } catch (_) {}   // 🔴 추가 후 사이드바 카운트 즉시 갱신
             try { window.cbxRefreshBgWork?.(); } catch (_) {}     // 폴더 추가 = 새 정리작업 → 위젯 즉시 갱신
+            try { window.cbxRefreshDriveChips?.(); } catch (_) {} // 새 드라이브면 칩 등장
           } else { _toast("추가 실패: " + ((r && r.error) || "응답없음")); }
         } catch (e) { _toast("추가 실패"); }
       },
@@ -1113,6 +1122,61 @@ export function installLocalShell() {
   //   스크롤해도 안 사라지고, 모든 단계(사진정보→미리보기→영상정보→영상굽기) 끝날 때까지 표시.
   //   "지금 하는 작업/다음 작업"을 계속 보여줘 오해(작업 끝난 줄 앎)를 없앤다.
   _installProgressWidget();
+
+  // 🔴 드라이브 셀렉터 칩 — 2개 이상 드라이브면 노출. 선택 시 전체 뷰(격자·카운트)가 그 드라이브로.
+  let _driveSel = null;
+  let _driveChipsInit = false;
+  async function _refreshDriveChips() {
+    const box = document.getElementById("cbx-drive-chips");
+    if (!box) return;
+    let data;
+    try { data = await apiClient.getDrivesNav(); } catch (_) { return; }
+    const drives = (data && data.drives) || [];
+    if (drives.length < 2) {                 // 1개 이하 = 칩 숨김 + 스코프 해제(전체=현재대로)
+      box.hidden = true; box.innerHTML = "";
+      if (_driveSel !== null) { _driveSel = null; setLocalDrive(null); }
+      return;
+    }
+    box.hidden = false;
+    if (_driveSel === null || !drives.some(d => d.key === _driveSel)) {  // 기본 = 내 PC(시스템)
+      const sys = drives.find(d => d.system) || drives[0];
+      _driveSel = sys.key; setLocalDrive(_driveSel);
+      // 초기 기본 드라이브 확정 시 1회 격자/카운트 반영 (로드 레이스로 머지 표시되는 것 방지)
+      if (!_driveChipsInit) {
+        _driveChipsInit = true;
+        setTimeout(() => {
+          try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+          try { _refreshStorageWidget(); } catch (_) {}
+          if (stateStore.get("view") === "grid" && !document.querySelector(".fs-root")) {
+            try { viewRouter.switch("grid"); } catch (_) {}
+          }
+        }, 0);
+      }
+    }
+    box.innerHTML = drives.map(d => {
+      const on = d.key === _driveSel ? " is-on" : "";
+      const off = d.connected ? "" : " is-off";
+      const ico = d.system ? "💻" : "🔌";
+      return `<button class="cbx-chip${on}${off}" data-drive="${_escD(d.key)}" title="${_escD(d.label)}${d.connected ? "" : " (분리됨)"}">` +
+             `${ico} ${_escD(d.label)} <span class="cbx-chip-n">${_fmtCount(d.count)}</span></button>`;
+    }).join("");
+    box.querySelectorAll(".cbx-chip").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const k = btn.dataset.drive;
+        if (k === _driveSel) return;
+        _driveSel = k; setLocalDrive(k);
+        _refreshDriveChips();                                   // 활성 표시 갱신
+        try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+        try { await _refreshStorageWidget(); } catch (_) {}     // 사이드바 카운트 = 그 드라이브
+        if (!document.querySelector(".fs-root") && stateStore.get("view") !== "chat") {
+          try { await viewRouter.switch("grid"); } catch (_) {}
+          window.scrollTo({ top: 0 });
+        }
+      });
+    });
+  }
+  try { window.cbxRefreshDriveChips = () => _refreshDriveChips(); } catch (_) {}
+  _refreshDriveChips();
 
   // Phase D-final-2: 모바일 히어로 도착 시 백엔드(_mobile_chat_upload)가 evaluate_js 로 호출.
   //   채팅의 "도착 즉시 썸네일" 출구를 그리드에 동일 적용 (WS 대신 evaluate_js = 검증된 경로).

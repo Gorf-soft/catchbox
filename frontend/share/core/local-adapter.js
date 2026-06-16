@@ -25,6 +25,12 @@ export function setLocalFilter(f) {
 }
 export function getLocalFilter() { return _filter; }
 
+// 🔴 2026-06-16 드라이브 버킷 스코프 (C/D/E). 칩 선택 시 셸이 setLocalDrive 로 갱신.
+//   null = 전체(1드라이브 기본). 지정 시 모든 뷰(격자/카운트/장소/하이라이트)가 그 드라이브로.
+let _drive = null;
+export function setLocalDrive(k) { _drive = k || null; }
+export function getLocalDrive() { return _drive; }
+
 // 로컬 모드 전용 CSS — 게스트 잔재 숨김 + 풀스크린 헤더 클릭 fix.
 //   별도 파일 안 만들고 동적 주입 (로컬 모드일 때만 로드).
 function _injectLocalCss() {
@@ -144,6 +150,7 @@ export function installLocalAdapter() {
     if (f.view) u.searchParams.set("view", f.view);
     if (f.place) u.searchParams.set("place", f.place);
     if (f.favorite) u.searchParams.set("favorite", "true");
+    if (_drive) u.searchParams.set("drive", _drive);
     const r = await fetch(u.toString(), { cache: "no-store" });
     const j = await r.json();
     const taken = (f.view === "taken");
@@ -348,9 +355,17 @@ export function installLocalAdapter() {
     return r.json();
   };
   // 💾 저장 공간 — 타입별 개수/용량 + 받은파일함 드라이브 여유공간. (2026-06-03)
+  //   🔴 선택 드라이브 있으면 그 버킷 카운트로(사이드바 메뉴 배지 = 드라이브 스코프).
   apiClient.getStorage = async () => {
-    const r = await fetch("/api/main/storage", { cache: "no-store" });
+    const u = new URL("/api/main/storage", location.origin);
+    if (_drive) u.searchParams.set("drive", _drive);
+    const r = await fetch(u.toString(), { cache: "no-store" });
     return r.json();
+  };
+  // 🔴 드라이브 셀렉터 칩 데이터.
+  apiClient.getDrivesNav = async () => {
+    try { const r = await fetch("/api/main/drives-nav", { cache: "no-store" }); return r.json(); }
+    catch (_) { return { ok: false, drives: [] }; }
   };
   // 📦 내 박스 — 출처 목록(장수/연결여부/기본여부). (2026-06-02)
   apiClient.getSources = async () => {
