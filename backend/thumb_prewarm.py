@@ -46,11 +46,19 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
         _THUMB_PREWARM_LOCK.release()
 
 
+def _worker_count() -> int:
+    """idle 굽기 병렬 워커 수 — 코어-2, 2~4 사이. (HDD 동시읽기 thrash 방지 위해 4 상한)"""
+    try:
+        import os as _os
+        return max(2, min((_os.cpu_count() or 4) - 2, 4))
+    except Exception:
+        return 2
+
+
 def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idle_check=None) -> int:
     cache_dir = Path(data_dir) / "hub_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    from backend.api_share import (_generate_image_thumb, _generate_thumb_and_preview,
-                                    _thumb_webp_path, _IMAGE_THUMB_MAX_W)
+    from backend.api_share import _generate_thumb_and_preview, _thumb_webp_path
 
     try:
         # 🔴 최근(added desc) 우선 = 가장 많이 쓰는 메뉴의 첫 화면부터 캐시.
@@ -79,72 +87,123 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         logger.debug("[thumb] prewarm disc-filter skip", exc_info=True)
 
     from backend import bg_progress
+    import concurrent.futures as _cf
     _total = len(rows)
     bg_progress.update("thumb", 0, _total)
-    _ffmpeg = None
-    made = 0
-    checked = 0
-    for it in rows:
-        if stop_check and stop_check():
-            break
-        # 전송 중이면 디스크 경합 회피 — 끝날 때까지 대기.
-        while arrival_check and arrival_check():
-            if stop_check and stop_check():
-                return made
-            time.sleep(1.0)
-        # 🔴 P0-3: 사용자 활동 중(스크롤·탐색)이면 양보 — idle 될 때까지 대기 (on-demand 와 경합 회피).
-        while idle_check and not idle_check():
-            if stop_check and stop_check():
-                return made
-            time.sleep(0.5)
+
+    # 영상 포스터용 ffmpeg 경로 (lazy, 워커 공용)
+    _ff = {"path": None}
+    def _ffmpeg():
+        if _ff["path"] is None:
+            try:
+                from backend.api_share_video import _ffmpeg_paths
+                _ff["path"] = _ffmpeg_paths()[0] or ""
+            except Exception:
+                _ff["path"] = ""
+        return _ff["path"]
+
+    def _paths(it):
+        """(thumb_path, preview_path|None) — 사진=둘, 영상=poster만(preview None)."""
+        iid = it["id"]
+        if it.get("type") == "video":
+            return (cache_dir / f"{iid}.poster.webp", None)
+        ext = (it.get("ext") or Path(it["path"]).suffix or "").lower().lstrip(".")
+        ll = ".ll" if ext == "png" else ""
+        tp = _thumb_webp_path(cache_dir / f"{iid}.jpg")
+        if ext == "png":
+            tp = tp.with_name(tp.stem + ".ll" + tp.suffix)
+        return (tp, cache_dir / f"{iid}.pv2048{ll}.avif")
+
+    def _cached(p):
+        return bool(p) and p.is_file() and p.stat().st_size > 0
+
+    def _needs(it):
+        """메인스레드 빠른 캐시히트 판정 — 굽기 필요하면 True (워커에 안 던지고 스킵 결정)."""
         try:
-            iid = it["id"]
-            typ = it.get("type")
+            tp, pp = _paths(it)
+            if it.get("type") == "video":
+                return not _cached(tp)
+            return not (_cached(tp) and _cached(pp))
+        except Exception:
+            return False
+
+    def _gen(it):
+        """워커 스레드 — 한 항목 굽기. 반환 1=생성, 0=스킵/실패. (PIL/ffmpeg 가 GIL 풀어 멀티코어 효과)"""
+        try:
             abs_path = Path(it["path"])
             if not abs_path.is_file():
-                continue
-            if typ == "video":
-                poster = cache_dir / f"{iid}.poster.webp"
-                if poster.is_file() and poster.stat().st_size > 0:
-                    continue
-                if _ffmpeg is None:
-                    try:
-                        from backend.api_share_video import _ffmpeg_paths
-                        _ffmpeg = _ffmpeg_paths()[0] or ""
-                    except Exception:
-                        _ffmpeg = ""
-                if not _ffmpeg:
-                    continue
+                return 0
+            tp, pp = _paths(it)
+            if it.get("type") == "video":
+                if _cached(tp):
+                    return 0
+                ff = _ffmpeg()
+                if not ff:
+                    return 0
                 from backend.api_share_video import _build_sprite
-                if _build_sprite(_ffmpeg, abs_path, poster, 1.0):
-                    made += 1
-                    time.sleep(0.02)
-            elif typ == "photo":
-                # 🔴 2026-06-16: 격자 썸네일(400) + 풀스크린/공유 프리뷰(2048)를 _원본 1번 디코드로 동시_ 생성.
-                #   (옛날엔 400만 굽고 2048은 on-demand → 외장하드 빼면 풀스크린 깨짐. 이제 둘 다 미리.)
-                ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
-                lossless = (ext == "png")   # _serve_thumb 와 동일 규칙 (PNG=무손실 .ll)
-                ll = ".ll" if lossless else ""
-                thumb_path = _thumb_webp_path(cache_dir / f"{iid}.jpg")
-                if lossless:
-                    thumb_path = thumb_path.with_name(thumb_path.stem + ".ll" + thumb_path.suffix)
-                preview_path = cache_dir / f"{iid}.pv2048{ll}.avif"   # _serve_thumb 통일 경로와 동일
-                t_have = thumb_path.is_file() and thumb_path.stat().st_size > 0
-                p_have = preview_path.is_file() and preview_path.stat().st_size > 0
-                if t_have and p_have:
-                    continue
-                mt, mp = _generate_thumb_and_preview(abs_path, thumb_path, preview_path, lossless)
-                if mt or mp:
-                    made += 1
-                    time.sleep(0.015)   # 생성했을 때만 양보 (캐시 히트는 빠르게 스킵)
+                return 1 if _build_sprite(ff, abs_path, tp, 1.0) else 0
+            # 사진: 원본 1번 디코드 → 400+2048 동시
+            lossless = (Path(it["path"]).suffix.lower() == ".png")
+            mt, mp = _generate_thumb_and_preview(abs_path, tp, pp, lossless)
+            return 1 if (mt or mp) else 0
         except Exception:
-            logger.debug("[thumb] prewarm item skip", exc_info=True)
-        checked += 1
-        if checked % 25 == 0:
-            bg_progress.update("thumb", checked, _total)   # 진행상황 위젯용
-        if made and made % 300 == 0:
-            logger.info("[thumb] prewarm progress: %d generated (%d checked)", made, checked)
-    bg_progress.clear("thumb")
+            logger.debug("[thumb] gen skip", exc_info=True)
+            return 0
+
+    N = _worker_count()
+    made = 0
+    checked = 0
+    pool = _cf.ThreadPoolExecutor(max_workers=N)
+    inflight = set()
+
+    def _reap(fs):
+        nonlocal made, checked
+        for f in fs:
+            try:
+                made += f.result()
+            except Exception:
+                pass
+            checked += 1
+            if checked % 25 == 0:
+                bg_progress.update("thumb", checked, _total)
+
+    try:
+        for it in rows:
+            if stop_check and stop_check():
+                break
+            # 전송 중이면 대기 (디스크 경합 회피)
+            while arrival_check and arrival_check():
+                if stop_check and stop_check():
+                    break
+                time.sleep(1.0)
+            # 🔴 사용자 활동 중이면 _제출 중단_ → idle 될 때까지 대기. (in-flight ≤N 만 마저 끝남)
+            while idle_check and not idle_check():
+                if stop_check and stop_check():
+                    break
+                time.sleep(0.5)
+            if stop_check and stop_check():
+                break
+            # 캐시 히트는 메인스레드서 즉시 스킵 (워커 오버헤드 0)
+            if not _needs(it):
+                checked += 1
+                if checked % 25 == 0:
+                    bg_progress.update("thumb", checked, _total)
+                continue
+            # 백프레셔: in-flight ≤ N 유지
+            while len(inflight) >= N:
+                done, inflight = _cf.wait(inflight, return_when=_cf.FIRST_COMPLETED)
+                inflight = set(inflight)
+                _reap(done)
+            inflight.add(pool.submit(_gen, it))
+        # 남은 작업 마무리
+        _reap(list(inflight))
+        inflight.clear()
+    finally:
+        try:
+            pool.shutdown(wait=True, cancel_futures=True)
+        except TypeError:
+            pool.shutdown(wait=True)   # py<3.9 폴백
+        bg_progress.clear("thumb")
     if made:
-        logger.info("[thumb] prewarm done: %d generated / %d items", made, checked)
+        logger.info("[thumb] prewarm done: %d generated / %d items (workers=%d)", made, checked, N)
     return made
