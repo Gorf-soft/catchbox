@@ -128,11 +128,12 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
             return False
 
     def _gen(it):
-        """워커 스레드 — 한 항목 굽기. 반환 1=생성, 0=스킵/실패. (PIL/ffmpeg 가 GIL 풀어 멀티코어 효과)"""
+        """워커 스레드 — 한 항목 굽기. 반환 1=생성, 0=스킵/실패, -1=원본 도달불가(총량서 제외).
+        (PIL/ffmpeg 가 GIL 풀어 멀티코어 효과)"""
         try:
             abs_path = Path(it["path"])
             if not abs_path.is_file():
-                return 0
+                return -1   # 🔴 원본 없음(외장하드 중간 분리/이동) → 허수 제거: 총량서 뺀다
             tp, pp = _paths(it)
             if it.get("type") == "video":
                 if _cached(tp):
@@ -157,15 +158,20 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     inflight = set()
 
     def _reap(fs):
-        nonlocal made, checked
+        nonlocal made, checked, _total
         for f in fs:
             try:
-                made += f.result()
+                r = f.result()
             except Exception:
-                pass
-            checked += 1
-            if checked % 25 == 0:
+                r = 0
+            if r < 0:
+                _total = max(0, _total - 1)   # 🔴 도달불가 = 허수 → 총량 축소 (검 / 총 비율 정직)
                 bg_progress.update("thumb", checked, _total)
+            else:
+                made += r
+                checked += 1
+                if checked % 25 == 0:
+                    bg_progress.update("thumb", checked, _total)
 
     try:
         for it in rows:

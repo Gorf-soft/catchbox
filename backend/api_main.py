@@ -2358,7 +2358,7 @@ async def main_index_status(request: Request):
     stages = [
         {"id": "photo",   "label": "사진 정보 정리",       "hint": "촬영일·위치를 읽는 중",
          "working": photo_pending > 0, "count": photo_pending, "unit": "장"},
-        {"id": "thumb",   "label": "미리보기 만들기",       "hint": "외장하드 분리해도 보이게 굽는 중",
+        {"id": "thumb",   "label": "미리보기 만들기",       "hint": "원본 이동·외장하드 분리에도 계속 보이게",
          "working": thumb is not None,
          "current": (thumb or {}).get("current"), "total": (thumb or {}).get("total")},
         {"id": "av",      "label": "영상·음악 정보 정리",   "hint": "재생시간·코덱을 읽는 중",
