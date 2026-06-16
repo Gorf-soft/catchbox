@@ -1312,25 +1312,3 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
   border: 2px solid rgba(85,88,217,.25); border-top-color: #5558D9;
   animation: cbxBgSpin .8s linear infinite;
 }
-
-/* ─── 🔴 드라이브 셀렉터 칩 (2026-06-16) — 2개 이상 드라이브일 때 사이드바 상단 ─── */
-.cbx-drive-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px 10px; }
-.cbx-drive-chips[hidden] { display: none; }
-.cbx-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 5px 10px; border-radius: 999px; cursor: pointer;
-  background: var(--rail-hover-bg, rgba(255,255,255,.06));
-  border: 1px solid var(--rail-border, rgba(255,255,255,.10));
-  color: var(--rail-sub, #9aa0a6); font-size: 12px; font-weight: 600; line-height: 1.2;
-  white-space: nowrap;
-}
-.cbx-chip:hover { color: var(--rail-text, #e8e8ea); }
-.cbx-chip.is-on {
-  background: #5558D9; border-color: #5558D9; color: #fff;
-}
-.cbx-chip.is-off { opacity: .55; }                 /* 분리됨 = 흐리게 */
-.cbx-chip.is-off:not(.is-on)::after { content: " ·분리"; font-size: 10px; opacity: .8; }
-.cbx-chip-n { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
-.cbx-chip.is-on .cbx-chip-n { opacity: .95; }
-/* 사이드바 접힘 시 칩 숨김(공간 부족) */
-body.cbx-rail-collapsed .cbx-drive-chips { display: none; }

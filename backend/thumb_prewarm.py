@@ -86,19 +86,6 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     except Exception:
         logger.debug("[thumb] prewarm disc-filter skip", exc_info=True)
 
-    # 🔴 작업 순서: 외장하드(비시스템 드라이브) 먼저 → C: 나중 (외장은 빠질 수 있으니 우선 처리).
-    #   안정정렬이라 각 드라이브 내 added-desc 순서 보존. [[project_catchbox_drive_unit_model]]
-    try:
-        import os as _os2
-        _sys = (_os2.environ.get("SystemDrive") or "C:").upper().rstrip("\\")[:1]
-        def _ext_first(r):
-            p = (r.get("path") or "")
-            dk = p[0].upper() if (len(p) >= 2 and p[1] == ":" and p[0].isalpha()) else ""
-            return (dk == _sys, dk)   # 시스템 드라이브=True(나중), 외장=False(먼저)
-        rows.sort(key=_ext_first)
-    except Exception:
-        logger.debug("[thumb] prewarm order skip", exc_info=True)
-
     from backend import bg_progress
     import concurrent.futures as _cf
     _total = len(rows)

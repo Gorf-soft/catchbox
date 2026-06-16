@@ -169,21 +169,12 @@ def _item_to_dict(it: dict) -> dict:
 
 
 @router.get("/main/meta")
-async def main_meta(request: Request, drive: Optional[str] = Query(None)):
+async def main_meta(request: Request):
     """사이드바 카운트용 라이브러리 통계.
     by_type(photo/video/audio/doc/other) → 사이드바 메뉴(사진/영상/음악/문서) 매핑.
     ⚠️ 문서 = doc + other 합산 (TYPE_GROUPS 규칙: 압축 등 기타도 📄문서 흡수).
-    🔴 drive 지정 시 그 드라이브 버킷만 집계(빼기 없음, 클린). 없으면 전체."""
+    """
     idx = _get_index(request)
-    sids = _drive_source_ids(idx, drive)
-    if sids is not None:
-        # 드라이브 버킷 스코프 — 타입별 자기 항목 전체 (빼기 0)
-        def _c(*ts):
-            return sum(idx.count_items(types=[t], source_ids=sids) for t in ts)
-        groups = {"photo": _c("photo"), "video": _c("video"),
-                  "audio": _c("audio"), "doc": _c("doc", "other")}
-        return {"ok": True, "total": sum(groups.values()), "groups": groups,
-                "favorites": 0, "hidden": 0, "sources": len(sids)}
     try:
         st = idx.stats()
     except Exception as e:
@@ -192,7 +183,8 @@ async def main_meta(request: Request, drive: Optional[str] = Query(None)):
 
     bt = dict(st.get("by_type", {}))
     total = st.get("total", 0)
-    # drive 미지정(1드라이브 등) — 분리된 외장 항목 중 캐시 없는 건 제외(빈칸 방지, 1-외장 엣지 안전).
+    # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 카운트에서 제외(격자와 일치).
+    #   C: 등 연결된 건 그대로 → "C 불변 / D 분리 시 캐시된 만큼" 일관성.
     _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
     if _filt:
         _disc, _cached = _filt
@@ -539,54 +531,45 @@ async def main_paste_image(request: Request):
 
 
 @router.get("/main/storage")
-async def main_storage(request: Request, drive: Optional[str] = Query(None)):
+async def main_storage(request: Request):
     """저장 공간 — 타입별 개수/용량 + 받은파일함 드라이브 여유공간.
     🔴 캐치박스는 _내 PC 디스크_ 가 한계 → 대량 업로드 전 여유공간 인지(디스크 꽉참 방지).
     ⚠️ 폴더 '가져오기'는 경로참조라 용량 0 — 실제 디스크 쓰는 건 폰/게스트 업로드(받은파일함). (2026-06-03)"""
     idx = _get_index(request)
-    sids = _drive_source_ids(idx, drive)
-    if sids is not None:
-        # 🔴 드라이브 버킷 스코프 — 타입별 자기 항목 전체(빼기 0). bytes 는 사이드바 미사용이라 0.
-        def gc(*ts):
-            return {"count": sum(idx.count_items(types=[t], source_ids=sids) for t in ts), "bytes": 0}
-        photo, video, audio = gc("photo"), gc("video"), gc("audio")
-        doc = gc("doc", "other")
-        total = {"count": photo["count"] + video["count"] + audio["count"] + doc["count"], "bytes": 0}
-        st = {}   # 디스크 여유는 아래에서 계산
-    else:
-        try:
-            st = idx.storage_stats()
-        except Exception as e:
-            logger.error("storage_stats failed: %s", e, exc_info=True)
-            st = {}
+    try:
+        st = idx.storage_stats()
+    except Exception as e:
+        logger.error("storage_stats failed: %s", e, exc_info=True)
+        st = {}
 
-        def g(t):
-            v = st.get(t, {})
-            return {"count": int(v.get("count", 0)), "bytes": int(v.get("bytes", 0))}
+    def g(t):
+        v = st.get(t, {})
+        return {"count": int(v.get("count", 0)), "bytes": int(v.get("bytes", 0))}
 
-        photo, video, audio = g("photo"), g("video"), g("audio")
-        doc = {"count": g("doc")["count"] + g("other")["count"],
-               "bytes": g("doc")["bytes"] + g("other")["bytes"]}
-        total = {"count": sum(g(t)["count"] for t in st),
-                 "bytes": sum(g(t)["bytes"] for t in st)}
+    photo, video, audio = g("photo"), g("video"), g("audio")
+    doc = {"count": g("doc")["count"] + g("other")["count"],
+           "bytes": g("doc")["bytes"] + g("other")["bytes"]}
+    total = {"count": sum(g(t)["count"] for t in st),
+             "bytes": sum(g(t)["bytes"] for t in st)}
 
-        # drive 미지정 — 분리된 외장 항목 중 캐시 없는 건 제외(빈칸 방지, 1-외장 엣지). chip 모드는 위에서 스코프돼 빼기 0.
-        _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
-        if _filt:
-            _disc, _cached = _filt
-            dec = {}
-            for sid in _disc:
-                try:
-                    for iid, typ in idx.item_id_type_for_source(sid):
-                        if str(iid) not in _cached:
-                            dec[typ] = dec.get(typ, 0) + 1
-                except Exception:
-                    pass
-            photo["count"] = max(0, photo["count"] - dec.get("photo", 0))
-            video["count"] = max(0, video["count"] - dec.get("video", 0))
-            audio["count"] = max(0, audio["count"] - dec.get("audio", 0))
-            doc["count"] = max(0, doc["count"] - dec.get("doc", 0) - dec.get("other", 0))
-            total["count"] = max(0, total["count"] - sum(dec.values()))
+    # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 카운트에서 제외(격자와 일치).
+    #   C: 등 연결된 건 그대로. → "C 불변 / D 분리 시 캐시된 만큼" 일관성. (count 만 보정, bytes 는 모달용이라 유지)
+    _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
+    if _filt:
+        _disc, _cached = _filt
+        dec = {}
+        for sid in _disc:
+            try:
+                for iid, typ in idx.item_id_type_for_source(sid):
+                    if str(iid) not in _cached:
+                        dec[typ] = dec.get(typ, 0) + 1
+            except Exception:
+                pass
+        photo["count"] = max(0, photo["count"] - dec.get("photo", 0))
+        video["count"] = max(0, video["count"] - dec.get("video", 0))
+        audio["count"] = max(0, audio["count"] - dec.get("audio", 0))
+        doc["count"] = max(0, doc["count"] - dec.get("doc", 0) - dec.get("other", 0))
+        total["count"] = max(0, total["count"] - sum(dec.values()))
 
     # 받은파일함이 있는 드라이브의 여유공간 (업로드가 실제로 쓰는 곳)
     disk = None
