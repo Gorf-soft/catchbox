@@ -38,6 +38,11 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
         logger.debug("[thumb] prewarm error", exc_info=True)
         return 0
     finally:
+        try:
+            from backend import bg_progress
+            bg_progress.clear("thumb")    # 모든 종료 경로에서 진행률 정리
+        except Exception:
+            pass
         _THUMB_PREWARM_LOCK.release()
 
 
@@ -55,6 +60,9 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         logger.debug("[thumb] prewarm query failed", exc_info=True)
         return 0
 
+    from backend import bg_progress
+    _total = len(rows)
+    bg_progress.update("thumb", 0, _total)
     _ffmpeg = None
     made = 0
     checked = 0
@@ -107,8 +115,11 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         except Exception:
             logger.debug("[thumb] prewarm item skip", exc_info=True)
         checked += 1
+        if checked % 25 == 0:
+            bg_progress.update("thumb", checked, _total)   # 진행상황 위젯용
         if made and made % 300 == 0:
             logger.info("[thumb] prewarm progress: %d generated (%d checked)", made, checked)
+    bg_progress.clear("thumb")
     if made:
         logger.info("[thumb] prewarm done: %d generated / %d items", made, checked)
     return made

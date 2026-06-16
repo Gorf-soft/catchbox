@@ -1210,7 +1210,8 @@ async function _mountLocal(container, state, params = {}) {
     _buildSkeletonSections(container, list);
     // 썸네일 로드 시 치수 누락분(새 도착 사진 등) 자동 교정 — load 는 버블 안 해 capture 로 위임.
     gridEl.addEventListener("load", _onThumbLoad, true);
-    _startIndexPoll(container);   // 백그라운드 인덱싱 진행률 배너 폴링 (P1-5)
+    // 🔴 2026-06-16: 그리드 안 배너 → 셸 전역 작업현황 위젯(#cbx-bgwork)으로 대체.
+    //   (스크롤 시 사라지던 문제 + 모든 단계 큐 표시 요구 → local-shell._installProgressWidget)
     _setupSectionIO();
     _buildScrubber(container, list);
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이

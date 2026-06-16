@@ -356,10 +356,23 @@ function _bulkTrash() {
 }
 
 // 삭제함/복원/비우기 후 공통 새로고침 — 인덱스 변함 → 캐시 무효 + 현재 뷰 재렌더 + 용량 배지.
+//   🔴 2026-06-16: 삭제 후 스크롤 _제자리 유지_ (재렌더가 맨 위로 튕기던 문제). 보던 위치에서 계속 작업.
 function _afterTrashRefresh() {
   try { window.cbxInvalidateGridCache?.(); } catch (_) {}
   const cur = stateStore.get("view");
-  viewRouter.switch(cur && cur !== "fullscreen" ? cur : "grid");
+  const sy = window.scrollY || 0;   // 삭제 전 스크롤 위치
+  const p = viewRouter.switch(cur && cur !== "fullscreen" ? cur : "grid");
+  if (sy > 0) {
+    // 격자 재렌더(비동기 스켈레톤)로 높이가 잡힐 때까지 몇 프레임 복원 시도 → 위치 고정되면 멈춤.
+    Promise.resolve(p).then(() => {
+      let tries = 0;
+      const restore = () => {
+        window.scrollTo({ top: sy });
+        if (++tries < 30 && Math.abs((window.scrollY || 0) - sy) > 2) requestAnimationFrame(restore);
+      };
+      requestAnimationFrame(restore);
+    });
+  }
   _refreshStorageWidget();
 }
 
@@ -695,6 +708,93 @@ function _navItem({ id, ico, label, soon }) {
   return btn;
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// 🛠️ 백그라운드 작업현황 위젯 — 항상 보이는 fixed 칩 + "예약작업 내역" 펼침.
+//   사용자(2026-06-16): 스크롤해도 안 사라지게 + 현재·다음 작업을 끝날 때까지 계속 표시.
+let _bgworkTimer = null;
+let _bgworkOpen = false;       // 작업 목록 펼침 상태(사용자 토글, 세션 유지)
+function _bgEsc(s) {
+  return String(s == null ? "" : s).replace(/[<>&"]/g, c =>
+    ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+}
+function _bgCountText(s) {
+  // 단계별 남은량 텍스트. EXIF=‘N장/개 남음’, 굽기=‘만든수/전체’.
+  if (typeof s.current === "number" && typeof s.total === "number" && s.total > 0) {
+    return `${s.current.toLocaleString()} / ${s.total.toLocaleString()}`;
+  }
+  if (typeof s.count === "number" && s.count > 0) {
+    return `${s.count.toLocaleString()}${s.unit || ""} 남음`;
+  }
+  return "";
+}
+function _renderBgwork(data) {
+  const root = document.getElementById("cbx-bgwork");
+  if (!root) return;
+  const busy = !!(data && data.busy);
+  if (!busy) { root.hidden = true; return; }
+  root.hidden = false;
+  const stages = (data && data.stages) || [];
+  const active = stages.find(s => s.status === "active");
+  // 접힌 머리 — 현재 작업 + 남은량
+  const curLabel = active ? `${active.label}` : "정리 중";
+  const curCount = active ? _bgCountText(active) : "";
+  const head = root.querySelector(".cbx-bgwork-cur");
+  if (head) head.textContent = curCount ? `${curLabel} · ${curCount}` : `${curLabel}…`;
+  const tgl = root.querySelector(".cbx-bgwork-toggle");
+  if (tgl) tgl.textContent = _bgworkOpen ? "접기 ⌄" : "예약작업 내역 ›";
+  // 펼친 목록 — 전체 단계 큐
+  const list = root.querySelector(".cbx-bgwork-list");
+  if (list) {
+    list.hidden = !_bgworkOpen;
+    if (_bgworkOpen) {
+      list.innerHTML = stages.map(s => {
+        const ic = s.status === "done" ? "✓" : (s.status === "active" ? "⏳" : "·");
+        let right;
+        if (s.status === "done") right = "완료";
+        else if (s.status === "active") right = _bgCountText(s) || "진행 중";
+        else right = "대기 중";
+        const hint = s.status === "active" && s.hint ? `<small class="cbx-bgwork-hint">${_bgEsc(s.hint)}</small>` : "";
+        return `<div class="cbx-bgwork-row" data-status="${s.status}">` +
+                 `<span class="cbx-bgwork-ic">${ic}</span>` +
+                 `<span class="cbx-bgwork-lbl">${_bgEsc(s.label)}${hint}</span>` +
+                 `<span class="cbx-bgwork-rt">${_bgEsc(right)}</span>` +
+               `</div>`;
+      }).join("");
+    }
+  }
+}
+async function _bgworkTick() {
+  let data = null;
+  try { data = await apiClient.getIndexStatus(); } catch (_) {}
+  _renderBgwork(data);
+  // busy=빠르게(2.5s), idle=느리게(8s) 폴링 — 추가/도착 후 새 작업 곧 잡힘.
+  const busy = !!(data && data.busy);
+  if (_bgworkTimer) clearTimeout(_bgworkTimer);
+  _bgworkTimer = setTimeout(_bgworkTick, busy ? 2500 : 8000);
+}
+function _installProgressWidget() {
+  if (document.getElementById("cbx-bgwork")) return;
+  const w = document.createElement("div");
+  w.id = "cbx-bgwork";
+  w.className = "cbx-bgwork";
+  w.hidden = true;
+  w.innerHTML =
+    `<button class="cbx-bgwork-head" type="button" title="백그라운드 정리 작업">` +
+      `<span class="cbx-bgwork-spin" aria-hidden="true"></span>` +
+      `<span class="cbx-bgwork-cur">정리 중…</span>` +
+      `<span class="cbx-bgwork-toggle">예약작업 내역 ›</span>` +
+    `</button>` +
+    `<div class="cbx-bgwork-list" hidden></div>`;
+  document.body.appendChild(w);
+  w.querySelector(".cbx-bgwork-head").addEventListener("click", () => {
+    _bgworkOpen = !_bgworkOpen;
+    _bgworkTick();   // 즉시 다시 그림
+  });
+  // 추가/도착/재스캔 후 즉시 새로고침용 훅
+  try { window.cbxRefreshBgWork = () => _bgworkTick(); } catch (_) {}
+  _bgworkTick();
+}
+
 export function installLocalShell() {
   if (_installed) return;
   _installed = true;
@@ -899,6 +999,114 @@ export function installLocalShell() {
     if (document.visibilityState === "visible") _rescanOnReturn();
   });
 
+  // 💾 외장하드/USB 자동 인식 (2026-06-16) — _새로 등장한_ 드라이브 감지 → '추가할까요?' 팝업.
+  //   🔴 확장가능: 특정 글자 하드코딩 X. '시작 시 드라이브 집합' vs '지금' 비교 → 새 것만(C:·CD·네트워크는 백엔드서 제외).
+  //   C:만 있는 PC=외장하드 D: 새로 등장 / D:파티션 있는 PC=D:는 시작부터라 무시, 외장하드 E: 등장 → 글자 무관 감지.
+  let _knownDrives = null;
+  let _srcConn = null;                 // {"D:": true/false} — source 드라이브 연결상태(직전 poll)
+  let _reconnecting = false;           // 재연결 재스캔 진행 중(중복 방지)
+  const _driveDismissed = new Set();   // 이번 세션 한 번 물어본 드라이브(예/아니오 무관, 재팝업 방지)
+  const _escD = (s) => String(s || "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  async function _pollDrives() {
+    let drives = [], sourceDrives = [];
+    try {
+      const r = await fetch("/api/main/drives", { cache: "no-store" });
+      const j = await r.json();
+      drives = (j && j.drives) || [];
+      sourceDrives = (j && j.sourceDrives) || [];
+    } catch (_) { return; }
+    const cur = new Set(drives.map(d => d.letter));
+    const firstRun = (_knownDrives === null);
+
+    // ── 🔌 source 외장하드 연결/해제 감지 (첫 호출은 baseline 만) ──
+    const conn = {};
+    sourceDrives.forEach(s => { conn[s.letter] = !!s.connected; });
+    if (!firstRun && _srcConn) {
+      for (const letter in conn) {
+        if (_srcConn[letter] === true && conn[letter] === false) _onSourceDisconnect(letter);
+        else if (_srcConn[letter] === false && conn[letter] === true) _onSourceReconnect(letter);
+      }
+    }
+    _srcConn = conn;
+
+    if (firstRun) { _knownDrives = cur; return; }   // 첫 호출 = 기준만(팝업 X)
+    const fresh = drives.find(d => !_knownDrives.has(d.letter) && !d.isSource && !_driveDismissed.has(d.letter));
+    _knownDrives = cur;                                          // 분리된 것도 반영
+    if (fresh) _promptDrive(fresh);
+  }
+  // 🔌 외장하드 분리 — 메시지만(재스캔 X = 불필요한 재로딩 방지). 캐시 썸네일로 계속 감상.
+  function _onSourceDisconnect(letter) {
+    _driveNotice(`🔌 외부장치(${letter}) 연결 해제됨 — 저장된 썸네일로 계속 볼 수 있어요`,
+                 { kind: "off", autohide: 6000 });
+  }
+  // 🔌 외장하드 재연결 — 메시지 + 재스캔 + 준비되면 새로고침.
+  async function _onSourceReconnect(letter) {
+    if (_reconnecting) return;
+    _reconnecting = true;
+    _driveNotice(`🔌 외부장치(${letter}) 연결됨 — 사진 준비 중…`, { kind: "on", autohide: 0, spin: true });
+    try { await apiClient.rescan(); } catch (_) {}
+    try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+    try { await _refreshStorageWidget(); } catch (_) {}
+    try { window.cbxRefreshBgWork?.(); } catch (_) {}            // 새 항목 정리작업 → 위젯 갱신
+    // 풀스크린/채팅 중이 아니면 그리드 새로고침(준비된 사진 반영)
+    if (!document.querySelector(".fs-root") && stateStore.get("view") !== "chat") {
+      try { await viewRouter.switch("grid"); } catch (_) {}
+    }
+    _driveNotice(`✅ ${letter} 준비 완료 — 새 사진이 반영됐어요`, { kind: "on", autohide: 4000 });
+    _reconnecting = false;
+  }
+  // 연결/해제 알림 — 작업현황 위젯 자리(우하단)에 표시.
+  function _driveNotice(msg, opts = {}) {
+    let n = document.getElementById("cbx-drive-notice");
+    if (!n) {
+      n = document.createElement("div");
+      n.id = "cbx-drive-notice";
+      n.className = "cbx-drive-notice";
+      document.body.appendChild(n);
+    }
+    n.innerHTML = (opts.spin ? `<span class="cbx-dn-spin"></span>` : "") +
+                  `<span>${_escD(msg)}</span>`;
+    n.dataset.kind = opts.kind || "";
+    n.classList.add("show");
+    clearTimeout(n._timer);
+    if (opts.autohide) n._timer = setTimeout(() => n.classList.remove("show"), opts.autohide);
+  }
+  function _promptDrive(d) {
+    _driveDismissed.add(d.letter);   // 한 번만 묻기(거절해도 이번 세션 재팝업 X)
+    const name = d.label ? `${_escD(d.label)} (${d.letter})` : `${d.letter} 드라이브`;
+    const ico = d.type === "removable" ? "🔌 USB" : "💾 외장하드";
+    _confirmDialog({
+      title: `${ico} 발견`,
+      body: `<b>${name}</b> 를 캐치박스에 추가할까요?<br>사진·영상이 자동으로 정리돼요. ` +
+            `<small>(원본은 그대로, 참조만 — 분리해도 캐시로 계속 감상)</small>`,
+      okLabel: "추가",
+      onOk: async () => {
+        _toast("추가 중…");
+        try {
+          const r = await apiClient.addSource(d.root);
+          if (r && r.ok) {
+            _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`);
+            setLocalFilter({ type: "media", view: "added" });
+            document.body.dataset.hubView = "added";
+            _setActive("recent");
+            try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+            await viewRouter.switch("grid");
+            window.scrollTo({ top: 0 });
+            try { await _refreshStorageWidget(); } catch (_) {}   // 🔴 추가 후 사이드바 카운트 즉시 갱신
+            try { window.cbxRefreshBgWork?.(); } catch (_) {}     // 폴더 추가 = 새 정리작업 → 위젯 즉시 갱신
+          } else { _toast("추가 실패: " + ((r && r.error) || "응답없음")); }
+        } catch (e) { _toast("추가 실패"); }
+      },
+    });
+  }
+  setInterval(_pollDrives, 5000);   // 5초마다 — 드라이브 열거는 가벼움
+  _pollDrives();
+
+  // 🛠️ 백그라운드 작업현황 위젯 (2026-06-16, 사용자 요청) — 항상 보이는 fixed 칩 + 펼치면 작업 큐.
+  //   스크롤해도 안 사라지고, 모든 단계(사진정보→미리보기→영상정보→영상굽기) 끝날 때까지 표시.
+  //   "지금 하는 작업/다음 작업"을 계속 보여줘 오해(작업 끝난 줄 앎)를 없앤다.
+  _installProgressWidget();
+
   // Phase D-final-2: 모바일 히어로 도착 시 백엔드(_mobile_chat_upload)가 evaluate_js 로 호출.
   //   채팅의 "도착 즉시 썸네일" 출구를 그리드에 동일 적용 (WS 대신 evaluate_js = 검증된 경로).
   //   - 이미 사진 그리드면 → _재로드 없이_ 맨 앞에 prepend (실시간 차오름).
@@ -909,6 +1117,7 @@ export function installLocalShell() {
   window.cbxArrivalFlush = async () => {
     try { await apiClient.rescan(); } catch (e) { /* 무시 */ }
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
+    try { window.cbxRefreshBgWork?.(); } catch (_) {}         // 도착 = 새 정리작업 → 위젯 즉시 갱신
     try { await _refreshStorageWidget(); } catch (_) {}       // 🔴 2026-06-16 버그fix: 도착 후 사이드바 카운트 갱신
     const f = getLocalFilter() || {};
     // 🔴 2026-06-16: 도착(전송 완료) 후 = '최근 추가'(added순)로 착지 — 방금 보낸 사진을 바로 확인·정리.

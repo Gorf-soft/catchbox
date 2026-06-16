@@ -326,6 +326,14 @@ export function installLocalAdapter() {
     const r = await fetch(`/api/main/info?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
     return r.json();
   };
+  // 📍 원본 존재 여부 — 풀스크린 오프라인 감상(원본 없으면 프리뷰/스틸+아이콘). (2026-06-16)
+  apiClient.itemExists = async (id) => {
+    try {
+      const r = await fetch(`/api/main/exists?id=${encodeURIComponent(Number(id))}`, { cache: "no-store" });
+      const j = await r.json();
+      return !!(j && j.exists);
+    } catch (_) { return true; }   // 확인 실패 시 있다고 가정(기존 동작)
+  };
   // 재스캔 — 새로고침/창 포커스 시 1회 (배경 데몬 아님). (Phase D-2c-pre)
   apiClient.rescan = async () => {
     const r = await fetch("/api/main/rescan", { method: "POST" });

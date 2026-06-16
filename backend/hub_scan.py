@@ -74,6 +74,10 @@ def _iter_files(root: Path, skip_subtree: Optional[str] = None):
             for entry in it:
                 try:
                     name_lower = entry.name.lower()
+                    # 🔴 2026-06-16: 숨김/임시(. 시작) 파일·폴더 전부 제외 — `.temp-*`(안드 카메라 미완성,
+                    #   moov atom 없음 → ffmpeg 실패), `.trashed-*`/`.pending-*`(안드 휴지통), `.thumbnails`(정크) 등.
+                    if entry.name.startswith("."):
+                        continue
                     if entry.is_dir(follow_symlinks=False):
                         if name_lower in _SKIP_DIRS:
                             continue
@@ -171,9 +175,18 @@ def scan_source(index, source_id: int, root, *,
     #   🔴 안전 제거 (2026-06-05): walk 가 못 본 파일이라도 _실제로 디스크에 있으면 안 지움_.
     #   이유: _iter_files 가 일시적 접근불가/경합(전송 중 디스크 I/O)으로 디렉토리를 조용히 skip 하면
     #   seen 이 불완전 → 멀쩡한 파일을 대량 삭제 = "몇 개 지웠는데 전체 먹통 / 보이다 안 보이다" 버그.
-    #   os.path.exists 로 후보를 _직접_ 재확인 → 진짜 사라진 것만 제거 (root 통째 접근불가여도 안전).
-    gone = [p for p in existing.keys() if p not in seen and not os.path.exists(p)]
-    removed = index.remove_items_by_paths(gone) if gone else 0
+    #   os.path.exists 로 후보를 _직접_ 재확인 → 진짜 사라진 것만 제거.
+    # 🔴🔴 2026-06-16 데이터손실 fix: _외장하드/드라이브 통째 분리_ 시엔 prune 0.
+    #   드라이브 빠지면 그 source 의 모든 경로가 os.path.exists=False → 옛 코드가 _전량 삭제_
+    #   (8867→2384 사건). 오프라인 뷰어 철학: 드라이브 빠져도 항목 보존(캐시 썸네일로 계속 감상),
+    #   다시 꽂으면 그대로. root 가 지금 도달 가능할 때만 진짜 삭제 감지를 한다.
+    if not root.is_dir():
+        removed = 0
+        logger.info("scan_source #%s: root 도달불가 → prune 건너뜀(항목 보존) (%s)",
+                    source_id, root_str)
+    else:
+        gone = [p for p in existing.keys() if p not in seen and not os.path.exists(p)]
+        removed = index.remove_items_by_paths(gone) if gone else 0
 
     index.touch_source_scanned(source_id)
     logger.info("scan_source #%s: scanned=%d removed=%d (%s)",

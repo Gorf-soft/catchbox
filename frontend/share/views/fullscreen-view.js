@@ -129,6 +129,9 @@ function _renderShell(folderName) {
           <button class="fs-act fs-act-original" data-act="original" aria-label="4K 원본" id="fs-act-original">
             <span class="fs-act-icon">4K</span>
             <span class="fs-act-label">원본</span>
+          </button>
+          <button class="fs-act fs-act-preview" data-act="preview-info" id="fs-act-preview" aria-label="프리뷰 표시 중" title="원본이 연결돼 있지 않아 프리뷰로 감상 중이에요 (외장하드 등 연결 시 원본)" style="display:none">
+            <span class="fs-act-icon">🖼️</span>
           </button>${localActs}
           <button class="fs-act" data-act="like" aria-label="좋아요">
             <span class="fs-act-icon">❤</span>
@@ -1056,6 +1059,39 @@ function _removeCurrentAndAdvance() {
 }
 
 // idx 변경 — 메인 진입점
+// 🖼️ 오프라인 감상 (2026-06-16) — 원본 없는 항목: 우상단 프리뷰 아이콘 + 영상은 포스터 스틸.
+function _setPreviewIcon(show) {
+  const el = document.getElementById("fs-act-preview");
+  if (el) el.style.display = show ? "" : "none";
+}
+function _showVideoStill(p) {
+  // 영상 원본 없음 → 포스터(캐시)를 사진처럼 스틸로. mpv/video 정지.
+  try { _mpvStop(); } catch (_) {}
+  if (_videoEl) { try { _videoEl.pause(); } catch (_) {} _videoEl.removeAttribute("src"); _videoEl.hidden = true; }
+  if (_imgEl) {
+    _imgEl.hidden = false;
+    _imgEl.style.transform = "";
+    _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;   // 영상 포스터(캐시)
+  }
+}
+function _showPhotoStill(p) {
+  // 🔴 사진 원본 없음(외장하드 분리) → 작은 격자 썸네일(캐시)을 스틸로 표시(검정 방지).
+  //   격자 썸네일조차 없으면(prewarm 미완료) 백엔드 404 → 어쩔 수 없이 검정.
+  if (_imgEl) {
+    _imgEl.hidden = false;
+    _imgEl.style.transform = "";
+    _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}`;
+  }
+}
+async function _refreshPreviewIcon(p) {
+  _setPreviewIcon(false);
+  let exists = true;
+  try { exists = await apiClient.itemExists(p.id); } catch (_) {}
+  if (_photos[_idx]?.id !== p.id) return;   // 그새 넘어갔으면 무시
+  _setPreviewIcon(!exists);
+  if (!exists && p.type !== "video") _showPhotoStill(p);   // 오프라인 = 작은 캐시 썸네일
+}
+
 function _goTo(newIdx) {
   if (!Number.isFinite(newIdx)) return;
   const clamped = Math.max(0, Math.min(_photos.length - 1, newIdx));
@@ -1072,16 +1108,21 @@ function _goTo(newIdx) {
   if (!p) return;
 
   _resetZoom(false);
+  _setPreviewIcon(false);   // 🖼️ 네비 즉시 아이콘 초기화 (아래 존재확인이 다시 켬)
 
   // photo vs video swap
   if (p.type === "video") {
     if (_imgEl) _imgEl.hidden = true;
-    // 🔴 영상 = libmpv 임베드(HEVC 부드러움, 변환 0). 선택모드여도 그대로 재생(토스트는 바닥에 붙어 안 가려짐).
-    _mpvPlay(p).then(ok => {
-      // 채팅 영상(nativePath)은 HTML <video> URL 폴백이 없음 → mpv 실패 시 토스트만.
+    // 🔴 영상 = libmpv 임베드(HEVC 부드러움, 변환 0). 🖼️ 단 원본 없으면(외장하드 분리) 포스터 스틸 + 아이콘.
+    (async () => {
+      const exists = await apiClient.itemExists(p.id).catch(() => true);
+      if (_photos[_idx]?.id !== p.id) return;
+      if (!exists) { _showVideoStill(p); _setPreviewIcon(true); return; }   // 원본 없음 = 정지 스틸(사진처럼) + 아이콘
+      const ok = await _mpvPlay(p);
+      if (_photos[_idx]?.id !== p.id) return;
       if (!ok && p.nativePath) _fsToast("재생할 수 없는 영상입니다");
-      else if (!ok && _photos[_idx]?.id === p.id) _loadVideoWithStatus(p);
-    });
+      else if (!ok) _loadVideoWithStatus(p);
+    })();
   } else {
     _mpvStop();   // 영상→사진 전환 = mpv 정지
     if (_videoEl) {
@@ -1094,6 +1135,14 @@ function _goTo(newIdx) {
       _imgEl.hidden = false;
       _imgEl.decoding = "async";
       _resetOriginalState();
+      // 🔴 2026-06-16: 프리뷰/원본 로드 실패(외장하드 분리 등) → 작은 격자 썸네일로 즉시 폴백(검정·깨진아이콘 방지).
+      _imgEl.dataset.fb = "";
+      _imgEl.onerror = () => {
+        const cur = _photos[_idx];
+        if (!cur || cur.type === "video" || _imgEl.dataset.fb === "1") return;
+        _imgEl.dataset.fb = "1";   // 한 번만 폴백(격자 썸네일도 없으면 더 안 바꿈)
+        _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(cur.id)}`;
+      };
       const previewUrl = _photoPreviewUrl(p);
       const originalUrl = _photoOriginalUrl(p);
 
@@ -1132,6 +1181,7 @@ function _goTo(newIdx) {
   _updateLocalActs(p);     // ⭐/🗑 상태 (로컬 전용, 게스트 no-op)
   _updateArrows();
   _updatePreloadWindow();
+  if (p.type !== "video") _refreshPreviewIcon(p);   // 🖼️ 사진 원본 없으면 프리뷰 아이콘 (영상은 위 분기서 처리)
   // 정보 패널이 열려 있으면 새 항목 메타로 갱신(슬라이드 재생 없이 내용만)
   if (document.getElementById("fs-info-panel")) _openInfoPanel(p);
 
@@ -1366,6 +1416,7 @@ async function _onAction(act) {
   }
   if (act === "prev") { _goPrev(); return; }
   if (act === "next") { _goNext(); return; }
+  if (act === "preview-info") { _openInfoPanel(p); return; }   // 🖼️ 프리뷰 아이콘 = 파일정보 열기
   if (act === "srclink") {
     // 🔗 이미지 출처 URL 을 기본 브라우저로 (웹뷰 안 X). http(s) 만 서버가 허용.
     if (p && p.srcUrl && apiClient.openUrl) {
@@ -1431,7 +1482,7 @@ async function _onAction(act) {
   }
   if (act === "reveal" && p && apiClient.revealOriginal) {
     try {
-      const r = await apiClient.revealOriginal(p.path);
+      const r = await apiClient.revealOriginal(p.id);
       if (!r || !r.ok) _fsToast("원본 위치를 열 수 없어요 (이동/삭제됐을 수 있음)");
     } catch (e) { console.warn("[fullscreen] reveal failed", e); }
     return;
@@ -1586,6 +1637,15 @@ async function _openInfoPanel(p) {
       `</div></div>`
     : "";
 
+  // 📁 위치 — 항상 표시(원본경로). 클릭 시 폴더 열기. 원본 없어도 어디 있는지 보임.
+  const locHtml = p.path
+    ? `<div class="fs-info-sec">📁 위치</div>` +
+      `<div class="fs-info-row fs-info-loc" data-id="${_esc(String(p.id))}" style="cursor:pointer" title="폴더 열기">` +
+        `<div class="fs-info-v" style="word-break:break-all;text-decoration:underline;opacity:.92">${_esc(p.path)}</div></div>` +
+      (info.exists === false
+        ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f0a35c;font-size:12px">원본 미연결 — 위 위치(외장하드 등) 연결 시 원본 재생·확대</div></div>` : "")
+    : "";
+
   const bodyHtml = `
       ${row("파일명", info.filename)}
       ${row("종류", typeLabel)}
@@ -1595,7 +1655,7 @@ async function _openInfoPanel(p) {
       ${row("코덱", codecStr)}
       ${row("크기", _fmtBytes(info.size))}
       ${row("날짜", _fmtDate(info.takenAt))}
-      ${info.exists === false ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f87171">원본 파일을 찾을 수 없어요</div></div>` : ""}
+      ${locHtml}
       ${geoHtml}
       ${exifRows}`;
 
@@ -1629,15 +1689,23 @@ async function _openInfoPanel(p) {
     if (_mpvActive) _mpvSyncRect(true);   // 영상 다시 꽉 차게
   };
   panel.querySelector(".fs-info-close").addEventListener("click", _close);
-  // 📍 지도 버튼 — 위임(패널에 1회) 이라 내용 교체돼도 유지. 외부 브라우저로 좌표 검색 열기.
+  // 📍 지도 버튼 + 📁 위치 클릭 — 위임(패널에 1회)이라 내용 교체돼도 유지.
   panel.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest(".fs-map-btn");
-    if (!b) return;
-    const lat = b.dataset.lat, lon = b.dataset.lon;
-    const url = b.dataset.map === "naver"
-      ? `https://map.naver.com/p/search/${lat},${lon}`
-      : `https://www.google.com/maps?q=${lat},${lon}`;
-    try { window.open(url, "_blank"); } catch (_) {}
+    if (b) {
+      const lat = b.dataset.lat, lon = b.dataset.lon;
+      const url = b.dataset.map === "naver"
+        ? `https://map.naver.com/p/search/${lat},${lon}`
+        : `https://www.google.com/maps?q=${lat},${lon}`;
+      try { window.open(url, "_blank"); } catch (_) {}
+      return;
+    }
+    const loc = e.target.closest && e.target.closest(".fs-info-loc");
+    if (loc && loc.dataset.id && apiClient.revealOriginal) {
+      apiClient.revealOriginal(loc.dataset.id)
+        .then(r => { if (!r || !r.ok) _fsToast("폴더를 열 수 없어요 (외장하드 등 연결 필요)"); })
+        .catch(() => _fsToast("폴더를 열 수 없어요"));
+    }
   });
 }
 

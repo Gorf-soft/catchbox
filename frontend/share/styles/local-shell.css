@@ -1243,3 +1243,72 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
 .ml-ctx button { display:block; width:100%; text-align:left; background:none; border:0; color:#eee; font-size:13px; padding:9px 12px; border-radius:7px; cursor:pointer; white-space:nowrap; }
 .ml-ctx button:hover { background:rgba(255,255,255,.1); }
 .ml-ctx button.danger { color:#ff8a80; }
+
+/* ─── 🛠️ 백그라운드 작업현황 위젯 (2026-06-16) — 항상 보이는 fixed 칩 + 작업 큐 펼침 ─── */
+.cbx-bgwork {
+  position: fixed; right: 20px; bottom: 18px; z-index: 940;
+  display: flex; flex-direction: column; align-items: stretch;
+  max-width: 340px; font-size: 12.5px;
+}
+.cbx-bgwork[hidden] { display: none; }
+.cbx-bgwork-head {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 14px; border-radius: 999px; cursor: pointer;
+  background: var(--rail-bg, #fff);
+  border: 1px solid var(--rail-border, rgba(0,0,0,.12));
+  color: var(--rail-text, #202124);
+  box-shadow: 0 6px 22px rgba(0,0,0,.22);
+  font-weight: 600; line-height: 1.25; text-align: left;
+}
+.cbx-bgwork-head:hover { border-color: rgba(85,88,217,.5); }
+.cbx-bgwork-spin {
+  flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid rgba(85,88,217,.25); border-top-color: #5558D9;
+  animation: cbxBgSpin .8s linear infinite;
+}
+@keyframes cbxBgSpin { to { transform: rotate(360deg); } }
+.cbx-bgwork-cur { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbx-bgwork-toggle { flex: 0 0 auto; color: #5558D9; font-weight: 700; font-size: 11.5px; }
+
+.cbx-bgwork-list {
+  margin-top: 8px; padding: 8px; border-radius: 14px;
+  background: var(--rail-bg, #fff);
+  border: 1px solid var(--rail-border, rgba(0,0,0,.12));
+  box-shadow: 0 8px 26px rgba(0,0,0,.24);
+}
+.cbx-bgwork-list[hidden] { display: none; }
+.cbx-bgwork-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 9px; border-radius: 9px; color: var(--rail-text, #202124);
+}
+.cbx-bgwork-ic { flex: 0 0 18px; text-align: center; font-size: 13px; }
+.cbx-bgwork-lbl { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.cbx-bgwork-hint { color: var(--rail-sub, #8a8a90); font-size: 11px; font-weight: 400; margin-top: 1px; }
+.cbx-bgwork-rt { flex: 0 0 auto; color: var(--rail-sub, #8a8a90); font-size: 11.5px; font-weight: 600; }
+.cbx-bgwork-row[data-status="done"]   { color: var(--rail-sub, #8a8a90); }
+.cbx-bgwork-row[data-status="done"] .cbx-bgwork-ic { color: #2e9e5b; }
+.cbx-bgwork-row[data-status="active"] { background: rgba(85,88,217,.10); font-weight: 600; }
+.cbx-bgwork-row[data-status="active"] .cbx-bgwork-ic { color: #5558D9; }
+.cbx-bgwork-row[data-status="queued"] { color: var(--rail-sub, #8a8a90); }
+
+/* ─── 🔌 외장하드 연결/해제 알림 (2026-06-16) — 작업현황 위젯 바로 위(우하단) ─── */
+.cbx-drive-notice {
+  position: fixed; right: 20px; bottom: 64px; z-index: 941;
+  display: flex; align-items: center; gap: 9px;
+  max-width: 360px; padding: 10px 15px; border-radius: 999px;
+  background: var(--rail-bg, #fff);
+  border: 1px solid var(--rail-border, rgba(0,0,0,.12));
+  color: var(--rail-text, #202124);
+  box-shadow: 0 6px 22px rgba(0,0,0,.24);
+  font-size: 12.5px; font-weight: 600; line-height: 1.3;
+  opacity: 0; transform: translateY(8px); pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease;
+}
+.cbx-drive-notice.show { opacity: 1; transform: translateY(0); }
+.cbx-drive-notice[data-kind="on"]  { border-color: rgba(85,88,217,.55); }
+.cbx-drive-notice[data-kind="off"] { border-color: rgba(255,138,101,.6); }
+.cbx-dn-spin {
+  flex: 0 0 auto; width: 13px; height: 13px; border-radius: 50%;
+  border: 2px solid rgba(85,88,217,.25); border-top-color: #5558D9;
+  animation: cbxBgSpin .8s linear infinite;
+}

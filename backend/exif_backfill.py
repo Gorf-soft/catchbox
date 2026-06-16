@@ -1147,6 +1147,11 @@ def run_preview_pregen(hub_index, data_dir, *, arrival_check=None, idle_check=No
     try:
         return _run_preview_pregen_inner(hub_index, data_dir, arrival_check=arrival_check, idle_check=idle_check)
     finally:
+        try:
+            from backend import bg_progress
+            bg_progress.clear("preview")    # 모든 종료 경로에서 진행률 정리
+        except Exception:
+            pass
         _PREGEN_RUN_LOCK.release()
 
 
@@ -1188,6 +1193,9 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
     if not todo:
         return 0
     logger.info("[preview] pregen start (%d HEVC 클립)", len(todo))
+    from backend import bg_progress
+    _total = len(todo)
+    bg_progress.update("preview", 0, _total)
     done = 0
     for p, dur in todo:
         if pregen_stopped():
@@ -1216,6 +1224,7 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
                     logger.info("[preview] pregen %d/%d", done, len(todo))
         except Exception:
             logger.debug("[preview] pregen skip %s", p.name, exc_info=True)
+        bg_progress.update("preview", done, _total)   # 진행상황 위젯용
         time.sleep(0.3)   # CPU 숨
     if done:
         logger.info("[preview] pregen done: %d clips", done)

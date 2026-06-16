@@ -518,6 +518,13 @@ class HubIndex:
             logger.info("[live] 라이브포토 .mov 페어 %s개 격자서 숨김(정지컷만 표시)", n)
         return n
 
+    def remove_dotfiles(self) -> int:
+        """숨김/임시(. 시작) 파일 항목 정리 — 스캔 제외 도입 전 들어온 `.temp-*`(미완성·moov없음)·
+        `.trashed-*` 등 잔존 제거. 이게 있으면 prewarm 이 포스터 만들려다 ffmpeg 반복 실패."""
+        with self._conn() as c:
+            cur = c.execute("DELETE FROM items WHERE filename LIKE '.%'")
+            return cur.rowcount
+
     # ── 장소 지명 캐시 (2026-06-16) ──────────────────────────
     def pending_place_keys(self, limit: int = 80) -> list:
         """아직 지명 캐시 안 된 place_key (사진에 GPS 있는 것). 역지오코딩 대상."""

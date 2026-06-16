@@ -1592,12 +1592,24 @@ def create_app():
                 try:
                     from backend.hub_scan import scan_source
                     hi = app_state._hub_index
+                    from pathlib import Path as _P
                     for s in hi.get_sources():
                         try:
+                            # 🔴 2026-06-16: 외장하드 분리 등 도달불가 source 는 _스캔 자체를 건너뜀_.
+                            #   (scan_source 가 내부적으로도 prune 을 막지만, 빈 스캔 자체가 무의미)
+                            if not _P(s["path"]).is_dir():
+                                logger.info(f"[hub] boot scan #{s['id']} {s.get('label')}: 도달불가(드라이브 분리?) → 보존")
+                                continue
                             r = scan_source(hi, s["id"], s["path"])
                             logger.info(f"[hub] boot scan #{s['id']} {s.get('label')}: {r}")
                         except Exception as e:
                             logger.warning(f"[hub] boot scan #{s['id']} failed: {e}")
+                    try:
+                        _nd = hi.remove_dotfiles()   # 🆕 숨김/임시(. 시작) 정크 항목 정리(.temp 등 → ffmpeg 실패 방지)
+                        if _nd:
+                            logger.info(f"[scan] 숨김/임시 항목 {_nd}개 정리")
+                    except Exception:
+                        logger.debug("[scan] dotfile 정리 실패", exc_info=True)
                     try:
                         hi.mark_live_videos()   # 🆕 라이브포토 .mov 페어 숨김(정지컷만 표시)
                     except Exception:

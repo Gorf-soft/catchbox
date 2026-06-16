@@ -685,10 +685,10 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     except Exception: pass
     iid = it["id"]
     abs_path = Path(it["path"])
-    if not abs_path.is_file():
-        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
-
     cache_dir = _hub_cache_dir(request)
+    original_exists = abs_path.is_file()
+    # 🔴 2026-06-16 오프라인 감상: 원본 없어도(외장하드 분리/이동) _캐시된 썸네일/프리뷰_ 있으면 보여줌.
+    #   옛 철학 "원본 없으면 404"를 뒤집음 — 외장하드를 PC 사진관처럼 늘 감상(차별점). 캐시도 없을 때만 404.
 
     # 영상 → 첫 프레임 포스터 (ffmpeg, 1초 지점, WebP). 검증된 _build_sprite 재사용.
     if it["type"] == "video":
@@ -701,6 +701,8 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
             #   prewarm 이 poster 를 다 구운 뒤 영상 썸네일이 전부 안 뜨던 원인. chat-thumb 과 동일 패턴.
             if poster.is_file() and poster.stat().st_size > 0:
                 return _serve_thumb_file(poster)
+            if not original_exists:
+                return JSONResponse({"ok": False, "error": "missing"}, status_code=404)  # 원본·포스터캐시 둘 다 없음
             # poster 없을 때만 생성 (ffmpeg 필요).
             from backend.api_share_video import _ffmpeg_paths, _build_sprite
             ffmpeg, _ = _ffmpeg_paths()
@@ -759,6 +761,15 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
         elif force_quality:
             cache_path = cache_path.with_name(cache_path.stem + f".q{force_quality}" + cache_path.suffix)
 
+    # 🔴 오프라인 감상: 원본 없으면(외장하드 분리) 캐시된 썸네일/프리뷰로 — 있으면 그걸로 감상.
+    if not original_exists:
+        if cache_path.is_file():
+            return _serve_thumb_file(cache_path)
+        # 🔴 2026-06-16: 풀스크린 프리뷰(.pv2048)가 미리 안 구워졌으면 _격자 썸네일이라도_ 서빙(검정 방지).
+        thumb_fb = _thumb_webp_path(base)
+        if thumb_fb.is_file():
+            return _serve_thumb_file(thumb_fb)
+        return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
     # 🔴 to_thread — PIL 디코드/인코딩(특히 HEIC)이 동기라 이벤트 루프 막으면 전부 멈춤.
     ok = await asyncio.to_thread(_generate_image_thumb, abs_path, cache_path, target, use_lossless, force_quality)
     if not ok or not cache_path.is_file():
@@ -813,6 +824,8 @@ async def main_stream(request: Request, id: int = Query(...), download: int = Qu
       풀해상도 webp 변환본으로 서빙. 그 외(jpg/png/webp/gif/bmp/avif)=원본 파일 그대로.
       download=1 은 _언제나_ raw 원본 (변환 없음).
     """
+    try: _mark_ui_activity(request.app.state.app_state)   # 원본 감상 = 활동(prewarm 양보)
+    except Exception: pass
     idx = _get_index(request)
     it = idx.get_item(id)
     if not it:
@@ -1059,7 +1072,7 @@ def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0, duration=Non
 async def _progressive_video_stream(ffmpeg: str, src: Path,
                                     cache_tmp: Optional[Path] = None,
                                     cache_final: Optional[Path] = None,
-                                    clip_sec: int = 0, duration=None):
+                                    clip_sec: int = 0, duration=None, state=None):
     """ffmpeg stdout 을 청크로 흘려보냄 + 동시에 cache_tmp 에 받아씀(tee).
     🔴 캐시 = 본 만큼만 받다가, ffmpeg 가 _끝까지 완주_(rc==0)했을 때만 cache_final 로 확정.
     전체 변환은 5초만 보고 끊기면 부분폐기(CPU 0). clip_sec>0(미리보기 클립)은 짧아 거의 항상 완주→캐시.
@@ -1077,6 +1090,11 @@ async def _progressive_video_stream(ffmpeg: str, src: Path,
             chunk = await asyncio.to_thread(proc.stdout.read, 65536)
             if not chunk:
                 break
+            # 🔴 2026-06-16 먹통 fix: 스트리밍 = "감상 중"(활동) → prewarm(썸네일 ffmpeg/PIL)이
+            #   재생 내내 양보. 단발 요청표시는 10초뿐이라 긴 풀스크린 변환은 중간에 prewarm 재개되어
+            #   ffmpeg 동시 2개 → CPU/디스크 thrash(1분 먹통). 청크마다 갱신해 재생 동안 계속 멈춤.
+            if state is not None:
+                _mark_ui_activity(state)
             if fh is not None:
                 try:
                     fh.write(chunk)
@@ -1124,6 +1142,10 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
     """progressive H.264 변환. fullscreen(비호환 코덱) + 격자 hover 미리보기가 호출.
     clip>0 = 앞 N초만(긴 영상 hover 미리보기 클립, 별도 캐시). clip=0 = 전체.
     raw 우선 규칙: h264 는 이 라우트 거치지 말 것(프론트가 stream 으로 직결)."""
+    # 🔴 영상 재생 요청 = 사용자 활동 → prewarm(썸네일 배치) 양보(먹통 fix, 스트림에서도 계속 갱신)
+    _state = request.app.state.app_state
+    try: _mark_ui_activity(_state)
+    except Exception: pass
     # ③ 전송 중엔 변환 0 (허브 작업 규칙)
     try:
         from backend.api_mobile_chat import arrival_in_progress
@@ -1169,7 +1191,8 @@ async def main_transcode(request: Request, id: int = Query(...), clip: int = Que
         cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
 
     return StreamingResponse(
-        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final, clip, it.get("duration")),
+        _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final, clip,
+                                  it.get("duration"), state=_state),
         media_type="video/mp4",
         headers={"Cache-Control": "no-store", "X-CatchBox-Transcode": "progressive"},
     )
@@ -2021,6 +2044,69 @@ async def main_info(request: Request, id: int = Query(...)):
     return {"ok": True, "info": info, "exif": exif}
 
 
+@router.get("/main/exists")
+async def main_exists(request: Request, id: int = Query(...)):
+    """원본 파일 존재 여부(가벼운 1 stat). 풀스크린이 '원본 없으면 프리뷰/스틸 + 아이콘' 분기에 사용."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return {"ok": True, "exists": False}
+    try:
+        return {"ok": True, "exists": Path(it["path"]).is_file()}
+    except Exception:
+        return {"ok": True, "exists": False}
+
+
+@router.get("/main/drives")
+async def main_drives(request: Request):
+    """현재 드라이브 목록 — 외장하드/USB 자동 인식용. 시스템 드라이브(C:) 제외, isSource=이미 추가됨.
+    프론트가 _새로 등장한_ 드라이브를 감지해 '추가할까요?' 팝업."""
+    import ctypes
+    import os as _os
+    import string as _string
+    idx = _get_index(request)
+    src_paths = [(s.get("path") or "").lower() for s in idx.get_sources()]
+    out = []
+    try:
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+    except Exception:
+        return {"ok": True, "drives": []}
+    sys_drive = ((_os.environ.get("SystemDrive") or "C:")).upper().rstrip("\\")
+    for i, letter in enumerate(_string.ascii_uppercase):
+        if not (bitmask & (1 << i)):
+            continue
+        dl = f"{letter}:"
+        if dl.upper() == sys_drive:
+            continue                                  # 시스템 드라이브 제외
+        root = f"{letter}:\\"
+        # 드라이브 종류 (2=이동식 USB, 3=고정/외장HDD, 4=네트워크, 5=CD/DVD). CD/네트워크는 자동인식서 제외.
+        try:
+            dtype = int(ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root)))
+        except Exception:
+            dtype = 0
+        if dtype in (4, 5):                           # 네트워크·CD/DVD = 자동추가 대상 아님
+            continue
+        label = ""
+        try:
+            buf = ctypes.create_unicode_buffer(256)
+            ctypes.windll.kernel32.GetVolumeInformationW(
+                ctypes.c_wchar_p(root), buf, 256, None, None, None, None, 0)
+            label = buf.value or ""
+        except Exception:
+            pass
+        is_src = any(p.startswith(root.lower()) for p in src_paths)
+        kind = {2: "removable", 3: "fixed"}.get(dtype, "other")   # USB / 외장HDD·파티션 / 기타
+        out.append({"letter": dl, "root": root, "label": label, "type": kind, "isSource": is_src})
+
+    # 🔴 2026-06-16: source 가 사는 드라이브의 _연결 상태_ (분리된 것 포함) — 프론트 연결/해제 감지용.
+    #   외장하드 글자(D:·E: 등)별로 지금 마운트돼 있는지. 시스템 드라이브(C:)는 항상 연결로 간주.
+    mounted = {d["letter"][0].upper() for d in out} | {sys_drive[0].upper()}
+    src_letters = sorted({p[0].upper() for p in src_paths
+                          if len(p) >= 2 and p[1] == ":"})
+    source_drives = [{"letter": f"{L}:", "connected": (L in mounted)} for L in src_letters]
+    return {"ok": True, "drives": out, "sourceDrives": source_drives}
+
+
 @router.post("/main/rescan")
 async def main_rescan(request: Request):
     """사용자 행동(새로고침/창 포커스) 시 등록 소스를 1회 재스캔.
@@ -2109,9 +2195,10 @@ async def main_rescan(request: Request):
 
 @router.get("/main/index-status")
 async def main_index_status(request: Request):
-    """🔴 2026-06-13 P1-5: 백그라운드 인덱싱 진행률 (진행률 배너용, 읽기전용·count 3회).
-    photo_pending/av_pending 분리 → '사진 먼저, 영상 나중'(P0-2) 진행이 UI에 그대로 보임.
-    EXIF 백필 중엔 pending 이 감소(둘 다 0 = 완료/idle)."""
+    """🔴 2026-06-16 작업현황 위젯용 — 백그라운드 유지작업 _파이프라인_ 을 작업 큐로 반환.
+    실행 순서(①사진정보 → ②미리보기 → ③영상·음악정보 → ④영상 미리보기굽기)대로 신호를 읽어
+    각 단계 status(done/active/queued) 추론. 사용자: "모든 작업 끝날 때까지 현재·다음 작업 계속 표시".
+      - 사진/영상 EXIF = DB count(라이브) · 썸네일/프리뷰 = bg_progress 레지스트리(실행 중에만)."""
     idx = _get_index(request)
     try:
         items = idx.count_items(include_hidden=True)
@@ -2122,9 +2209,45 @@ async def main_index_status(request: Request):
         av_pending = idx.count_pending_exif(("video", "audio"))
     except Exception:
         photo_pending = av_pending = 0
+    try:
+        from backend import bg_progress
+        prog = bg_progress.snapshot()
+    except Exception:
+        prog = {}
+    thumb = prog.get("thumb")
+    preview = prog.get("preview")
+
+    # 파이프라인(실행 순서) — working = 지금 처리할 일이 남았는가.
+    stages = [
+        {"id": "photo",   "label": "사진 정보 정리",       "hint": "촬영일·위치를 읽는 중",
+         "working": photo_pending > 0, "count": photo_pending, "unit": "장"},
+        {"id": "thumb",   "label": "미리보기 만들기",       "hint": "외장하드 분리해도 보이게 굽는 중",
+         "working": thumb is not None,
+         "current": (thumb or {}).get("current"), "total": (thumb or {}).get("total")},
+        {"id": "av",      "label": "영상·음악 정보 정리",   "hint": "재생시간·코덱을 읽는 중",
+         "working": av_pending > 0, "count": av_pending, "unit": "개"},
+        {"id": "preview", "label": "영상 미리보기 굽기",    "hint": "목록에서 영상 위에 올리면 바로 미리보기되게",
+         "working": preview is not None,
+         "current": (preview or {}).get("current"), "total": (preview or {}).get("total")},
+    ]
+    active_idx = next((i for i, s in enumerate(stages) if s["working"]), None)
+    for i, s in enumerate(stages):
+        if active_idx is None:
+            s["status"] = "done"
+        elif i == active_idx:
+            s["status"] = "active"
+        elif i < active_idx:
+            s["status"] = "done"
+        else:
+            s["status"] = "queued"
+        s.pop("working", None)
     return {
         "ok": True,
         "items": items,
+        "busy": active_idx is not None,
+        "active": (stages[active_idx]["id"] if active_idx is not None else None),
+        "stages": stages,
+        # 하위호환(옛 배너) — 유지
         "photo_pending": photo_pending,
         "av_pending": av_pending,
     }
