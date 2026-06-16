@@ -1023,8 +1023,65 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
         _BACKFILL_RUN_LOCK.release()
 
 
+def _exif_workers() -> int:
+    try:
+        import os as _os
+        return max(2, min((_os.cpu_count() or 4) - 2, 6))
+    except Exception:
+        return 4
+
+
+def _exif_parallel(hub_index, stop_check, batch, batch_pause, types) -> int:
+    """🔴 2026-06-16: 사진 EXIF 백필 _병렬_ (촬영일/해상도/GPS 빨리 채워 정렬·장소 빨리 정밀화).
+    extract_meta=파일읽기+파싱(I/O 많아 GIL 일부 해제) → 병렬 효과. set_exif 는 _conn 락으로 직렬(안전)."""
+    import concurrent.futures as _cf
+    N = _exif_workers()
+
+    def _one(it):
+        try:
+            t = it.get("type")
+            if t == "video":
+                m = extract_video_meta(Path(it["path"]))
+            elif t == "audio":
+                m = extract_audio_meta(Path(it["path"]))
+            else:
+                m = extract_meta(Path(it["path"]))
+            hub_index.set_exif(it["id"], **m)
+        except Exception:
+            try:
+                hub_index.set_exif(it["id"])   # 실패해도 마커 → 무한 재시도 방지
+            except Exception:
+                pass
+
+    total = 0
+    pool = _cf.ThreadPoolExecutor(max_workers=N)
+    try:
+        while True:
+            if stop_check and stop_check():
+                break
+            try:
+                rows = hub_index.items_pending_exif(batch, types)
+            except Exception:
+                logger.debug("[exif] pending query failed", exc_info=True)
+                break
+            if not rows:
+                break
+            list(pool.map(_one, rows))   # 배치 병렬 + 완료 대기(배리어)
+            total += len(rows)
+            logger.info("[exif] backfill progress: %d (workers=%d)", total, N)
+            time.sleep(batch_pause)
+    finally:
+        pool.shutdown(wait=True)
+    if total:
+        logger.info("[exif] backfill done: %d items (촬영일/GPS DB 캐시)", total)
+    return total
+
+
 def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types=None, idle_check=None) -> int:
     logger.info("[exif] backfill start (pending=%s)", pending)
+    # 🔴 사진 패스(idle_check=None, 가벼움) = 병렬로 단시간에. 영상/오디오(mpv probe 무거움)는 직렬+양보 유지.
+    if idle_check is None:
+        return _exif_parallel(hub_index, stop_check, batch, batch_pause, types)
     total = 0
     while True:
         if stop_check and stop_check():
