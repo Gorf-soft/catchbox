@@ -918,7 +918,6 @@ class HubIndex:
             return [dict(r) for r in rows]
 
     def count_items(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
-                    source_ids: Optional[list] = None,
                     favorite: bool = False, only_hidden: bool = False,
                     include_hidden: bool = False, place_name: Optional[str] = None) -> int:
         where, params = [], {}
@@ -937,13 +936,6 @@ class HubIndex:
         if source_id is not None:
             where.append("source_id = :sid")
             params["sid"] = source_id
-        if source_ids is not None:   # 🔴 드라이브 버킷 = source 묶음 스코프
-            if not source_ids:
-                return 0
-            marks = ",".join(f":s{i}" for i in range(len(source_ids)))
-            where.append(f"source_id IN ({marks})")
-            for i, s in enumerate(source_ids):
-                params[f"s{i}"] = s
         if favorite:
             where.append("is_favorite = 1")
         if place_name:
@@ -954,7 +946,6 @@ class HubIndex:
             return int(c.execute(f"SELECT COUNT(*) FROM items{wsql}", params).fetchone()[0])
 
     def query_skeleton(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
-                       source_ids: Optional[list] = None,
                        favorite: bool = False, only_hidden: bool = False,
                        order: str = "taken", place_name: Optional[str] = None) -> list[dict]:
         """가상 타임라인용 초경량 _전체_ 목록 — id/type/width/height/날짜/duration 만.
@@ -975,13 +966,6 @@ class HubIndex:
         if source_id is not None:
             where.append("source_id = :sid")
             params["sid"] = source_id
-        if source_ids is not None:   # 🔴 드라이브 버킷 스코프
-            if not source_ids:
-                return []
-            marks = ",".join(f":s{i}" for i in range(len(source_ids)))
-            where.append(f"source_id IN ({marks})")
-            for i, s in enumerate(source_ids):
-                params[f"s{i}"] = s
         if favorite:
             where.append("is_favorite = 1")
         if place_name:
