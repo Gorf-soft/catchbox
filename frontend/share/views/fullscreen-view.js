@@ -113,6 +113,9 @@ function _renderShell(folderName) {
           <button class="fs-act fs-act-fav" data-act="favorite" aria-label="즐겨찾기" id="fs-act-fav">
             <span class="fs-act-icon">☆</span>
           </button>
+          <button class="fs-act fs-act-trash" data-act="trash" aria-label="삭제함으로 이동" id="fs-act-trash" title="삭제함으로 이동">
+            <span class="fs-act-icon">🗑</span>
+          </button>
           <button class="fs-act fs-act-zoom" data-act="zoom" aria-label="확대/축소">
             <span class="fs-act-icon">🔍</span>
           </button>
@@ -1125,7 +1128,9 @@ function _goTo(newIdx) {
     if (_imgEl) _imgEl.hidden = true;
     // 🔴 영상 = libmpv 임베드(HEVC 부드러움, 변환 0). 🖼️ 단 원본 없으면(외장하드 분리) 포스터 스틸 + 아이콘.
     (async () => {
-      const exists = await apiClient.itemExists(p.id).catch(() => true);
+      // 🔴 방어: 어댑터에 itemExists 없으면(과거 box 버그) undefined 호출=동기 throw → 재생블록 사망.
+      const exists = (typeof apiClient.itemExists === "function")
+        ? await apiClient.itemExists(p.id).catch(() => true) : true;
       if (_photos[_idx]?.id !== p.id) return;
       if (!exists) { _playOfflineClip(p); _setPreviewIcon(true); return; }   // 원본 없음 = 구운 5초 클립 재생(없으면 스틸 폴백) + 아이콘
       const ok = await _mpvPlay(p);

@@ -21,7 +21,9 @@ let _installed = false;
 // 현재 사이드바 필터 (Phase D 셸이 setLocalFilter 로 갱신; 지금은 기본 photo).
 let _filter = { type: "media", view: "taken" };   // 📷사진 = 사진+영상, 촬영일 타임라인 (2026-06-05)
 export function setLocalFilter(f) {
-  _filter = Object.assign({ type: null, view: null, favorite: false, source: null, place: null }, f || {});
+  // 🔴 story = 하이라이트(추억) hub 내부 보기. 사이드바(사진/영상/장소)가 setLocalFilter 로 새 필터를
+  //   주면 story 가 빠져 _자동 해제_ → 전체로 복귀. getSkeleton 은 story 무시(전체 media 반환) → 그리드가 필터.
+  _filter = Object.assign({ type: null, view: null, favorite: false, source: null, place: null, story: null }, f || {});
 }
 export function getLocalFilter() { return _filter; }
 
@@ -159,6 +161,7 @@ export function installLocalAdapter() {
       needsTranscode: it.nt,
       placeKey: it.pk || null,   // GPS ~1km 격자(내부 그룹핑용). null=위치없음.
       srcUrl: it.u || null,      // 이미지에 박힌 출처 URL(삼성 인터넷 웹캡처 등) → 링크 버튼. 대부분 null.
+      anim: it.anim || 0,        // 🔴 2026-06-17 움짤(애니 GIF/WebP) — 이걸 안 실어서 배지·hover 안 뜨던 버그.
     }));
   };
 

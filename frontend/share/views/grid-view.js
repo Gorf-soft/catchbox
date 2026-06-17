@@ -11,7 +11,7 @@
  */
 
 import { apiClient }       from "../core/api-client.js";
-import { getLocalFilter }  from "../core/local-adapter.js";
+import { getLocalFilter, setLocalFilter }  from "../core/local-adapter.js";
 import { floatingMenu }    from "../core/floating-menu.js";
 import { thumbGridCell }   from "../components/thumb-grid-cell.js";
 import { justifiedLayout } from "../core/justified-layout.js";
@@ -170,7 +170,6 @@ let _scrubBuckets = [];        // [{y, m, sec, top(스크롤오프셋), el(마�
 let _scrubRange = 1;           // 스크롤 가능 범위(px)
 let _hlStories = {};           // storyId → {title, itemIds} (하이라이트 카드)
 let _memStories = {};          // 회상 카드(몇 년 전 오늘 등) — _renderHighlights 의 _hlStories 리셋과 분리 (2026-06-10)
-let _hlShareKeys = {};         // storyId → 발급된 공유 key(세션 재사용)
 // 🔴 하이라이트/회상 카드 = 프로그램 켜는 동안 1회만 fetch (세션 캐시). 캐시 있으면 동기
 //   렌더 → 메뉴 열 때마다 _불쑥불쑥_ 안 함(자리 잡힘). 새 사진 도착(prependItems) 시만 무효화.
 //   (2026-06-10 사용자: "메뉴 열 때마다 갱신 X, 껏다 켤 때 1회면 충분")
@@ -1225,6 +1224,12 @@ async function _mountLocal(container, state, params = {}) {
     try { raw = await apiClient.getSkeleton(); }
     catch (e) { console.warn("[grid] skeleton load failed", e); }
     try { if (apiClient.getPlacesMap) _placeMap = await apiClient.getPlacesMap() || {}; } catch (_) {}
+    // 🔴 2026-06-17 story(하이라이트) 모드 = 전체 media 스켈레톤을 story.ids 로 거름(hub 내부 보기).
+    const _story = (getLocalFilter() || {}).story;
+    if (_story && Array.isArray(_story.ids) && _story.ids.length) {
+      const idset = new Set(_story.ids.map(String));
+      raw = raw.filter(it => idset.has(String(it.id)));
+    }
     // 연속촬영 묶음 = 커버 1장으로 접어서 격자/네비/스크럽 모두 동일 목록 사용(인덱스 정합).
     list = _groupBursts(raw, _groupMode());
     window._gridState = list;
@@ -1247,6 +1252,24 @@ async function _mountLocal(container, state, params = {}) {
     const gridEl = container.querySelector(".gv-grid");
     _scroller = _scrollerOf(gridEl);
     _buildSkeletonSections(container, list);
+    // 🔴 2026-06-17 story(하이라이트) 모드 = 상단에 '← 전체' + 제목 바. 뒤로 = story 해제 후 전체 그리드.
+    //   (사이드바 사진/영상 클릭도 setLocalFilter 로 story 자동 해제 — 별도 처리 불필요.)
+    const _storyF = (getLocalFilter() || {}).story;
+    if (_storyF) {
+      const root = container.querySelector(".gv-root");
+      if (root && !root.querySelector(".gv-story-bar")) {
+        const bar = document.createElement("div");
+        bar.className = "gv-story-bar";
+        bar.style.cssText = "display:flex;align-items:center;gap:12px;padding:12px 18px 4px;";
+        bar.innerHTML = `<button type="button" class="gv-story-back" style="background:rgba(127,127,127,.16);border:none;border-radius:18px;padding:7px 14px;font-size:14px;cursor:pointer;color:inherit;">← 전체</button><span style="font-size:20px;font-weight:700;">${_esc(_storyF.title || "추억")}</span>`;
+        root.insertBefore(bar, gridEl);
+        bar.querySelector(".gv-story-back").addEventListener("click", async () => {
+          setLocalFilter({ type: "media", view: "taken" });   // story 해제 = 전체로
+          const { viewRouter } = await import("../core/view-router.js");
+          viewRouter.switch("grid");
+        });
+      }
+    }
     // 썸네일 로드 시 치수 누락분(새 도착 사진 등) 자동 교정 — load 는 버블 안 해 capture 로 위임.
     gridEl.addEventListener("load", _onThumbLoad, true);
     // 🔴 2026-06-16: 그리드 안 배너 → 셸 전역 작업현황 위젯(#cbx-bgwork)으로 대체.
@@ -1256,7 +1279,7 @@ async function _mountLocal(container, state, params = {}) {
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
     //   자리 잡힘), 없으면 1회 fetch→캐시→렌더(첫 진입만 비동기). 메뉴 열 때마다 재fetch X.
     //   🔴 2026-06-13: 영상 메뉴는 사진 회상 카드 제외(어색) — 사진 메뉴에서만.
-    if (_groupMode() === "taken" && (getLocalFilter() || {}).type !== "video") {
+    if (_groupMode() === "taken" && (getLocalFilter() || {}).type !== "video" && !(getLocalFilter() || {}).story) {
       if (_highlightsCache !== null && _memoriesCache !== null) {
         _renderHighlights(container, _highlightsCache);
         if (_memoriesCache.length) _renderMemories(container, _memoriesCache);
@@ -1425,25 +1448,16 @@ function _bindHlArrows(row) {
 
 async function _hlOpen(storyId) {
   const st = _hlStories[storyId] || _memStories[storyId];
-  if (!st) return;
-  let key = _hlShareKeys[storyId];
-  if (!key) {
-    // 🔴 자동 공유박스 — 스토리당 고정 키(hl_)로 1개만 재사용(무한 중복 방지). 관리목록 '자동' 탭.
-    try {
-      const r = await (await fetch("/api/main/highlight-share", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storyId, name: st.title, ids: st.itemIds }),
-      })).json();
-      if (r && r.ok && r.key) { key = r.key; _hlShareKeys[storyId] = key; }
-    } catch (e) {}
-  }
-  if (!key) return;
+  if (!st || !Array.isArray(st.itemIds) || !st.itemIds.length) return;
+  // 🔴 2026-06-17 (사용자 결정): 웹페이지(/box) 대신 _hub 내부_ 그리드로 (장소 카드처럼).
+  //   이유: 하이라이트를 본 사용자가 마음에 든 사진을 즐겨찾기·저장하거나 공유박스를 만들려면
+  //   hub 관리 맥락 안에서 열려야 함. 외부 공유는 별도 흐름(선택모드 → 공유박스 만들기).
+  //   story 를 로컬필터에 실어 그리드가 전체 media 스켈레톤을 story.ids 로 거른다(백엔드 불필요).
   try {
-    if (window.pywebview && window.pywebview.api && window.pywebview.api.open_box_window) {
-      window.pywebview.api.open_box_window(key);
-    } else {
-      window.open(`/box/${key}`, "cbxBox", "width=1100,height=820");
-    }
+    setLocalFilter({ type: "media", view: "taken",
+      story: { ids: st.itemIds.map(String), title: st.title || "추억" } });
+    const { viewRouter } = await import("../core/view-router.js");
+    viewRouter.switch("grid");
   } catch (e) {}
 }
 
@@ -1741,7 +1755,7 @@ export const gridView = {
     _scrubDragging = false; _scrubHovering = false;
     _scrubLine = null; _scrubBubble = null; _scrubBuckets = [];
     if (_scrubberEl) { _scrubberEl.remove(); _scrubberEl = null; }
-    _hlStories = {}; _hlShareKeys = {}; _memStories = {};
+    _hlStories = {}; _memStories = {};
     _scroller = null;
     _virtual = false;
     if (_mounted && _scrollHandler) {

@@ -265,6 +265,10 @@ export function installBoxAdapter(key) {
   apiClient.setHidden = async () => ({ ok: false });
   apiClient.getItemInfo = async () => ({ ok: false });
   apiClient.rescan = async () => ({ ok: true });
+  // 🔴 2026-06-17: 박스 항목은 _서버에 있음_ → 항상 true. 이게 없어서 풀스크린이 itemExists 를
+  //   undefined 호출(동기 throw) → 영상 재생 블록이 통째로 죽어 _하이라이트 영상 전부 재생 안 됨_.
+  //   (오프라인 클립은 로컬 전용 개념. 박스는 stream 시도 → 실패 시 _loadVideoWithStatus 에러카드.)
+  apiClient.itemExists = async () => true;
   //  downloadToDownloads/openFile/revealOriginal 는 _정의 안 함_
   //  → fullscreen 다운로드가 게스트 <a download> 경로(getPhotoUrlOriginal) 사용.
 
