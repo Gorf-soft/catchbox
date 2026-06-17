@@ -937,6 +937,14 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
         #   - UnsharpMask (radius 0.6, percent 45, threshold 2) — Lanczos 후 약한 sharpen
         #   - preview (target > 600) 만 적용 — grid 는 작아서 sharpen 무의미
         with Image.open(str(abs_path)) as img:
+            # 🔴 2026-06-17: 격자 작은 썸(≤600)은 JPEG draft(1/2~1/8 축소 디코드)로 풀디코드보다 몇 배 빠르게.
+            #   안 구운 페이지로 점프 시 _온디맨드_ 도 draft → 빈칸이 순식간에 채워짐(실측 풀452ms→draft~58ms).
+            #   preview(>600)·무손실(PNG 글씨/QR)은 풀해상도 필요 → 제외. 픽셀접근(exif_transpose) _전_ 호출.
+            if target <= 600 and not lossless:
+                try:
+                    img.draft("RGB", (target * 2, target * 2))
+                except Exception:
+                    pass
             icc_profile = img.info.get("icc_profile")
             try:
                 img = ImageOps.exif_transpose(img)
