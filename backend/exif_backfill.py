@@ -1250,13 +1250,10 @@ def run_video_pretranscode(hub_index, *, stop_check=None, arrival_check=None) ->
 
 
 def _clip_workers() -> int:
-    """클립(ffmpeg) 병렬 워커 수 — ffmpeg 자체가 멀티스레드라 _적게_(코어//4, 2~4).
-    과하면 ffmpeg 프로세스끼리 CPU 경합으로 오히려 느려짐."""
-    try:
-        import os as _os
-        return max(2, min((_os.cpu_count() or 4) // 4, 4))
-    except Exception:
-        return 2
+    """🔴 2026-06-18 (사용자): 클립 굽기 = _직렬 1개_. 병렬(2~4 ffmpeg)이 PC 전체를 버벅이게 만들어
+    "캐치박스가 느리다 → 다음부터 안 켬" 이탈 유발. ffmpeg 자체가 멀티스레드라 1개여도 충분, 게다가
+    아래 ffmpeg 가 _저우선순위+스레드제한_ 으로 돌아 전경 작업 양보. 급한 건 hover 시 on-demand 생성."""
+    return 1
 
 
 def run_preview_pregen(hub_index, data_dir, *, arrival_check=None, idle_check=None) -> int:

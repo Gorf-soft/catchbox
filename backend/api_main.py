@@ -1121,7 +1121,9 @@ def pregen_preview_clip(cache_dir: Path, ffmpeg: str, src: Path, clip_sec: int =
         return False
     tmp = dst.with_name(f"{dst.stem}.pregen{_next_tc_seq()}.part")
     ss = _clip_seek_sec(duration)
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+    # 🔴 2026-06-18 (사용자): _배경_ 클립 굽기 = 저우선순위(_BELOW_NORMAL)에 더해 _스레드 3 제한_ →
+    #   16코어 중 3개만 써 전경(유튜브·작업·hover) 안 버벅임. (on-demand hover 변환은 제한 없음=빠름.)
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-threads", "3"]
     if ss > 0:
         cmd += ["-ss", str(ss)]          # 썸네일(1초)과 시작 프레임 맞춤 (짧은 영상은 생략)
     cmd += [

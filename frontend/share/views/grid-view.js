@@ -141,6 +141,10 @@ document.addEventListener("click", (e) => {
 //   URL 로 해석돼 헛 요청이 나가므로 데이터 URI 사용). 메뉴 전환 메모리 회수의 핵심 레버.
 const _BLANK_PX = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 let _mounted = null;
+// 🔴 2026-06-18 마운트 세대 — view-router 가 컨테이너 element 를 _재사용_ 해서 element 동일성 가드론
+//   '사진→영상' 같은 재마운트를 구분 못 함. getSkeleton await 중 다른 메뉴(문서 등)로 전환되면 stale
+//   격자 빌드가 새 뷰를 덮어써 _빈화면_ 뜨던 버그 → 세대 비교로 in-flight 폐기.
+let _mountSeq = 0;
 let _state = null;   // mount 시 보관 — prependItems(실시간 차오름) 에서 사용
 let _page = 1;
 let _loading = false;
@@ -1188,6 +1192,7 @@ function _buildScrubber(container, list) {
 }
 
 async function _mountLocal(container, state, params = {}) {
+  const mySeq = ++_mountSeq;   // 이 마운트 세대 — await 후 더 새 마운트/언마운트면 폐기
   const sig = _filterSig(state);
   // 🔴 fresh build (뷰 캐시 폐기). 풀스크린 왕복(같은 필터)이면 스크롤 위치만 복원,
   //   메뉴 _전환_(다른 필터)이면 맨 위. DOM 보관 없음 = 메모리 0. (2026-06-10)
@@ -1235,6 +1240,10 @@ async function _mountLocal(container, state, params = {}) {
     window._gridState = list;
   }
   state.set({ photos: list, hasMore: false, scrollDirection: "idle" });
+
+  // 🔴 2026-06-18: getSkeleton await 동안 다른 메뉴(문서 등)로 전환됐으면 이 격자 빌드를 _폐기_ →
+  //   stale 격자가 새 뷰를 덮어써 빈화면 뜨던 버그. (element 재사용이라 세대 비교가 정답.)
+  if (mySeq !== _mountSeq) { _killSpin(); return; }
 
   // 빈 화면 규칙 (전역 0 → 온보딩 / 이 분류만 0 → 안내)
   if (list.length === 0) {
@@ -1742,6 +1751,7 @@ export const gridView = {
   },
 
   unmount() {
+    _mountSeq++;           // 🔴 in-flight _mountLocal 폐기(빈화면 클로버 방지)
     _stopIndexPoll();      // 진행률 배너 폴링 정지 (P1-5)
     _stopHoverPreview();   // hover 미리보기 영상/변환 정리
     _teardownBoxVideoIO(); // 박스 스크롤 자동재생 IO 정리

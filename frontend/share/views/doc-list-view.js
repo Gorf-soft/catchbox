@@ -16,8 +16,10 @@ import { getLocalFilter } from "../core/local-adapter.js";
 import { shareCart } from "../core/share-cart.js";
 
 // 전달(공유박스 담기) 아이콘 — 격자와 동일 (의미: 이 파일을 전달).
-const FWD_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg>';
-const CHECK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.2l-3.5-3.5L4 14.2 9 19 20 8l-1.5-1.5z"/></svg>';
+// 🔴 2026-06-18 (사용자): 문서엔 즐겨찾기 X. 우측 '담기' 아이콘 = 실제로는 _선택상자_ → 모양도 선택상자로.
+//   미선택=빈 사각, 선택=accent 채운 사각+흰 체크. (FWD/CHECK 이름 유지 = 사용처 3곳 자동 반영)
+const FWD_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3.5"/></svg>';
+const CHECK_SVG = '<svg viewBox="0 0 24 24" width="17" height="17"><rect x="4" y="4" width="16" height="16" rx="3.5" fill="currentColor"/><path d="M8.4 12.3l2.4 2.4 4.8-5.1" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // 담기 변경 시 리스트의 전달 버튼 동기화 (비우기/만들기 후)
 shareCart.subscribe(() => {
@@ -33,6 +35,9 @@ let _container = null;
 let _state = null;
 let _items = [];
 let _page = 1, _hasMore = true, _loading = false;
+// 🔴 2026-06-18 마운트 세대 — 재로드/선택/뒤로가기로 재마운트 시 _이전 mount 의 await(_loadMore) 가
+//   늦게 끝나 빈 _items 로 _render → 빈화면 뜨던 버그. 세대 비교로 stale 폐기.
+let _gen = 0;
 let _chip = "all";
 let _sortKey = "date";   // date | name | size | type (MYBOX 식 정렬)
 let _sortDir = "desc";   // desc(최신/큰/역순) | asc
@@ -154,12 +159,10 @@ async function _loadMore() {
 }
 
 function _rowHtml(it) {
-  const star = it.isFavorite ? "★" : "☆";
   const playing = (String(it.id) === String(_playingId));
   const badge = (it.type === "audio" && playing) ? "⏸" : _badge(it.filename, it.type);
   return `
     <div class="dl-row${playing ? " is-playing" : ""}" data-id="${it.id}" data-type="${_esc(it.type)}">
-      <button class="dl-fav${it.isFavorite ? " on" : ""}" data-act="fav" aria-label="즐겨찾기">${star}</button>
       <span class="dl-badge">${_esc(badge)}</span>
       <span class="dl-name" title="${_esc(it.filename)}">
         <span class="dl-fname">${_esc(it.filename)}</span>
@@ -222,11 +225,7 @@ function _bind() {
     const id = row.dataset.id;
     const type = row.dataset.type;
     const item = _items.find(i => String(i.id) === String(id));
-    // 🔴 즐겨찾기 = 사진·영상 앨범 전용 (2026-06-05). 문서·음악은 안내만 (버튼은 살아있되 헛돌지 않음).
-    row.querySelector('[data-act="fav"]').addEventListener("click", (e) => {
-      e.stopPropagation();
-      _toast("사진·영상만 즐겨찾기할 수 있어요");
-    });
+    // 🔴 2026-06-18: 문서엔 즐겨찾기 X → 별 버튼 제거. 우측 선택상자(cart)로 선택→공유박스 담기만.
     row.querySelector('[data-act="more"]').addEventListener("click", (e) => {
       e.stopPropagation();
       _openMore(item, e.currentTarget);
@@ -404,15 +403,18 @@ function _openMore(item, anchorEl) {
 
 export const docListView = {
   async mount(container, state) {
+    const myGen = ++_gen;
     _container = container;
     _state = state;
     _items = []; _page = 1; _hasMore = true; _loading = false; _chip = "all";
     _render();                 // 빈 상태 즉시
     await _loadMore();
+    if (myGen !== _gen) return;   // 그 사이 재마운트/언마운트 → stale 폐기(빈화면 방지)
     // 🔴 칸5-S-4: 전역 0개면 히어로(온보딩)로 — 음악/문서도 dead-end 방지. 분류만 비면 기존 메시지.
     if ((_items || []).length === 0) {
       let total = 0;
       try { const m = await apiClient.getMeta(); total = m.total || 0; } catch (_) {}
+      if (myGen !== _gen) return;
       if (total === 0) {
         const { viewRouter } = await import("../core/view-router.js");
         await viewRouter.switch("import", { empty: true });
@@ -422,6 +424,7 @@ export const docListView = {
     _render();
   },
   unmount() {
+    _gen++;                    // 🔴 in-flight mount 폐기(빈화면 방지)
     if (_scrollHandler) { window.removeEventListener("scroll", _scrollHandler); _scrollHandler = null; }
     if (_audio) { try { _audio.pause(); } catch (_) {} _audio.src = ""; _audio = null; }
     _playingId = null;
