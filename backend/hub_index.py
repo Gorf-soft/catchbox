@@ -198,7 +198,8 @@ class HubIndex:
                     country     TEXT,                     -- 국가(삼성 MCC / GPS) — GPS 없어도 국가 단위 위치
                     lens_model  TEXT,                     -- 렌즈 모델(정보패널)
                     is_slowmo   INTEGER NOT NULL DEFAULT 0,  -- 슬로모 영상 플래그
-                    is_live_video INTEGER NOT NULL DEFAULT 0 -- 라이브포토 .mov(모션) = 격자/카운트서 제외(정지컷만)
+                    is_live_video INTEGER NOT NULL DEFAULT 0,  -- 라이브포토 .mov(모션) = 격자/카운트서 제외(정지컷만)
+                    is_animated INTEGER NOT NULL DEFAULT 0  -- 🆕 움짤(애니 GIF/WebP) 플래그 — 배지+hover 재생
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_type_taken ON items(type, taken_at DESC)")
