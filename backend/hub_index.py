@@ -44,6 +44,36 @@ ITEM_TYPES = ("photo", "video", "audio", "doc", "other")
 DB_FILENAME = "catchbox.db"
 
 
+# ── 🆕 2026-06-17 외장하드 볼륨 식별 (드라이브 문자 변경에 강함) ─────────────────
+def drive_root_of(path) -> Optional[str]:
+    """경로가 속한 드라이브 루트('D:\\'). 드라이브 문자 없으면(UNC 등) None."""
+    import os as _os
+    try:
+        drv = _os.path.splitdrive(str(path))[0]   # 'D:'
+        return (drv + _os.sep) if drv else None
+    except Exception:
+        return None
+
+
+def volume_serial_of(path) -> Optional[str]:
+    """경로가 놓인 _마운트된_ 드라이브의 볼륨 일련번호(8자리 hex). 윈도우 전용, 실패 시 None.
+    🔴 드라이브가 _연결돼 있어야_ 읽힘(분리 상태면 None) → 식별은 '꽂혀 있을 때' 기록해 둔다."""
+    try:
+        import ctypes
+        root = drive_root_of(path)
+        if not root:
+            return None
+        serial = ctypes.c_uint()
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(
+            ctypes.c_wchar_p(root), None, 0, ctypes.byref(serial),
+            None, None, None, 0)
+        if not ok:
+            return None
+        return f"{serial.value:08X}"
+    except Exception:
+        return None
+
+
 _UPSERT_SQL = """
 INSERT INTO items
     (source_id, path, rel, filename, ext, type, size, mtime,
@@ -86,7 +116,7 @@ def _place_key(lat, lon):
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 18
+    SCHEMA_VERSION = 19
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -120,7 +150,8 @@ class HubIndex:
                     path            TEXT UNIQUE NOT NULL,   -- 폴더 절대경로
                     label           TEXT,
                     added_at        INTEGER,
-                    last_scanned_at INTEGER
+                    last_scanned_at INTEGER,
+                    volume_serial   TEXT                    -- 🆕 외장하드 볼륨 일련번호(문자 D→E 바뀌어도 같은 하드 판별)
                 )
             """)
             c.execute("""
@@ -444,21 +475,64 @@ class HubIndex:
                 c.execute("ALTER TABLE items ADD COLUMN is_live_video INTEGER NOT NULL DEFAULT 0")
             except Exception as e:
                 logger.debug("hub_index migrate v18 add is_live_video skip: %s", e)
+        if from_version < 19:
+            # 2026-06-17: 외장하드 볼륨 일련번호 — 드라이브 문자(D:→E:)가 바뀌어도 _같은 하드_ 로
+            #   판별해 source.path·items.path 만 문자 교체(id·캐시·미리보기 보존). 옛날엔 문자가 바뀌면
+            #   소스 통째 orphan→재색인(새 id)→캐시 전량 폐기였음. 컬럼만 추가, 채움은 부팅 reconcile.
+            try:
+                c.execute("ALTER TABLE sources ADD COLUMN volume_serial TEXT")
+            except Exception as e:
+                logger.debug("hub_index migrate v19 add volume_serial skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
     def add_source(self, path: str, label: Optional[str] = None) -> int:
-        """폴더 등록. 이미 같은 path 있으면 기존 id 반환 (중복 등록 무해)."""
+        """폴더 등록. 이미 같은 path 있으면 기존 id 반환 (중복 등록 무해).
+        🆕 연결돼 있으면 볼륨 일련번호도 기록(외장하드 문자 변경 시 재식별용)."""
         now = int(time.time())
         norm = str(Path(path))
         lbl = label or Path(norm).name
+        vserial = volume_serial_of(norm)   # 분리 상태면 None (무해)
         with self._conn() as c:
             c.execute(
-                "INSERT OR IGNORE INTO sources (path, label, added_at) VALUES (?, ?, ?)",
-                (norm, lbl, now),
+                "INSERT OR IGNORE INTO sources (path, label, added_at, volume_serial) VALUES (?, ?, ?, ?)",
+                (norm, lbl, now, vserial),
             )
+            # 기존 행이라도 일련번호가 비어 있으면 지금(연결됨) 채운다.
+            if vserial:
+                c.execute("UPDATE sources SET volume_serial=? WHERE path=? AND (volume_serial IS NULL OR volume_serial='')",
+                          (vserial, norm))
             row = c.execute("SELECT id FROM sources WHERE path=?", (norm,)).fetchone()
             return int(row["id"])
+
+    def set_source_volume_serial(self, source_id: int, serial: str) -> None:
+        """소스의 볼륨 일련번호 기록(연결돼 있을 때 채워 둠)."""
+        with self._conn() as c:
+            c.execute("UPDATE sources SET volume_serial=? WHERE id=?", (str(serial), source_id))
+
+    def remap_source_drive(self, source_id: int, old_drive: str, new_drive: str) -> int:
+        """드라이브 문자만 교체(예 D:→E:): source.path + 그 소스의 _모든_ items.path 선두 문자 치환.
+        🔴 id·rel·캐시·미리보기 전부 보존(파일 이동 아님 — 같은 하드가 다른 문자로 다시 꽂힌 것).
+        반환 = 경로 갱신된 item 수. 같은 문자거나 입력 이상이면 0."""
+        od = (old_drive or "").rstrip("\\/")   # 'D:'
+        nd = (new_drive or "").rstrip("\\/")   # 'E:'
+        if not od or not nd or od.upper() == nd.upper():
+            return 0
+        n = len(od)
+        with self._conn() as c:
+            srow = c.execute("SELECT path FROM sources WHERE id=?", (source_id,)).fetchone()
+            if not srow:
+                return 0
+            old_sp = srow["path"] or ""
+            if old_sp[:n].upper() != od.upper():
+                return 0   # 소스가 그 드라이브에 있지 않음 — 안전상 중단
+            c.execute("UPDATE sources SET path=? WHERE id=?", (nd + old_sp[n:], source_id))
+            rows = c.execute("SELECT id, path FROM items WHERE source_id=?", (source_id,)).fetchall()
+            ups = [(nd + r["path"][n:], r["id"]) for r in rows
+                   if (r["path"] or "")[:n].upper() == od.upper()]
+            if ups:
+                c.executemany("UPDATE items SET path=? WHERE id=?", ups)
+            return len(ups)
 
     def get_sources(self) -> list[dict]:
         with self._conn() as c:

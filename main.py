@@ -1593,6 +1593,16 @@ def create_app():
                     from backend.hub_scan import scan_source
                     hi = app_state._hub_index
                     from pathlib import Path as _P
+                    # 🆕 2026-06-17: 스캔 _전_ 드라이브 문자 화해 — 같은 외장하드가 다른 문자(D→E)로
+                    #   다시 꽂혔으면 경로만 교체(id·캐시 보존). 안 하면 옛 D:\ 행이 prune→새 E:\ 행 재색인
+                    #   →6,000장 재굽기. 연결된 소스 일련번호도 여기서 채워 둠.
+                    try:
+                        from backend.hub_sources import reconcile_drive_letters
+                        _rm = reconcile_drive_letters(hi)
+                        if _rm:
+                            logger.info(f"[hub] 드라이브 문자 화해: {_rm}개 소스 remap")
+                    except Exception as e:
+                        logger.warning(f"[hub] 드라이브 문자 화해 실패: {e}")
                     for s in hi.get_sources():
                         try:
                             # 🔴 2026-06-16: 외장하드 분리 등 도달불가 source 는 _스캔 자체를 건너뜀_.
@@ -1663,6 +1673,60 @@ def create_app():
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th
             _hub_th.Thread(target=_hub_boot_scan, name="hub-boot-scan", daemon=True).start()
+
+            # 🆕 2026-06-17 외장하드 감지 watcher — 새 드라이브가 _꽂히는 순간_(또는 최초 실행 시 이미
+            #   꽂혀 있으면) 작업표시줄을 깜빡여 주의를 끈다(FlashWindowEx, 포커스는 안 뺏음). 프론트는
+            #   /main/drive-candidates 폴링으로 "추가할래요?" 배너를 띄움 → 여기선 _알림_만 담당.
+            #   비용: 4초마다 드라이브 문자 존재만 확인(싼 stat), 새 문자 등장 때만 미디어 스캔.
+            def _flash_taskbar(times: int = 5):
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+                    hwnd = _find_catchbox_hwnd()   # 🔴 창 제목이 'CatchBox'/'캐치박스' 둘 다라 폴백 헬퍼 재사용
+                    if not hwnd:
+                        return
+                    class _FLASHWINFO(ctypes.Structure):
+                        _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND),
+                                    ("dwFlags", wintypes.DWORD), ("uCount", wintypes.UINT),
+                                    ("dwTimeout", wintypes.DWORD)]
+                    FLASHW_TRAY = 0x2
+                    FLASHW_TIMERNOFG = 0xC   # 창이 전경에 올 때까지 깜빡
+                    fi = _FLASHWINFO(ctypes.sizeof(_FLASHWINFO), hwnd,
+                                     FLASHW_TRAY | FLASHW_TIMERNOFG, times, 0)
+                    ctypes.windll.user32.FlashWindowEx(ctypes.byref(fi))
+                except Exception:
+                    logger.debug("[drive] flash 실패", exc_info=True)
+
+            def _drive_watch():
+                import os as _os
+                import string as _string
+                from backend.hub_sources import detect_drive_candidates
+                def _mounted_non_sys():
+                    sysd = (_os.environ.get("SystemDrive", "C:") or "C:").upper()
+                    return {L for L in _string.ascii_uppercase
+                            if _os.path.isdir(f"{L}:\\") and (L + ":").upper() != sysd}
+                # 최초 실행: 이미 꽂힌 미등록 외장하드(미디어 있음)가 있으면 한 번 깜빡임.
+                try:
+                    if detect_drive_candidates(app_state._hub_index, app_state.config):
+                        logger.info("[drive] 시작 시 미등록 외장하드 발견 → 작업표시줄 깜빡임")
+                        _flash_taskbar()
+                except Exception:
+                    logger.debug("[drive] 시작 감지 실패", exc_info=True)
+                prev = _mounted_non_sys()
+                while not app_state.shutdown_event.is_set():
+                    app_state.shutdown_event.wait(4.0)
+                    if app_state.shutdown_event.is_set():
+                        break
+                    try:
+                        cur = _mounted_non_sys()
+                        if cur - prev:   # 새 드라이브 문자 등장(꽂힘) → 그때만 미디어 스캔
+                            if detect_drive_candidates(app_state._hub_index, app_state.config):
+                                logger.info(f"[drive] 새 외장하드 감지 → 깜빡임: {cur - prev}")
+                                _flash_taskbar()
+                        prev = cur
+                    except Exception:
+                        logger.debug("[drive] watch tick 오류", exc_info=True)
+            _hub_th.Thread(target=_drive_watch, name="drive-watch", daemon=True).start()
         except Exception as e:
             logger.error(f"[hub] init failed: {e}", exc_info=True)
 

@@ -1097,12 +1097,14 @@ function _playOfflineClip(p) {
   if (pp && pp.catch) pp.catch(function () {});
 }
 function _showPhotoStill(p) {
-  // 🔴 사진 원본 없음(외장하드 분리) → 작은 격자 썸네일(캐시)을 스틸로 표시(검정 방지).
-  //   격자 썸네일조차 없으면(prewarm 미완료) 백엔드 404 → 어쩔 수 없이 검정.
+  // 🔴 사진 원본 없음(외장하드 분리) → 캐시 스틸 표시(검정 방지).
+  //   🔴 2026-06-17: size=preview 로 요청 → 백엔드가 2048 프리뷰(구워졌으면)를 주고,
+  //   없으면 400 격자 썸네일로 _스스로_ 폴백(api_main pv2048→400→404). 옛 버그=size 없이
+  //   요청해 _항상 400_ 으로 덮어써, 구워둔 2048 을 작은 썸네일로 떨어뜨렸음(눈썩음).
   if (_imgEl) {
     _imgEl.hidden = false;
     _imgEl.style.transform = "";
-    _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}`;
+    _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;
   }
 }
 async function _refreshPreviewIcon(p) {
@@ -1162,8 +1164,9 @@ function _goTo(newIdx) {
       _imgEl.onerror = () => {
         const cur = _photos[_idx];
         if (!cur || cur.type === "video" || _imgEl.dataset.fb === "1") return;
-        _imgEl.dataset.fb = "1";   // 한 번만 폴백(격자 썸네일도 없으면 더 안 바꿈)
-        _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(cur.id)}`;
+        _imgEl.dataset.fb = "1";   // 한 번만 폴백(프리뷰·썸네일 다 없으면 더 안 바꿈)
+        // 🔴 2026-06-17: 폴백도 size=preview (2048 우선, 백엔드가 없으면 400 으로 폴백) — 작은썸네일 강등 방지.
+        _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(cur.id)}&size=preview`;
       };
       const previewUrl = _photoPreviewUrl(p);
       const originalUrl = _photoOriginalUrl(p);

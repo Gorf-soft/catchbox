@@ -2203,6 +2203,11 @@ async def main_drives(request: Request):
     import string as _string
     idx = _get_index(request)
     src_paths = [(s.get("path") or "").lower() for s in idx.get_sources()]
+    # 🆕 2026-06-17: 사용자가 '이 드라이브 안 묻기' 한 볼륨시리얼 — 다신 후보로 안 띄움(영속).
+    try:
+        declined = set(request.app.state.app_state.config.get("declined_drive_serials", []) or [])
+    except Exception:
+        declined = set()
     out = []
     try:
         bitmask = ctypes.windll.kernel32.GetLogicalDrives()
@@ -2224,16 +2229,22 @@ async def main_drives(request: Request):
         if dtype in (4, 5):                           # 네트워크·CD/DVD = 자동추가 대상 아님
             continue
         label = ""
+        serial = None
         try:
             buf = ctypes.create_unicode_buffer(256)
+            ser = ctypes.c_uint()
             ctypes.windll.kernel32.GetVolumeInformationW(
-                ctypes.c_wchar_p(root), buf, 256, None, None, None, None, 0)
+                ctypes.c_wchar_p(root), buf, 256, ctypes.byref(ser), None, None, None, 0)
             label = buf.value or ""
+            serial = f"{ser.value:08X}"
         except Exception:
             pass
+        if serial and serial in declined:
+            continue                                  # '안 묻기' 한 드라이브 → 후보서 제외
         is_src = any(p.startswith(root.lower()) for p in src_paths)
         kind = {2: "removable", 3: "fixed"}.get(dtype, "other")   # USB / 외장HDD·파티션 / 기타
-        out.append({"letter": dl, "root": root, "label": label, "type": kind, "isSource": is_src})
+        out.append({"letter": dl, "root": root, "label": label, "type": kind,
+                    "isSource": is_src, "volume_serial": serial})
 
     # 🔴 2026-06-16: source 가 사는 드라이브의 _연결 상태_ (분리된 것 포함) — 프론트 연결/해제 감지용.
     #   외장하드 글자(D:·E: 등)별로 지금 마운트돼 있는지. 시스템 드라이브(C:)는 항상 연결로 간주.
@@ -2358,7 +2369,7 @@ async def main_index_status(request: Request):
     stages = [
         {"id": "photo",   "label": "사진 정보 정리",       "hint": "촬영일·위치를 읽는 중",
          "working": photo_pending > 0, "count": photo_pending, "unit": "장"},
-        {"id": "thumb",   "label": "미리보기 만들기",       "hint": "원본 이동·외장하드 분리에도 계속 보이게",
+        {"id": "thumb",   "label": "미리보기 만들기",       "hint": "처음 한 번만 — 구워두면 외장하드 빼도 빨라요 (남은 것만 이어서)",
          "working": thumb is not None,
          "current": (thumb or {}).get("current"), "total": (thumb or {}).get("total")},
         {"id": "av",      "label": "영상·음악 정보 정리",   "hint": "재생시간·코덱을 읽는 중",
@@ -2448,6 +2459,25 @@ async def main_add_source(request: Request, path: str = Body(..., embed=True)):
         "label": r.get("label"),
         "path": r.get("path"),
     }
+
+
+@router.post("/main/drive-decline")
+async def main_drive_decline(request: Request, serial: str = Body("", embed=True),
+                             drive: str = Body("", embed=True)):
+    """🆕 '이 드라이브는 안 묻기' — 볼륨 시리얼을 config 에 기억(다신 후보로 안 띄움)."""
+    cfg = request.app.state.app_state.config
+    try:
+        key = (serial or "").strip()
+        if not key:
+            return JSONResponse({"ok": False, "error": "no_serial"}, status_code=400)
+        cur = list(cfg.get("declined_drive_serials", []) or [])
+        if key not in cur:
+            cur.append(key)
+            cfg.set("declined_drive_serials", cur)
+        return {"ok": True}
+    except Exception as e:
+        logger.debug("[drive] decline failed: %s", e, exc_info=True)
+        return JSONResponse({"ok": False, "error": "decline_failed"}, status_code=500)
 
 
 @router.get("/main/sources")

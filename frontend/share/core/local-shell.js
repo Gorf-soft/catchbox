@@ -479,7 +479,8 @@ function _openEmptyChoice() {
 }
 
 // 공용 확인창 — danger=true 면 빨강 확인 버튼. Enter 로 확정 안 함(오발 방지), Esc=취소.
-function _confirmDialog({ title, body, okLabel = "확인", danger = false, onOk }) {
+function _confirmDialog({ title, body, okLabel = "확인", cancelLabel = "취소", danger = false,
+                         onOk, extraLabel = "", onExtra }) {
   document.getElementById("cbx-confirm-modal")?.remove();
   const m = document.createElement("div");
   m.id = "cbx-confirm-modal";
@@ -488,7 +489,9 @@ function _confirmDialog({ title, body, okLabel = "확인", danger = false, onOk 
       `<div class="cbx-sm-title">${title}</div>` +
       `<div class="cbx-sm-sub">${body}</div>` +
       `<div class="cbx-sm-acts">` +
-        `<button class="cbx-sm-cancel" type="button">취소</button>` +
+        // 🆕 선택적 3번째 버튼(예: '이 드라이브 안 묻기') — 좌측으로 밀어 부차 액션 분리.
+        (extraLabel ? `<button class="cbx-sm-extra" type="button" style="margin-right:auto;background:none;border:none;color:var(--cbx-text-3,#888);font-size:.85em;cursor:pointer">${extraLabel}</button>` : "") +
+        `<button class="cbx-sm-cancel" type="button">${cancelLabel}</button>` +
         `<button class="cbx-sm-ok${danger ? " cbx-sm-danger" : ""}" type="button">${okLabel}</button>` +
       `</div>` +
     `</div>`;
@@ -498,6 +501,7 @@ function _confirmDialog({ title, body, okLabel = "확인", danger = false, onOk 
   m.addEventListener("click", (e) => { if (e.target === m) close(); });
   m.querySelector(".cbx-sm-cancel").addEventListener("click", close);
   m.querySelector(".cbx-sm-ok").addEventListener("click", () => { close(); try { onOk && onOk(); } catch (_) {} });
+  if (extraLabel) m.querySelector(".cbx-sm-extra")?.addEventListener("click", () => { close(); try { onExtra && onExtra(); } catch (_) {} });
   document.addEventListener("keydown", onKey, true);
 }
 
@@ -1029,7 +1033,15 @@ export function installLocalShell() {
     }
     _srcConn = conn;
 
-    if (firstRun) { _knownDrives = cur; return; }   // 첫 호출 = 기준만(팝업 X)
+    if (firstRun) {
+      _knownDrives = cur;
+      // 🆕 2026-06-17: 최초 실행 시 _이미 꽂혀 있는_ 미등록 드라이브도 한 번 안내(첫 사용자 외장하드).
+      //   옛 코드는 첫 호출을 baseline 으로만 써서 시작부터 꽂힌 외장하드는 영영 안 물었음(사용자 지적).
+      //   '안 묻기'(declined)는 백엔드가 /main/drives 에서 이미 걸러냄.
+      const present = drives.find(d => !d.isSource && !_driveDismissed.has(d.letter));
+      if (present) _promptDrive(present);
+      return;
+    }
     const fresh = drives.find(d => !_knownDrives.has(d.letter) && !d.isSource && !_driveDismissed.has(d.letter));
     _knownDrives = cur;                                          // 분리된 것도 반영
     if (fresh) _promptDrive(fresh);
@@ -1079,14 +1091,26 @@ export function installLocalShell() {
     if (opts.autohide) n._timer = setTimeout(() => n.classList.remove("show"), opts.autohide);
   }
   function _promptDrive(d) {
-    _driveDismissed.add(d.letter);   // 한 번만 묻기(거절해도 이번 세션 재팝업 X)
+    _driveDismissed.add(d.letter);   // 이번 세션 재팝업 X ('나중에' = 다음 실행 때 다시 물음)
     const name = d.label ? `${_escD(d.label)} (${d.letter})` : `${d.letter} 드라이브`;
     const ico = d.type === "removable" ? "🔌 USB" : "💾 외장하드";
     _confirmDialog({
       title: `${ico} 발견`,
-      body: `<b>${name}</b> 를 캐치박스에 추가할까요?<br>사진·영상이 자동으로 정리돼요. ` +
+      body: `<b>${name}</b> 에서 사진·영상을 발견했어요. 캐치박스에 추가할까요?<br>` +
             `<small>(원본은 그대로, 참조만 — 분리해도 캐시로 계속 감상)</small>`,
       okLabel: "추가",
+      cancelLabel: "나중에",
+      extraLabel: "이 드라이브는 안 묻기",
+      // 🆕 '안 묻기' = 볼륨시리얼을 백엔드에 영속 기억(다음 실행에도 안 물음).
+      onExtra: async () => {
+        try {
+          await fetch("/api/main/drive-decline", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ serial: d.volume_serial || "", drive: d.letter }),
+          });
+        } catch (_) {}
+        _toast(`${d.letter} 드라이브는 다시 묻지 않을게요`);
+      },
       onOk: async () => {
         _toast("추가 중…");
         try {
