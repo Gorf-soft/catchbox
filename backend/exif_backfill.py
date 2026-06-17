@@ -1109,56 +1109,11 @@ def _exif_parallel(hub_index, stop_check, batch, batch_pause, types) -> int:
 
 def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending, types=None, idle_check=None) -> int:
     logger.info("[exif] backfill start (pending=%s)", pending)
-    # 🔴 사진 패스(idle_check=None, 가벼움) = 병렬로 단시간에. 영상/오디오(mpv probe 무거움)는 직렬+양보 유지.
-    if idle_check is None:
-        return _exif_parallel(hub_index, stop_check, batch, batch_pause, types)
-    total = 0
-    while True:
-        if stop_check and stop_check():
-            logger.info("[exif] backfill stopped (processed=%d)", total)
-            return total
-        try:
-            rows = hub_index.items_pending_exif(batch, types)
-        except Exception:
-            logger.debug("[exif] pending query failed", exc_info=True)
-            break
-        if not rows:
-            break
-        for it in rows:
-            if stop_check and stop_check():
-                logger.info("[exif] backfill stopped (processed=%d)", total)
-                return total
-            # 🔴 P0-3: 사용자 활동 중이면 양보 (영상/오디오 probe 무거움). 사진패스는 idle_check=None → 계속.
-            while idle_check and not idle_check():
-                if stop_check and stop_check():
-                    return total
-                time.sleep(0.5)
-            try:
-                t = it.get("type")
-                if t == "video":
-                    m = extract_video_meta(Path(it["path"]))
-                elif t == "audio":
-                    m = extract_audio_meta(Path(it["path"]))
-                else:
-                    m = extract_meta(Path(it["path"]))
-                # 🔴 2026-06-17: 못 읽었고(width None) OneDrive placeholder/부재면 마킹 보류(재시도 대상).
-                if t not in ("video", "audio") and m.get("width") is None \
-                        and _file_offline_or_missing(Path(it["path"])):
-                    total += 1
-                    continue
-                hub_index.set_exif(it["id"], **m)
-            except Exception:
-                # 어떤 이유로든 실패해도 마커는 찍어 무한 재시도 방지.
-                try:
-                    hub_index.set_exif(it["id"])
-                except Exception:
-                    pass
-            total += 1
-        logger.info("[exif] backfill progress: %d", total)
-        time.sleep(batch_pause)   # 사용 중 디스크 독점 방지
-    if total:
-        logger.info("[exif] backfill done: %d items (촬영일/GPS DB 캐시)", total)
-    return total
+    # 🔴 2026-06-17: 사진·영상·음악 _전부 병렬_. probe_meta=호출마다 _fresh mpv 인스턴스_(native_player
+    #   :809 새 MPV→terminate)라 병렬안전. 옛날엔 영상/오디오만 직렬+idle양보였는데(mpv 무겁다 판단) 그게
+    #   _시간을 다 잡아먹음_(사용자). 풀스피드 결정대로 병렬화 → _exif_parallel 의 _one 이 타입별
+    #   (extract_video/audio/meta) 라우팅. idle_check 인자는 호환 위해 남기되 미사용.
+    return _exif_parallel(hub_index, stop_check, batch, batch_pause, types)
 
 
 def run_video_pretranscode(hub_index, *, stop_check=None, arrival_check=None) -> int:
