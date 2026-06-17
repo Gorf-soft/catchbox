@@ -1405,8 +1405,9 @@ async function _onAction(act) {
     _mpvStop();   // 🔴 mpv 영상 정지 (← 닫기)
     const { viewRouter } = await import("../core/view-router.js");
     const back = _returnView || "grid";
-    // 내 박스로 돌아갈 땐 보던 폴더 위치 유지(restore). 사이드바로 새로 들어가면 루트.
-    viewRouter.switch(back, back === "box" ? { restore: true } : {});
+    // 🔴 2026-06-17: 격자로 뒤로갈 때도 restore — 스켈레톤 재fetch 없이 캐시 목록 즉시 복원(EXIF 중 4초 지연 해소).
+    //   (사이드바로 새로 들어가는 건 이 경로 아님 → fresh fetch 유지.)
+    viewRouter.switch(back, (back === "box" || back === "grid") ? { restore: true } : {});
     return;
   }
   if (act === "prev") { _goPrev(); return; }

@@ -1213,13 +1213,21 @@ async function _mountLocal(container, state, params = {}) {
   const _killSpin = () => { try { _spin.remove(); } catch (_) {} };
 
   // 스켈레톤(전체 목록) 1회 로드 → 페이징 없음. 풀스크린도 이 전체 목록으로 네비.
-  let raw = [];
-  try { raw = await apiClient.getSkeleton(); }
-  catch (e) { console.warn("[grid] skeleton load failed", e); }
-  try { if (apiClient.getPlacesMap) _placeMap = await apiClient.getPlacesMap() || {}; } catch (_) {}
-  // 연속촬영 묶음 = 커버 1장으로 접어서 격자/네비/스크럽 모두 동일 목록 사용(인덱스 정합).
-  const list = _groupBursts(raw, _groupMode());
-  window._gridState = list;
+  // 🔴 2026-06-17: 풀스크린 _뒤로가기(restore)_ 시엔 getSkeleton 재fetch _생략_ → 캐시된
+  //   window._gridState 그대로 복원해 즉시 격자 표시. (EXIF 중엔 skeleton 읽기가 단일 DB락에
+  //   6 EXIF워커 뒤로 막혀 ~4초 지연됐음. 이미 본 목록을 다시 받을 이유 0.)
+  let list;
+  if (params.restore && Array.isArray(window._gridState) && window._gridState.length) {
+    list = window._gridState;
+  } else {
+    let raw = [];
+    try { raw = await apiClient.getSkeleton(); }
+    catch (e) { console.warn("[grid] skeleton load failed", e); }
+    try { if (apiClient.getPlacesMap) _placeMap = await apiClient.getPlacesMap() || {}; } catch (_) {}
+    // 연속촬영 묶음 = 커버 1장으로 접어서 격자/네비/스크럽 모두 동일 목록 사용(인덱스 정합).
+    list = _groupBursts(raw, _groupMode());
+    window._gridState = list;
+  }
   state.set({ photos: list, hasMore: false, scrollDirection: "idle" });
 
   // 빈 화면 규칙 (전역 0 → 온보딩 / 이 분류만 0 → 안내)
