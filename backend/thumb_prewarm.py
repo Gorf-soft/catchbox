@@ -222,7 +222,7 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         tp = _thumb_webp_path(cache_dir / f"{iid}.jpg")
         if ext == "png":
             tp = tp.with_name(tp.stem + ".ll" + tp.suffix)
-        return (tp, cache_dir / f"{iid}.pv2048{ll}.avif")
+        return (tp, cache_dir / f"{iid}.pv2048{ll}.jpg")
 
     def _cached(p):
         return bool(p) and p.is_file() and p.stat().st_size > 0

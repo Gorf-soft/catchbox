@@ -57,7 +57,7 @@ def _hub_cache_dir(request: Request) -> Path:
 
 
 import re as _re
-_CACHE_GRID_RE = _re.compile(r"^(\d+)(?:\.ll)?\.avif$")     # 격자 썸네일(사진): {id}.avif / {id}.ll.avif
+_CACHE_GRID_RE = _re.compile(r"^(\d+)(?:\.ll)?\.jpg$")     # 격자 썸네일(사진): {id}.jpg / {id}.ll.jpg (2026-06-17 JPG 전환)
 _CACHE_POSTER_RE = _re.compile(r"^(\d+)\.poster\.webp$")    # 영상 포스터: {id}.poster.webp
 
 
@@ -322,7 +322,7 @@ def _kick_preview_bake(cache_dir: Path, it: dict) -> None:
             tp = _thumb_webp_path(cache_dir / f"{iid}.jpg")
             if lossless:
                 tp = tp.with_name(tp.stem + ".ll" + tp.suffix)
-            pp = cache_dir / f"{iid}.pv2048{ll}.avif"
+            pp = cache_dir / f"{iid}.pv2048{ll}.jpg"
             if pp.is_file() and pp.stat().st_size > 0:
                 return   # 이미 있음(prewarm/이전 클릭이 만듦)
             _generate_thumb_and_preview(abs_path, tp, pp, lossless)   # 400 은 이미 있으면 skip, 2048 만 생성
@@ -874,13 +874,13 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
         #   옛날엔 local=2048 / 게스트=1280 따로 → 굽기·디스크 2배 + 공유 시 HDD 없으면 게스트가
         #   1280 못 만듦. 한국=데이터/속도 최강이라 모바일도 2048 OK. local 파라미터는 프리뷰 크기엔 무관.
         target = _IMAGE_PREVIEW_MAX_W   # 2048 (api_share)
-        cache_path = cache_dir / f"{iid}.pv{target}{ll}.avif"
+        cache_path = cache_dir / f"{iid}.pv{target}{ll}.jpg"
     else:
         # 🔴 w(실험용 너비) 지정 시 그 크기로 — 미지정/범위밖이면 기본 400. 커스텀은 별도 캐시명.
         #   상한 8000 = 원본 해상도까지 허용(업스케일 X → 원본보다 크면 원본 크기). 샘플 비교용.
         if w and 200 <= w <= 8000:
             target = w
-            cache_path = cache_dir / f"{iid}.w{target}.avif"
+            cache_path = cache_dir / f"{iid}.w{target}.jpg"
         else:
             target = _IMAGE_THUMB_MAX_W
             cache_path = _thumb_webp_path(base)
@@ -986,11 +986,11 @@ async def _serve_stream(request: Request, it: dict, download: int):
             from backend.api_share import _generate_image_thumb, _serve_thumb_file
             cache_dir = _hub_cache_dir(request)
             # target 크게 → thumbnail() 은 _축소만_ → 원본 해상도 유지(업스케일 X).
-            full_path = cache_dir / f"{iid}.full.avif"
+            full_path = cache_dir / f"{iid}.full.jpg"
             full_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, full_path, 100000)
             if full_ok and full_path.is_file():
                 return _serve_thumb_file(full_path)
-            prev_path = cache_dir / f"{iid}.preview.avif"
+            prev_path = cache_dir / f"{iid}.preview.jpg"
             prev_ok = await asyncio.to_thread(_generate_image_thumb, abs_path, prev_path, 1600)
             if prev_ok and prev_path.is_file():
                 return _serve_thumb_file(prev_path)

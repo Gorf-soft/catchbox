@@ -866,8 +866,8 @@ def _thumb_cache_path(thumb_cache_path: Path) -> Path:
     기존 .webp/.jpg 캐시 파일은 사용 안 됨 (prune 로 자연 정리)."""
     name = thumb_cache_path.name
     if name.lower().endswith(".jpg"):
-        return thumb_cache_path.with_name(name[:-4] + ".avif")
-    return thumb_cache_path.with_name(name + ".avif")
+        return thumb_cache_path.with_name(name[:-4] + ".jpg")
+    return thumb_cache_path.with_name(name + ".jpg")
 
 
 # 하위호환 alias (옛 호출부 보호) — 신규 코드는 _thumb_cache_path 사용.
@@ -924,7 +924,7 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                             thumb_img = _flatten_to_rgb(thumb_img)
                             if thumb_img.size[0] > target:
                                 thumb_img.thumbnail((target, target), Image.LANCZOS)
-                            thumb_img.save(str(tmp), "AVIF", quality=qual, speed=8)
+                            thumb_img.save(str(tmp), "JPEG", quality=qual, optimize=True, progressive=True)
                             if tmp.is_file() and tmp.stat().st_size > 500:
                                 os.replace(str(tmp), str(cache_path))
                                 return True
@@ -951,14 +951,13 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                 except Exception:
                     pass
             if lossless:
-                # 스크린샷/그래픽(PNG) = AVIF q90 — 옛 무손실 WebP 대체.
-                #   글씨·QR 선명 + 무손실보다 작고 빠름(실측 44KB/335ms → 29KB/30ms).
-                save_kwargs = {"quality": 90, "speed": 8}
+                # 🔴 2026-06-17 JPG 전환: 스크린샷/그래픽(PNG)=JPEG q92(글씨·QR 비교적 선명·범용).
+                save_kwargs = {"quality": 92, "optimize": True, "progressive": True}
             else:
-                save_kwargs = {"quality": qual, "speed": 8}
+                save_kwargs = {"quality": qual, "optimize": True, "progressive": True}
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
-            img.save(str(tmp), "AVIF", **save_kwargs)
+            img.save(str(tmp), "JPEG", **save_kwargs)
         os.replace(str(tmp), str(cache_path))
         return cache_path.is_file() and cache_path.stat().st_size > 0
     except Exception as e:
@@ -1002,11 +1001,11 @@ def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: 
                     pv = pv.filter(ImageFilter.UnsharpMask(radius=0.6, percent=45, threshold=2))
                 except Exception:
                     pass
-                kw = {"quality": 90 if lossless else 85, "speed": 8}
+                kw = {"quality": 92 if lossless else 85, "optimize": True, "progressive": True}
                 if icc:
                     kw["icc_profile"] = icc
-                tmp_p = preview_path.with_name(preview_path.name + f".{uuid.uuid4().hex[:8]}.tmp.avif")
-                pv.save(str(tmp_p), "AVIF", **kw)
+                tmp_p = preview_path.with_name(preview_path.name + f".{uuid.uuid4().hex[:8]}.tmp.jpg")
+                pv.save(str(tmp_p), "JPEG", **kw)
                 os.replace(str(tmp_p), str(preview_path)); tmp_p = None
                 made_p = preview_path.is_file() and preview_path.stat().st_size > 0
             # ── 격자 400 (q78 / 무손실 q90) ──
@@ -1014,11 +1013,11 @@ def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: 
                 thumb_path.parent.mkdir(parents=True, exist_ok=True)
                 th = src.copy()
                 th.thumbnail((_IMAGE_THUMB_MAX_W, _IMAGE_THUMB_MAX_W), Image.LANCZOS)
-                kw = {"quality": 90 if lossless else 78, "speed": 8}
+                kw = {"quality": 92 if lossless else 80, "optimize": True, "progressive": True}
                 if icc:
                     kw["icc_profile"] = icc
-                tmp_t = thumb_path.with_name(thumb_path.name + f".{uuid.uuid4().hex[:8]}.tmp.avif")
-                th.save(str(tmp_t), "AVIF", **kw)
+                tmp_t = thumb_path.with_name(thumb_path.name + f".{uuid.uuid4().hex[:8]}.tmp.jpg")
+                th.save(str(tmp_t), "JPEG", **kw)
                 os.replace(str(tmp_t), str(thumb_path)); tmp_t = None
                 made_t = thumb_path.is_file() and thumb_path.stat().st_size > 0
         return (made_t, made_p)
@@ -1039,8 +1038,8 @@ def _preview_cache_path(thumb_cache_path: Path) -> Path:
        예: .../abc123.jpg → .../abc123.preview.avif"""
     name = thumb_cache_path.name
     if name.lower().endswith(".jpg"):
-        return thumb_cache_path.with_name(name[:-4] + ".preview.avif")
-    return thumb_cache_path.with_name(name + ".preview.avif")
+        return thumb_cache_path.with_name(name[:-4] + ".preview.jpg")
+    return thumb_cache_path.with_name(name + ".preview.jpg")
 
 
 def _prewarm_thumbs(source_id: str, source_root: Path, items: list[dict], mgr) -> None:
