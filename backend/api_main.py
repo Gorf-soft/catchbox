@@ -662,6 +662,9 @@ async def main_photo_skeleton(
         su = r["src_url"] if "src_url" in r.keys() else None
         if su:
             d["u"] = su
+        # 🆕 움짤(애니 GIF/WebP) — 있을 때만(드묾) → 배지 + hover 재생용.
+        if ("is_animated" in r.keys()) and r["is_animated"]:
+            d["anim"] = 1
         items.append(d)
     return {"ok": True, "items": items, "total": len(items)}
 

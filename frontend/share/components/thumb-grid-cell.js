@@ -32,6 +32,7 @@ export const thumbGridCell = {
   render({ photo, thumbUrl, selected = false, selectMode = false, burstCount = 0 }) {
     const p = photo;
     const isVideo = p.type === "video";
+    const isAnim = !!p.anim;   // 🆕 움짤(애니 GIF/WebP) — 배지 + hover 재생
     // 2026-05-30 (라이트 회귀): thumbUrl=null 이면 img 생략 — 영상 sprite 폐기 케이스.
     //   CSS .gv-cell.is-video.is-sprite-fail 패턴이 검정 배경 + 🎬 표시.
     const imgTag = thumbUrl
@@ -46,12 +47,13 @@ export const thumbGridCell = {
         `<span>${burstCount}</span></div>`
       : '';
     return `
-      <div class="gv-cell ${isVideo ? 'is-video' : ''} ${videoFailClass} ${isBurst ? 'is-burst' : ''} ${selected ? 'is-selected' : ''}"
+      <div class="gv-cell ${isVideo ? 'is-video' : ''} ${isAnim ? 'is-anim' : ''} ${videoFailClass} ${isBurst ? 'is-burst' : ''} ${selected ? 'is-selected' : ''}"
            data-photo-id="${_esc(p.id)}"
            data-path="${_esc(p.path)}">
         ${imgTag}
         ${burstBadge}
         ${isVideo ? `<div class="gv-duration">${p.duration ? _fmtDuration(p.duration) + ' ' : ''}▶</div>` : ''}
+        ${isAnim ? `<div class="gv-duration gv-anim">GIF</div>` : ''}
         ${selectMode ? `<div class="gv-check" aria-hidden="true">${selected ? '✓' : ''}</div>` : ''}
       </div>
     `;

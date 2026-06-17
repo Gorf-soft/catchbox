@@ -116,7 +116,7 @@ def _place_key(lat, lon):
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 19
+    SCHEMA_VERSION = 20
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -483,6 +483,19 @@ class HubIndex:
                 c.execute("ALTER TABLE sources ADD COLUMN volume_serial TEXT")
             except Exception as e:
                 logger.debug("hub_index migrate v19 add volume_serial skip: %s", e)
+        if from_version < 20:
+            # 2026-06-17: 움짤(애니메이션 GIF/WebP/APNG) 플래그 — 격자 배지 + hover 시 원본 재생.
+            #   extract_meta 가 PIL is_animated 로 채움. 컬럼 추가 + 애니 가능 포맷 재스캔(채우기).
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN is_animated INTEGER NOT NULL DEFAULT 0")
+            except Exception as e:
+                logger.debug("hub_index migrate v20 add is_animated skip: %s", e)
+            try:
+                n = c.execute("UPDATE items SET exif_scanned=0 "
+                              "WHERE type='photo' AND lower(ext) IN ('gif','webp','png','apng')").rowcount
+                logger.info("hub_index v20: reset %s gif/webp/png for is_animated re-scan", n)
+            except Exception as e:
+                logger.debug("hub_index migrate v20 reset skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -885,7 +898,8 @@ class HubIndex:
                  vcodec=None, fps=None, mtitle=None, martist=None, src_url=None,
                  utc_offset=None, gps_alt=None, gps_heading=None, gps_accuracy=None,
                  is_screenshot=None, is_live_photo=None, content_id=None, has_hdr=None,
-                 faces_count=None, country=None, lens_model=None, is_slowmo=None) -> None:
+                 faces_count=None, country=None, lens_model=None, is_slowmo=None,
+                 is_animated=None) -> None:
         """메타 1회 처리 결과 캐시 (촬영일·GPS·해상도·촬영장비·영상길이). _값 있을 때만_ 갱신,
         exif_scanned=1 로 표시 → 재읽기 방지. 다음 실행부턴 DB 에서 바로.
         width/height = justified 그리드 가로/세로 구분 근거."""
@@ -919,13 +933,14 @@ class HubIndex:
                     country  = COALESCE(?, country),
                     lens_model = COALESCE(?, lens_model),
                     is_slowmo = COALESCE(?, is_slowmo),
+                    is_animated = COALESCE(?, is_animated),
                     exif_scanned = 1
                 WHERE id=?
             """, (taken_at, gps_lat, gps_lon, pk, width, height, cam_make, cam_model,
                   duration, vcodec, fps, mtitle, martist, src_url,
                   utc_offset, gps_alt, gps_heading, gps_accuracy,
                   is_screenshot, is_live_photo, content_id, has_hdr,
-                  faces_count, country, lens_model, is_slowmo, item_id))
+                  faces_count, country, lens_model, is_slowmo, is_animated, item_id))
 
     def set_rotation(self, item_id: int, deg: int) -> None:
         """영상 사용자 회전 델타(0/90/180/270) 저장 — 재생 시 자동회전에 더해 적용."""
@@ -1054,7 +1069,7 @@ class HubIndex:
         else:
             label_col, sort_col = "taken_at", "COALESCE(taken_at, mtime)"
         sql = (f"SELECT id, type, width, height, duration, vcodec, "
-               f"is_favorite, place_key, src_url, source_id, {label_col} AS ts "
+               f"is_favorite, place_key, src_url, source_id, is_animated, {label_col} AS ts "
                f"FROM items{wsql} ORDER BY {sort_col} DESC, id DESC")
         with self._conn() as c:
             return [dict(r) for r in c.execute(sql, params).fetchall()]

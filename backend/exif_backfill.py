@@ -470,11 +470,16 @@ def extract_meta(path: Path) -> dict:
            "gps_accuracy": None, "lens_model": None,
            "is_live_photo": None, "content_id": None,
            "has_hdr": None, "faces_count": None,
-           "is_screenshot": None, "country": None}
+           "is_screenshot": None, "country": None, "is_animated": None}
     try:
         from PIL import Image
         with Image.open(str(path)) as img:
             w, h = img.size
+            # 🆕 2026-06-17: 움짤(애니 GIF/WebP/APNG) 판정 — 격자 배지 + hover 시 원본 재생용. (같은 1회 open)
+            try:
+                out["is_animated"] = 1 if getattr(img, "is_animated", False) else 0
+            except Exception:
+                out["is_animated"] = 0
             # 출처 URL (삼성 인터넷 웹 캡처 등) — 같은 1회 open 패스에서 추출(추가 비용 ~0).
             try:
                 out["src_url"] = _extract_src_url(img, path)

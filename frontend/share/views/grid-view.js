@@ -588,6 +588,26 @@ function _stopHoverPreview() {
   }
 }
 
+// 🆕 2026-06-17 움짤 hover — 정적 썸네일을 _원본 GIF/WebP_ 로 swap(브라우저 네이티브 애니).
+//   원본 없음(외장하드 분리)이면 onerror 로 썸네일 복귀(사라짐 방지). 클립·ffmpeg 불필요.
+function _startAnimHover(cell, state) {
+  const img = cell.querySelector("img");
+  if (!img) return;
+  const pid = cell.dataset.photoId;
+  const p = (window._gridState || []).find(x => String(x.id) === String(pid));
+  if (!p) return;
+  if (!img.dataset.thumbSrc) img.dataset.thumbSrc = img.src;   // 정적 썸네일 백업
+  const origUrl = apiClient.getPhotoUrl
+    ? apiClient.getPhotoUrl(state.get("token"), state.get("key"), p.path) : null;
+  if (!origUrl) return;
+  img.onerror = function () { img.onerror = null; _stopAnimHover(cell); };  // 오프라인 = 썸네일 복귀
+  img.src = origUrl;
+}
+function _stopAnimHover(cell) {
+  const img = cell.querySelector("img");
+  if (img && img.dataset.thumbSrc) { img.onerror = null; img.src = img.dataset.thumbSrc; }
+}
+
 function _startHoverPreview(cell, state) {
   const pid = cell.dataset.photoId;
   const p = (window._gridState || []).find(x => String(x.id) === String(pid));
@@ -649,6 +669,16 @@ function _bindCells(gridEl, state) {
       } else {
         _observeBoxVideo(el, state);   // 모바일 박스 = 스크롤 자동재생
       }
+    }
+    // 🆕 2026-06-17 움짤(애니 GIF/WebP) hover = 원본으로 swap → 브라우저 네이티브 애니(클립 불필요).
+    //   오프라인(원본 없음)이면 onerror 로 썸네일 복귀. 데스크탑/마우스 PC 만.
+    else if (el.classList.contains("is-anim") && (_isLocalHub() || _canHover())) {
+      el.addEventListener("mouseenter", () => {
+        if (state.get("selectMode")) return;
+        if (_isLocalHub() && shareCart.mode && shareCart.mode()) return;
+        _startAnimHover(el, state);
+      });
+      el.addEventListener("mouseleave", () => { _stopAnimHover(el); });
     }
     // 로컬: ⭐즐겨찾기 = _테두리 색만_ (버튼 X, 토글은 풀스크린) + 전달(담기) 버튼.
     if (_isLocalHub()) {
