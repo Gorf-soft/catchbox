@@ -39,6 +39,7 @@ let _page = 1, _hasMore = true, _loading = false;
 //   늦게 끝나 빈 _items 로 _render → 빈화면 뜨던 버그. 세대 비교로 stale 폐기.
 let _gen = 0;
 let _chip = "all";
+let _q = "";              // 🆕 2026-06-18 검색어 (음악처럼 클라이언트 필터 — 파일명/폴더 매칭)
 let _sortKey = "date";   // date | name | size | type (MYBOX 식 정렬)
 let _sortDir = "desc";   // desc(최신/큰/역순) | asc
 let _scrollHandler = null;
@@ -114,14 +115,20 @@ function _toast(msg) {
 function _isAudioMode() { return (getLocalFilter() || {}).type === "audio"; }
 
 function _filtered() {
+  let arr;
   // 전체 = 인식된 문서 확장자만 (정체불명 other 는 기타 칩으로).
-  if (_chip === "all") return _items.filter(it => RECOGNIZED_DOC_EXTS.has(_ext(it.filename)));
+  if (_chip === "all") arr = _items.filter(it => RECOGNIZED_DOC_EXTS.has(_ext(it.filename)));
   // 기타 = 어떤 문서 그룹에도 안 드는 나머지 (.exe/.html/.dat 등 — 스캔서 정크는 이미 빠짐).
-  if (_chip === "etc") return _items.filter(it => !RECOGNIZED_DOC_EXTS.has(_ext(it.filename)));
-  const grp = DOC_CHIPS.find(c => c.id === _chip);
-  if (!grp || !grp.exts) return _items;
-  const set = new Set(grp.exts);
-  return _items.filter(it => set.has(_ext(it.filename)));
+  else if (_chip === "etc") arr = _items.filter(it => !RECOGNIZED_DOC_EXTS.has(_ext(it.filename)));
+  else {
+    const grp = DOC_CHIPS.find(c => c.id === _chip);
+    if (!grp || !grp.exts) arr = _items;
+    else { const set = new Set(grp.exts); arr = _items.filter(it => set.has(_ext(it.filename))); }
+  }
+  // 🆕 검색 — 파일명·상위폴더 매칭 (대소문자 무시). 음악 메뉴와 동일한 즉석 클라이언트 필터.
+  const q = _q.trim().toLowerCase();
+  if (q) arr = arr.filter(it => (it.filename || "").toLowerCase().includes(q) || (it.folder || "").toLowerCase().includes(q));
+  return arr;
 }
 
 // MYBOX 식 정렬 (대한민국 표준)
@@ -175,14 +182,17 @@ function _rowHtml(it) {
     </div>`;
 }
 
+// 🔴 2026-06-18: shell(툴바·검색창) _1회_ 빌드 + 리스트는 _renderList 로 따로 갱신.
+//   음악 메뉴 패턴 — 검색 입력 중 헤더를 안 다시 그려 _포커스 유지_.
 function _render() {
   if (!_container) return;
   const audioMode = _isAudioMode();
-  const rows = _sorted(_filtered()).map(_rowHtml).join("");
   const chips = audioMode ? "" : `
     <div class="dl-chips">
       ${DOC_CHIPS.map(c => `<button class="dl-chip${c.id === _chip ? " on" : ""}" data-chip="${c.id}" type="button">${c.label}</button>`).join("")}
     </div>`;
+  // 🆕 검색창 — 음악처럼 즉석 클라이언트 필터(파일명·폴더). 음악탭(audioMode)엔 미표시.
+  const search = audioMode ? "" : `<input class="dl-search" type="search" placeholder="문서 이름 검색" value="${_esc(_q)}" aria-label="문서 검색">`;
   const dirTitle = _sortDir === "desc" ? "내림차순" : "오름차순";
   const sortCtl = `
     <div class="dl-sort">
@@ -194,38 +204,81 @@ function _render() {
       </select>
       <button class="dl-sort-dir" type="button" aria-label="정렬 방향" title="${dirTitle}">${_sortDir === "desc" ? "↓" : "↑"}</button>
     </div>`;
-  const empty = `<div class="dl-empty">${audioMode ? "음악이 없어요." : "문서가 없어요."}</div>`;
-
   _container.innerHTML = `
     <div class="dl-view">
       <div class="dl-toolbar">
         ${chips || "<span></span>"}
+        ${search}
         ${sortCtl}
       </div>
-      <div class="dl-list">${rows || empty}</div>
-      ${_hasMore ? `<div class="dl-more-hint">아래로 스크롤하면 더 불러와요…</div>` : ""}
+      <div class="dl-list"></div>
+      <div class="dl-more-hint" hidden>아래로 스크롤하면 더 불러와요…</div>
     </div>`;
-  _bind();
+  _bindShell();
+  _renderList();
 }
 
-function _bind() {
-  // 칩
+// .dl-list 만 갱신 (검색·칩·정렬·스크롤 시) — 검색창 포커스 안 잃음.
+function _renderList() {
+  const listEl = _container && _container.querySelector(".dl-list");
+  if (!listEl) return;
+  const audioMode = _isAudioMode();
+  const rows = _sorted(_filtered()).map(_rowHtml).join("");
+  const empty = `<div class="dl-empty">${_q.trim() ? "검색 결과가 없어요." : (audioMode ? "음악이 없어요." : "문서가 없어요.")}</div>`;
+  listEl.innerHTML = rows || empty;
+  const hint = _container.querySelector(".dl-more-hint");
+  if (hint) hint.hidden = !(_hasMore && !_q.trim());   // 검색 중엔 전체 로드됨 → 힌트 숨김
+  _bindRows();
+}
+
+// 검색 시 _전체_ 페이지 로드 보장 (음악처럼 전부 대상으로 검색). _items 무진전이면 중단(안전).
+async function _ensureAllLoaded() {
+  while (_hasMore) {
+    const before = _items.length;
+    await _loadMore();
+    if (_items.length === before) break;
+  }
+}
+
+// 툴바(칩·검색·정렬·스크롤) 핸들러 — shell 빌드 시 _1회_.
+function _bindShell() {
   _container.querySelectorAll(".dl-chip").forEach(b => b.addEventListener("click", () => {
-    _chip = b.dataset.chip; _render();
+    _chip = b.dataset.chip;
+    _container.querySelectorAll(".dl-chip").forEach(x => x.classList.toggle("on", x.dataset.chip === _chip));
+    _renderList();
   }));
-  // 정렬
   const keySel = _container.querySelector(".dl-sort-key");
-  if (keySel) keySel.addEventListener("change", () => { _sortKey = keySel.value; _render(); });
+  if (keySel) keySel.addEventListener("change", () => { _sortKey = keySel.value; _renderList(); });
   const dirBtn = _container.querySelector(".dl-sort-dir");
   if (dirBtn) dirBtn.addEventListener("click", () => {
-    _sortDir = _sortDir === "desc" ? "asc" : "desc"; _render();
+    _sortDir = _sortDir === "desc" ? "asc" : "desc";
+    dirBtn.textContent = _sortDir === "desc" ? "↓" : "↑";
+    dirBtn.title = _sortDir === "desc" ? "내림차순" : "오름차순";
+    _renderList();
   });
-  // 행 액션 (위임)
+  const search = _container.querySelector(".dl-search");
+  if (search) search.addEventListener("input", async (e) => {
+    _q = e.target.value;
+    if (_q.trim() && _hasMore) await _ensureAllLoaded();   // 검색=전체 대상
+    _renderList();
+  });
+  // 스크롤 더보기 (검색 중 아닐 때만)
+  if (_scrollHandler) window.removeEventListener("scroll", _scrollHandler);
+  _scrollHandler = () => {
+    if (!_hasMore || _loading || _q.trim()) return;
+    const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 600;
+    if (nearBottom) _loadMore().then(() => _renderList());
+  };
+  window.addEventListener("scroll", _scrollHandler, { passive: true });
+}
+
+// 행(.dl-row) 핸들러 — 리스트 갱신마다 재바인딩.
+function _bindRows() {
   _container.querySelectorAll(".dl-row").forEach(row => {
     const id = row.dataset.id;
     const type = row.dataset.type;
     const item = _items.find(i => String(i.id) === String(id));
-    // 🔴 2026-06-18: 문서엔 즐겨찾기 X → 별 버튼 제거. 우측 선택상자(cart)로 선택→공유박스 담기만.
+    // 🔴 2026-06-18: 문서엔 즐겨찾기 X → 별 제거. 우측 선택상자(cart)로 선택→공유박스 담기만.
     row.querySelector('[data-act="more"]').addEventListener("click", (e) => {
       e.stopPropagation();
       _openMore(item, e.currentTarget);
@@ -239,14 +292,6 @@ function _bind() {
     });
     row.addEventListener("click", () => _activate(item, type));
   });
-  // 스크롤 더보기
-  if (_scrollHandler) window.removeEventListener("scroll", _scrollHandler);
-  _scrollHandler = () => {
-    if (!_hasMore || _loading) return;
-    const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 600;
-    if (nearBottom) _loadMore().then(() => _render());
-  };
-  window.addEventListener("scroll", _scrollHandler, { passive: true });
 }
 
 // 행 기본 동작: 문서=기본앱 / 음악=인라인 스트림 재생

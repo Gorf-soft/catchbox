@@ -348,6 +348,19 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
 }
 .dl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 🆕 2026-06-18 문서 검색창 (음악처럼). 칩과 정렬 사이에서 가운데 공간 차지. */
+.dl-search {
+  flex: 1 1 200px; min-width: 140px; max-width: 440px; box-sizing: border-box;
+  height: 34px; padding: 0 12px; font-size: 13.5px;
+  background: var(--rail-bg); color: var(--rail-text);
+  border: 1px solid var(--rail-border); border-radius: 9px; outline: none;
+  transition: border-color .12s ease;
+}
+.dl-search:focus {   /* Superhuman 소프트 글로우 */
+  border-color: var(--dl-accent, #5558D9);
+  box-shadow: 0 0 0 3px var(--dl-accent-soft, rgba(85,88,217,0.13));
+}
+.dl-search::placeholder { color: var(--rail-sub); }
 .dl-sort { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .dl-sort-key {
   background: transparent; color: var(--rail-text);
@@ -362,63 +375,78 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   transition: background .14s ease;
 }
 .dl-sort-dir:hover { background: var(--rail-hover-bg); }
+/* ───────────────────────────────────────────────
+   📄 문서 메뉴 테마 = Linear + Superhuman (2026-06-18, 사용자 결정)
+   Linear: 다크 헤어라인 절제 + 블루베리(≈라벤더) 액센트 _드물게_.
+   Superhuman: 파일명 _폰트 전면강조_ + 포커스 소프트 글로우 + 편안한 색감.
+   (음악=스포티파이 / 사진·영상=애플+Linear 와 Linear 공통분모로 통일.)
+   🔴 한글 깨짐 방지 — 커스텀 라틴 폰트 X, 무게·트래킹·색위계로만 고급감.
+─────────────────────────────────────────────── */
+.dl-view {
+  --dl-accent: #5558D9;                        /* 블루베리(디자인 v2) = Linear 라벤더 계열 */
+  --dl-accent-soft: rgba(85, 88, 217, 0.13);   /* 행 hover·선택 틴트 */
+  --dl-glow: rgba(99, 104, 210, 0.32);         /* Superhuman 소프트 글로우 */
+}
+.dl-toolbar { margin-bottom: 16px; }
+
+/* 칩 — Linear 헤어라인 pill, 활성 = 블루베리 솔리드 */
 .dl-chip {
   border: 1px solid var(--rail-border); background: transparent;
   color: var(--rail-sub); cursor: pointer;
-  padding: 6px 14px; border-radius: 999px; font-size: 13px;
+  padding: 6px 14px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 500; letter-spacing: -0.1px;
   transition: background .14s ease, color .14s ease, border-color .14s ease;
 }
-.dl-chip:hover { background: var(--rail-hover-bg); }
+.dl-chip:hover { background: var(--rail-hover-bg); color: var(--rail-text); }
 .dl-chip.on {
-  background: var(--rail-active-bg); color: var(--rail-active-text);
+  background: var(--dl-accent); color: #fff;
   border-color: transparent; font-weight: 600;
 }
 
+/* 리스트 — Linear 행 + 편안한 hover(블루베리 소프트 틴트) */
 .dl-list { display: flex; flex-direction: column; }
 .dl-row {
-  display: flex; align-items: center; gap: 12px;
-  padding: 10px 10px; border-radius: 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 14px;
+  padding: 11px 12px; border-radius: 11px; cursor: pointer;
   transition: background .12s ease;
 }
-.dl-row:hover { background: var(--rail-hover-bg); }
-.dl-row.is-playing { background: var(--rail-active-bg); }
-.dl-row + .dl-row { border-top: 1px solid var(--rail-border); border-radius: 0; }
-.dl-row:hover, .dl-row.is-playing { border-top-color: transparent; }
-
-.dl-fav {
-  flex: 0 0 auto; width: 28px; height: 28px; border: 0; background: transparent;
-  cursor: pointer; font-size: 16px; color: var(--rail-sub);
-  border-radius: 6px; transition: color .12s ease, background .12s ease;
+.dl-row + .dl-row { border-top: 1px solid var(--rail-border); }
+.dl-row:hover {
+  background: var(--dl-accent-soft); border-radius: 11px; border-top-color: transparent;
 }
-.dl-fav:hover { background: var(--rail-hover-bg); }
-.dl-fav.on { color: #e6b800; }              /* 별표 켜짐 = 황금 (유일 컬러 포인트) */
+.dl-row:hover + .dl-row { border-top-color: transparent; }
+.dl-row.is-playing { background: var(--rail-active-bg); border-top-color: transparent; }
 
+/* 배지(HWP/PDF…) — 트래킹 + small-caps, 절제된 헤어라인 */
 .dl-badge {
-  flex: 0 0 auto; min-width: 40px; height: 24px; padding: 0 8px;
+  flex: 0 0 auto; min-width: 42px; height: 25px; padding: 0 9px;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.3px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; font-variant: small-caps;
   color: var(--rail-sub); border: 1px solid var(--rail-border); border-radius: 6px;
 }
 .dl-row.is-playing .dl-badge { color: var(--rail-active-text); border-color: transparent; }
 
+/* 파일명 = 주인공 (Superhuman 폰트포워드) — 가장 밝고 또렷, 메타는 흐리게 */
 .dl-name {
-  flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--rail-text);
-  display: flex; flex-direction: column; gap: 1px; overflow: hidden;
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; gap: 2px; overflow: hidden;
 }
 .dl-fname {
+  font-size: 14.5px; font-weight: 560; letter-spacing: -0.2px; color: var(--rail-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* 📂 상위 폴더명 — 동명 파일 구분용 (작게·흐리게). 폴더 정보 있을 때만 렌더. */
+/* 📂 상위 폴더명 — 동명 파일 구분 (작게·흐리게) */
 .dl-folder {
-  font-size: 11px; color: var(--rail-sub);
+  font-size: 11px; color: var(--rail-sub); letter-spacing: -0.1px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* 메타 — 흐리게, tabular 정렬 */
 .dl-date {
-  flex: 0 0 auto; width: 96px; text-align: right;
+  flex: 0 0 auto; width: 96px; text-align: right; letter-spacing: -0.1px;
   font-size: 12px; color: var(--rail-sub); font-variant-numeric: tabular-nums;
 }
 .dl-size {
-  flex: 0 0 auto; width: 72px; text-align: right;
+  flex: 0 0 auto; width: 74px; text-align: right; letter-spacing: -0.1px;
   font-size: 12px; color: var(--rail-sub); font-variant-numeric: tabular-nums;
 }
 .dl-more {
@@ -772,14 +800,16 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 
 
 /* 리스트 행 ＋담기 */
+/* 🔴 2026-06-18: 선택상자 = _SVG 사각형이 박스_ → 버튼 border 제거(이중박스 방지). 히트영역만. */
 .dl-cart {
-  flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--rail-border);
-  background: transparent; cursor: pointer; color: var(--rail-sub); border-radius: 6px;
+  flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 8px;
+  background: transparent; cursor: pointer; color: var(--rail-sub);
   display: flex; align-items: center; justify-content: center;
-  transition: background .12s ease, color .12s ease, border-color .12s ease;
+  transition: background .12s ease, color .12s ease;
 }
-.dl-cart:hover { background: var(--rail-hover-bg); }
-.dl-cart.in { background: #2e7d32; color: #fff; border-color: transparent; }
+.dl-cart:hover { background: var(--rail-hover-bg); color: var(--rail-text); }
+.dl-cart.in { background: transparent; color: var(--dl-accent, #5558D9); }  /* 선택 = 블루베리 채운 사각+체크 */
+.dl-cart.in svg { filter: drop-shadow(0 0 5px var(--dl-glow, rgba(99,104,210,0.32))); }  /* Superhuman 글로우 */
 
 /* ── 🔗 공유박스 메뉴 (박스 카드 목록) — 2026-06-02 칸3 ── */
 .sb-view {
