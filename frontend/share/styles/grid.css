@@ -176,7 +176,8 @@
 }
 
 /* 🔴 폴리시: 마우스 올리면 칸 안에서 사진 살짝 줌 (overflow:hidden 라 칸 밖으로 안 나감=레이아웃 영향 0) */
-.gv-cell:hover img { transform: scale(1.05); }
+/* 🔴 2026-06-17: 영상은 줌 제외 — hover 시 포스터가 '불룩' 튀어나왔다 클립 재생되는 게 거슬림(사용자). */
+.gv-cell:not(.is-video):hover img { transform: scale(1.05); }
 .gv-cell:active { opacity: 0.85; }
 
 /* hover 미리보기 영상 (구글포토식) — 셀 위에 덮어 재생. 클릭은 셀이 받음(풀스크린). */

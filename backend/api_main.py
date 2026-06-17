@@ -2330,9 +2330,11 @@ async def main_rescan(request: Request):
                     run_geocode_backfill(idx, enabled=_ast.config.get("location_enabled", True), stop_check=_stop)
                 except Exception:
                     logger.debug("[rescan] geocode failed", exc_info=True)
-                if added:
-                    run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle)  # ④ 미리보기
-                    run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑤ HEVC 클립
+                # 🔴 2026-06-17: `if added` 게이트 _제거_ — 외장하드 재연결 시 added 판정이 안 걸려
+                #   D: 배치 prewarm 이 안 돌던 버그. prewarm 의 _needs 가 이미 캐시된 건 건너뛰니
+                #   _항상_ 돌려도 다 구워졌으면 빠른 no-op. → 재연결/추가 후 항상 남은 것만 굽는다.
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle)  # ④ 미리보기
+                run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑤ HEVC 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
         # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).

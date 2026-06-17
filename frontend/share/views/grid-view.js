@@ -637,16 +637,9 @@ function _startHoverPreview(cell, state) {
   const pp = v.play();
   if (pp && typeof pp.catch === "function") pp.catch(() => {});
 
-  // 변환 생성 중 스피너 — 캐시 히트(즉시)면 안 뜨게 150ms 지연 후, 첫 프레임에 제거.
+  // 🔴 2026-06-17: 스피너 _제거_(사용자) — 클립 미완성이면 그냥 포스터만 보이고 조용히 대기.
+  //   어차피 prewarm 이 곧 구워 → 사용자가 스피너 돌며 기다릴 이유 없음. 준비되면 재생.
   _clearHoverSpin();
-  const spinTimer = setTimeout(() => {
-    if (_hoverCellId !== pid) return;                     // 이미 떠남 → 안 띄움
-    if (!_hoverVid || _hoverVid.readyState >= 3) return;  // 이미 재생 가능 → 불필요
-    _showHoverSpin(cell);
-  }, 150);
-  const onPlaying = () => { clearTimeout(spinTimer); _clearHoverSpin(); };
-  v.addEventListener("playing", onPlaying, { once: true });
-  v.addEventListener("error", onPlaying, { once: true });
 }
 
 // 셀 클릭 바인딩 (미바인딩만) — _appendCells / prependItems 공용.

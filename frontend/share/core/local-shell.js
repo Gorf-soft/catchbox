@@ -1133,10 +1133,10 @@ export function installLocalShell() {
   setInterval(_pollDrives, 5000);   // 5초마다 — 드라이브 열거는 가벼움
   _pollDrives();
 
-  // 🛠️ 백그라운드 작업현황 위젯 (2026-06-16, 사용자 요청) — 항상 보이는 fixed 칩 + 펼치면 작업 큐.
-  //   스크롤해도 안 사라지고, 모든 단계(사진정보→미리보기→영상정보→영상굽기) 끝날 때까지 표시.
-  //   "지금 하는 작업/다음 작업"을 계속 보여줘 오해(작업 끝난 줄 앎)를 없앤다.
-  _installProgressWidget();
+  // 🔴 2026-06-17 작업현황 위젯 _제거_ (사용자 결정): 캐시작업은 원래 안 보여주는 게 맞음.
+  //   JPG 전환으로 굽기가 5~8분이라 UI 불필요, 5초 클립 돌면 다 된 신호. 정지버튼도 불필요
+  //   (멈춤은 모바일 전송 중 arrival_check 만). C:\ 통째 마운트 막혀있어 폭주 위험도 없음.
+  //   _installProgressWidget() 미호출 → window.cbxRefreshBgWork 미정의 → 다른 곳의 ?.() 은 안전 no-op.
 
   // Phase D-final-2: 모바일 히어로 도착 시 백엔드(_mobile_chat_upload)가 evaluate_js 로 호출.
   //   채팅의 "도착 즉시 썸네일" 출구를 그리드에 동일 적용 (WS 대신 evaluate_js = 검증된 경로).
