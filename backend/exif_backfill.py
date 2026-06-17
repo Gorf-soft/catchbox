@@ -156,7 +156,10 @@ def _extract_src_url(img, path: Path) -> Optional[str]:
         pass
     # 4) 삼성 SEF 트레일러 — 'Captured_App_Info' = base64 JSON {capurl} (갤럭시 갤러리 '출처로 이동'
     #    과 동일 데이터). 평문이 아니라 base64 라 _pick_url 로는 못 잡음 → 전용 파서. (2026-06-11 Fable)
-    if path.suffix.lower() in (".jpg", ".jpeg"):
+    #    🔴 2026-06-17: PNG 도 포함 — 갤럭시 스크린샷을 PNG 로 저장해도 _동일한 SEF 트레일러_(IEND 뒤
+    #    appended)에 capurl 이 들어감(실측: .png 도 SEFT/Captured_App_Info 보유). 옛 .jpg 전용 가드가
+    #    PNG 스크린샷의 출처 링크를 못 잡던 버그. SEF 는 파일 끝 SEFT 매직으로 감지 → 포맷 무관 안전.
+    if path.suffix.lower() in (".jpg", ".jpeg", ".png"):
         try:
             u = _extract_sef_url(path)
             if u:
@@ -427,6 +430,28 @@ def _gps_float(gps, tag) -> Optional[float]:
         return round(f, 3)
     except Exception:
         return None
+
+
+def _file_offline_or_missing(path: Path) -> bool:
+    """파일이 _지금 못 읽는_ 일시 상태인가 — OneDrive 온라인전용 placeholder(미동기화) 또는 부재.
+    True면 EXIF/썸네일 실패가 _일시적_ 이라 보고 exif_scanned 마킹을 미뤄 _다음 부팅 재시도_.
+    (로컬에 멀쩡한데 디코드만 실패=손상 → 마킹해 무한재시도 방지.) Windows 전용, 실패 시 False.
+    🔴 2026-06-17: OneDrive 미동기화 GIF 가 bake 때 못 읽혀 dims None+썸네일 없음으로 영구 회색
+    고착되던 버그(exif_scanned=1 굳힘) 방지."""
+    import os as _os
+    try:
+        if not _os.path.exists(str(path)):
+            return True   # 외장하드 분리/이동 = 다음에 돌아올 수 있음
+        import ctypes
+        attr = ctypes.windll.kernel32.GetFileAttributesW(str(path))
+        if attr == 0xFFFFFFFF:
+            return True
+        FILE_ATTRIBUTE_OFFLINE = 0x1000
+        RECALL_ON_OPEN = 0x40000
+        RECALL_ON_DATA_ACCESS = 0x400000
+        return bool(attr & (FILE_ATTRIBUTE_OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS))
+    except Exception:
+        return False
 
 
 def extract_meta(path: Path) -> dict:
@@ -1046,6 +1071,11 @@ def _exif_parallel(hub_index, stop_check, batch, batch_pause, types) -> int:
                 m = extract_audio_meta(Path(it["path"]))
             else:
                 m = extract_meta(Path(it["path"]))
+            # 🔴 2026-06-17: 사진을 _못 읽었고_(width None) 파일이 OneDrive placeholder/부재면 마킹 _보류_
+            #   → 다음 부팅 재시도(동기화/재연결 후 성공). 옛 무조건 마킹이 미동기화 파일을 영구 고착시킴.
+            if t not in ("video", "audio") and m.get("width") is None \
+                    and _file_offline_or_missing(Path(it["path"])):
+                return   # exif_scanned 안 굳힘 (재시도 대상)
             hub_index.set_exif(it["id"], **m)
         except Exception:
             try:
@@ -1111,6 +1141,11 @@ def _run_exif_backfill_inner(hub_index, stop_check, batch, batch_pause, pending,
                     m = extract_audio_meta(Path(it["path"]))
                 else:
                     m = extract_meta(Path(it["path"]))
+                # 🔴 2026-06-17: 못 읽었고(width None) OneDrive placeholder/부재면 마킹 보류(재시도 대상).
+                if t not in ("video", "audio") and m.get("width") is None \
+                        and _file_offline_or_missing(Path(it["path"])):
+                    total += 1
+                    continue
                 hub_index.set_exif(it["id"], **m)
             except Exception:
                 # 어떤 이유로든 실패해도 마커는 찍어 무한 재시도 방지.
@@ -1247,11 +1282,9 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
         return 0
     todo = []
     for r in rows:
-        vcodec = (r.get("vcodec") or "").lower()
-        # 🔴 2026-06-16: _확정 h264_ 만 스킵(raw 재생). vcodec _미상_(외장하드 EXIF 추출 실패/미완)도
-        #   클립 시도 → HEVC가 vcodec 못 채워도 클립 생김(오프라인 클립·hover 0초). h264면 소량 낭비뿐.
-        if vcodec and _is_h264_compatible(vcodec):
-            continue
+        # 🔴 2026-06-17: _모든 영상_ 5초 클립 굽기 (h264 스킵 _제거_). 옛 h264 스킵은 'h264=raw 재생'
+        #   가정이었지만, 외장하드 _분리_ 시엔 h264 도 원본을 못 읽어 재생 불가 → 클립이 _유일한_ 오프라인
+        #   재생 수단. 격자 hover 도 클립으로 통일. (코덱 무관, 영상마다 1개. h264 C: 는 소량 낭비뿐.)
         p = Path(r["path"])
         if not p.is_file():
             continue

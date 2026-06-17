@@ -412,23 +412,9 @@ function _ensureOriginalLoaded(reason) {
   const seq = _origSeq;
   const url = _photoOriginalUrl(p);
 
-  // LRU hit — 즉시 swap (방향성 prefetch 로 미리 받아둔 경우 ~0ms)
-  if (_origLru.has(p.path)) {
-    const cached = _origLru.get(p.path);
-    // LRU 갱신
-    _origLru.delete(p.path);
-    _origLru.set(p.path, cached);
-    cached.finally(() => {
-      if (seq !== _origSeq) return;
-      const cur = _photos[_idx];
-      if (!cur || cur.path !== p.path) return;
-      _origLoaded = true;
-      _origLoading = false;
-      if (_imgEl) _imgEl.src = url;
-    });
-    return;
-  }
-
+  // 🔴 2026-06-17: 옛 'LRU hit → 즉시 _imgEl.src=url' 빠른길 _제거_. 그게 오프라인서 원본 404 를
+  //   바로 보이는 img 에 꽂아 엑박 깜빡임을 냈음. 이제 _항상_ 아래 안전경로(별도 Image 로 (re)load →
+  //   _성공 시에만_ 스왑). 온라인은 원본이 HTTP 캐시(LRU prefetch)라 ~즉시, 오프라인은 실패→스왑 안 함.
   const hi = new Image();
   hi.decoding = "async";
   // 사용자 의도 명시 (button/ctrl-wheel/double-tap) 면 high, auto-pc 면 medium
@@ -1169,34 +1155,18 @@ function _goTo(newIdx) {
         _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(cur.id)}&size=preview`;
       };
       const previewUrl = _photoPreviewUrl(p);
-      const originalUrl = _photoOriginalUrl(p);
-
-      // ChatGPT 2차 자문 (2026-05-29): LRU 에 원본 이미 있으면 preview 건너뛰고 즉시 원본.
-      //   PC 휠/키보드 빠른 넘김 시 prefetch 된 원본 = preview flash 없이 바로 표시.
-      const lruHit = _origLru.get(p.path);
-      if (lruHit) {
-        // 인지: LRU 갱신
-        _origLru.delete(p.path);
-        _origLru.set(p.path, lruHit);
-        // 즉시 원본 src — preview 단계 X (체감: "이미 원본")
-        lruHit.finally(() => {
-          if (_imgEl && _photos[_idx]?.id === p.id) {
-            _imgEl.src = originalUrl;
-            _origLoaded = true;
-          }
+      // 🔴 2026-06-17: _항상 프리뷰(캐시 2048) 먼저_ 표시. 원본 업그레이드는 _ensureOriginalLoaded 가
+      //   원본을 _성공적으로 (re)load 한 뒤에만_ 스왑 → 오프라인(외장하드 분리)서 원본 404 여도 _imgEl 은
+      //   프리뷰 유지 = 깜빡임(엑박) 0. (옛 LRU 즉시-원본 스왑이 오프라인 깜빡임의 주범. 온라인은 원본이
+      //   HTTP 캐시/LRU 라 _ensureOriginalLoaded 업그레이드가 ~즉시.)
+      const cached = _decoded.get(previewUrl);
+      if (cached) {
+        cached.finally(() => {
+          if (_imgEl && _photos[_idx]?.id === p.id) _imgEl.src = previewUrl;
         });
-        _imgEl.src = originalUrl;
+        _imgEl.src = previewUrl;
       } else {
-        // LRU miss — 옛 정책: preview 먼저 표시
-        const cached = _decoded.get(previewUrl);
-        if (cached) {
-          cached.finally(() => {
-            if (_imgEl && _photos[_idx]?.id === p.id) _imgEl.src = previewUrl;
-          });
-          _imgEl.src = previewUrl;
-        } else {
-          _imgEl.src = previewUrl;
-        }
+        _imgEl.src = previewUrl;
       }
     }
   }
@@ -1671,6 +1641,13 @@ async function _openInfoPanel(p) {
         ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f0a35c;font-size:12px">원본 미연결 — 위 위치(외장하드 등) 연결 시 원본 재생·확대</div></div>` : "")
     : "";
 
+  // 🔗 출처 URL — 갤럭시 스크린샷 등에 박힌 딥링크(SEF capurl). 클릭 = 기본 브라우저로 열기. (2026-06-17)
+  const srcHtml = p.srcUrl
+    ? `<div class="fs-info-sec">🔗 출처</div>` +
+      `<div class="fs-info-row fs-info-src" data-src-url="${_esc(p.srcUrl)}" style="cursor:pointer" title="브라우저로 열기">` +
+        `<div class="fs-info-v" style="word-break:break-all;text-decoration:underline;opacity:.92;color:#5b8cff">${_esc(p.srcUrl)}</div></div>`
+    : "";
+
   const bodyHtml = `
       ${row("파일명", info.filename)}
       ${row("종류", typeLabel)}
@@ -1680,6 +1657,7 @@ async function _openInfoPanel(p) {
       ${row("코덱", codecStr)}
       ${row("크기", _fmtBytes(info.size))}
       ${row("날짜", _fmtDate(info.takenAt))}
+      ${srcHtml}
       ${locHtml}
       ${geoHtml}
       ${exifRows}`;
@@ -1730,6 +1708,12 @@ async function _openInfoPanel(p) {
       apiClient.revealOriginal(loc.dataset.id)
         .then(r => { if (!r || !r.ok) _fsToast("폴더를 열 수 없어요 (외장하드 등 연결 필요)"); })
         .catch(() => _fsToast("폴더를 열 수 없어요"));
+      return;
+    }
+    // 🔗 출처 URL 클릭 → 기본 브라우저로 열기 (링크 버튼과 동일 경로).
+    const src = e.target.closest && e.target.closest(".fs-info-src");
+    if (src && src.dataset.srcUrl && apiClient.openUrl) {
+      apiClient.openUrl(src.dataset.srcUrl);
     }
   });
 }

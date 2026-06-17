@@ -596,22 +596,22 @@ function _startHoverPreview(cell, state) {
   const needsTc = p.needsTranscode;
   // 🔴 모든 HEVC = 5초 클립으로 통일 (짧은 영상 전체변환 폐기 — 풀듀레이션 hover 강요 + 캐시 불안정).
   //   풀스크린은 클릭 시 본 변환(사용자 합의: 미리 봤으니 잠깐 대기 OK).
-  let src = "";
-  if (needsTc === true && typeof apiClient.getVideoPreviewClipUrl === "function") {
-    src = apiClient.getVideoPreviewClipUrl(token, key, p.path, _HOVER_PREVIEW_SEC);
-  } else {
-    src = apiClient.getVideoUrl(token, key, p.path);            // h264/미상 → raw (5초 캡)
-  }
+  // 🔴 2026-06-17: _모든_ 영상 hover = 5초 클립(h264 도 raw 대신 클립). 외장하드 분리해도 작동
+  //   (raw 는 원본 필요라 오프라인서 죽음; 클립은 경로기반 캐시라 분리 후에도 서빙). 미굽 클립은
+  //   백엔드가 원본 있을 때 on-demand 생성. getVideoPreviewClipUrl 없으면(게스트 박스) raw 폴백.
+  const usingClip = (typeof apiClient.getVideoPreviewClipUrl === "function");
+  let src = usingClip
+    ? apiClient.getVideoPreviewClipUrl(token, key, p.path, _HOVER_PREVIEW_SEC)
+    : apiClient.getVideoUrl(token, key, p.path);               // 폴백(게스트) → raw 5초 캡
   if (!src) return;
 
   const v = _ensureHoverVid();
   _hoverCellId = pid;
   try { v.poster = apiClient.getVideoSpriteUrl(token, key, p.path, 0); } catch {}
-  // h264 raw = seekable 5초 캡 loop. HEVC = loop 금지(라이브스트림 재요청 버그) → 대신 _수동 반복_
-  //   (ended → currentTime=0, 완전 버퍼/캐시라 재요청·ffmpeg 없음).
-  v.loop = (needsTc !== true);
-  v._manualLoop = (needsTc === true);
-  v._capSec = (needsTc === true) ? 0 : _HOVER_PREVIEW_SEC;
+  // 클립 = 수동 반복(ended→currentTime=0; 캐시/스트림 모두 안전, 재요청·ffmpeg 0). raw 폴백 = native loop + 5초 캡.
+  v.loop = !usingClip;
+  v._manualLoop = usingClip;
+  v._capSec = usingClip ? 0 : _HOVER_PREVIEW_SEC;
   v.src = src;
   cell.appendChild(v);
   const pp = v.play();
