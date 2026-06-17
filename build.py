@@ -183,6 +183,12 @@ def build():
         "--hidden-import=PIL.BmpImagePlugin",
         "--hidden-import=PIL.TiffImagePlugin",
         "--hidden-import=PIL._webp",
+        # 🔴 2026-06-17 GIF 100% 실패 버그 근본수정: GifImagePlugin 은 ImageChops/ImageMath/
+        #   ImagePalette/ImageSequence 를 import 하는데 이것들이 hidden-import 에 없어 frozen 에서
+        #   GifImagePlugin import 실패 → preinit() 이 GIF 를 _조용히_ 건너뜀 → 모든 GIF 안 읽힘
+        #   (dev OK, build 만 실패. WebP 는 Image+ImageFile 만 필요해 멀쩡했음). PIL 전체를 수집해
+        #   이런 플러그인-의존 누락을 _원천 차단_. [[feedback_pyinstaller_pil_plugins]]
+        "--collect-submodules=PIL",
         # HEIC/HEIF (아이폰 사진) — 네이티브 libheif 는 정적분석 안 잡힘.
         #   hidden-import + collect-all + 아래 _find_heif_natives() add-binary 3중 보강.
         "--hidden-import=pillow_heif",
