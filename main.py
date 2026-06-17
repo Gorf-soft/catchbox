@@ -1637,7 +1637,14 @@ def create_app():
                         run_exif_backfill(hi, types=("photo",), stop_check=_stop)
                     except Exception:
                         logger.debug("[exif] photo backfill error", exc_info=True)
-                    try:   # ② 그리드 썸네일 prewarm — 보이는 화면 즉시 (옛 맨끝 → 2순위)
+                    try:   # ② 영상·음악 정보 정리 (EXIF) — 재생시간/코덱/해상도/촬영일. _가벼움_ →
+                        #   2026-06-17 사용자 요청: 무거운 미리보기보다 _먼저_ 끝내 영상 정렬·길이·HEVC판정을
+                        #   빨리 확보. (그리드는 on-demand 라 미리보기 순서 늦춰도 화면엔 손해 0.)
+                        from backend.exif_backfill import run_exif_backfill
+                        run_exif_backfill(hi, types=("video", "audio"), stop_check=_stop, idle_check=_idle)
+                    except Exception:
+                        logger.debug("[exif] av backfill error", exc_info=True)
+                    try:   # ③ 그리드 썸네일/프리뷰 prewarm — 가장 오래 걸리는 작업 → 가벼운 정보정리 둘 뒤로.
                         from backend.thumb_prewarm import run_thumb_prewarm
                         from backend.api_mobile_chat import arrival_in_progress
                         run_thumb_prewarm(
@@ -1648,11 +1655,6 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[thumb] prewarm error", exc_info=True)
-                    try:   # ③ 영상/오디오 EXIF — mpv probe + head/tail 읽기 (무거움, 정렬 후순위)
-                        from backend.exif_backfill import run_exif_backfill
-                        run_exif_backfill(hi, types=("video", "audio"), stop_check=_stop, idle_check=_idle)
-                    except Exception:
-                        logger.debug("[exif] av backfill error", exc_info=True)
                     try:   # ④ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
                         from backend.exif_backfill import run_preview_pregen
                         from backend.api_mobile_chat import arrival_in_progress
