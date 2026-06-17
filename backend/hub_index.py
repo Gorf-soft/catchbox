@@ -894,6 +894,18 @@ class HubIndex:
             ).fetchone()
             return int(row["n"]) if row else 0
 
+    def requeue_failed_image_scans(self) -> int:
+        """🔴 2026-06-17: EXIF 가 _못 읽어_(width NULL) exif_scanned=1 로 굳은 _사진_ 을 재큐(=0).
+        일시적 실패(OneDrive 미동기화·대용량 GIF 복사 중 스캔 등)가 영구 고착돼 움짤 배지·치수·썸네일이
+        영영 안 붙던 버그(giphy.gif 사건). 부팅 시 1회 호출 → 백필이 다시 시도(이제 읽히면 성공).
+        손상 파일은 백필의 바운드 재시도가 캡 후 다시 마킹(무한루프 방지). 반환 = 재큐된 행 수."""
+        with self._conn() as c:
+            cur = c.execute(
+                "UPDATE items SET exif_scanned = 0 "
+                "WHERE type = 'photo' AND COALESCE(exif_scanned, 0) = 1 AND width IS NULL"
+            )
+            return cur.rowcount if cur.rowcount is not None else 0
+
     def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
                  width=None, height=None, cam_make=None, cam_model=None, duration=None,
                  vcodec=None, fps=None, mtitle=None, martist=None, src_url=None,

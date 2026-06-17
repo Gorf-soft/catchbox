@@ -33,6 +33,11 @@ _PREGEN_RUN_LOCK = threading.Lock()
 #   2배로 디스크에서 읽어 첫 화면 검은 1분. 비차단 락으로 중복 호출은 즉시 skip.
 _BACKFILL_RUN_LOCK = threading.Lock()
 
+# 🔴 일시적 EXIF 읽기 실패(복사 중·미동기화) 바운드 재시도 — id→누적실패. 캡 초과=손상 간주 마킹(무한루프 방지).
+_IMG_READ_RETRY: dict = {}
+_IMG_READ_RETRY_CAP = 8          # ×0.4s 배치간격 ≈ 3.2s = 대용량 파일 복사 완료 시간 확보
+_FAILED_REQUEUE_DONE = False     # 부팅 1회만 — 굳어버린 실패 사진을 재큐
+
 # EXIF 촬영일/GPS 가 들어있을 수 있는 확장자 (HEIC = pillow-heif 등록 시 지원).
 _EXIF_EXTS = {".jpg", ".jpeg", ".heic", ".heif", ".tif", ".tiff"}
 
@@ -1037,6 +1042,17 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
     🔴 idle_check(): False(사용자 활동 중)면 양보·대기 (P0-3). 사진패스엔 미전달=항상 실행(가벼움·정렬 필수),
        영상/오디오패스에만 전달(mpv probe 무거움 → 사용 중엔 양보).
     """
+    # 🔴 부팅 1회: 옛날에 _못 읽어_(width NULL) 굳은 사진을 재큐 → 이제 읽히면 성공(움짤 배지·썸네일 복구).
+    #   사진 패스(types None 또는 photo 포함)에서만, 프로세스당 1회. 손상 파일은 바운드 재시도가 다시 마킹.
+    global _FAILED_REQUEUE_DONE
+    if not _FAILED_REQUEUE_DONE and (types is None or "photo" in tuple(types)):
+        _FAILED_REQUEUE_DONE = True
+        try:
+            n = hub_index.requeue_failed_image_scans()
+            if n:
+                logger.info("[exif] 굳은 실패 사진 %d개 재큐(width NULL) → 재시도", n)
+        except Exception:
+            logger.debug("[exif] requeue failed-scans skip", exc_info=True)
     try:
         pending = hub_index.count_pending_exif(types)
     except Exception:
@@ -1076,12 +1092,23 @@ def _exif_parallel(hub_index, stop_check, batch, batch_pause, types) -> int:
                 m = extract_audio_meta(Path(it["path"]))
             else:
                 m = extract_meta(Path(it["path"]))
-            # 🔴 2026-06-17: 사진을 _못 읽었고_(width None) 파일이 OneDrive placeholder/부재면 마킹 _보류_
-            #   → 다음 부팅 재시도(동기화/재연결 후 성공). 옛 무조건 마킹이 미동기화 파일을 영구 고착시킴.
-            if t not in ("video", "audio") and m.get("width") is None \
-                    and _file_offline_or_missing(Path(it["path"])):
-                return   # exif_scanned 안 굳힘 (재시도 대상)
+            # 🔴 2026-06-17: 사진을 _못 읽었으면_(width None) 마킹 _보류_ 하고 재시도. 영구 마킹하면
+            #   움짤 배지·치수·썸네일이 영영 안 붙음(13MB giphy.gif 가 _복사 중_ 스캔돼 못 읽힌 사건).
+            #   ① OneDrive 미동기화/부재 = 무조건 보류(접근이 하이드레이션 유발 → 다음에 성공).
+            #   ② 로컬에 있는데 못 읽음(복사 중 등 _일시적_) = 캡까지 보류 재시도(배치 0.4s 간격이 복사
+            #      완료 시간 확보). 캡 초과 = 손상으로 간주, 마킹(무한루프 방지).
+            if t not in ("video", "audio") and m.get("width") is None:
+                _p = Path(it["path"])
+                if _file_offline_or_missing(_p):
+                    return   # ① 미동기화/부재 — 보류
+                if _p.is_file():
+                    _n = _IMG_READ_RETRY.get(it["id"], 0) + 1
+                    _IMG_READ_RETRY[it["id"]] = _n
+                    if _n <= _IMG_READ_RETRY_CAP:
+                        return   # ② 일시적 실패 추정 — 재시도
+                    # 캡 초과 → 손상 간주, 아래서 마킹
             hub_index.set_exif(it["id"], **m)
+            _IMG_READ_RETRY.pop(it["id"], None)   # 성공/마킹 → 카운터 정리
         except Exception:
             try:
                 hub_index.set_exif(it["id"])   # 실패해도 마커 → 무한 재시도 방지
