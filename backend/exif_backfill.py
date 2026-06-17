@@ -1191,6 +1191,16 @@ def run_video_pretranscode(hub_index, *, stop_check=None, arrival_check=None) ->
     return done
 
 
+def _clip_workers() -> int:
+    """클립(ffmpeg) 병렬 워커 수 — ffmpeg 자체가 멀티스레드라 _적게_(코어//4, 2~4).
+    과하면 ffmpeg 프로세스끼리 CPU 경합으로 오히려 느려짐."""
+    try:
+        import os as _os
+        return max(2, min((_os.cpu_count() or 4) // 4, 4))
+    except Exception:
+        return 2
+
+
 def run_preview_pregen(hub_index, data_dir, *, arrival_check=None, idle_check=None) -> int:
     """🔴 HEVC 영상의 480p 5초 _미리보기 클립_ 을 백그라운드 순차 사전생성 (2026-06-06).
     → 격자 hover 시 0초 캐시 히트(변환 대기 없음). h264 는 raw 라 불필요(생성 안 함).
@@ -1251,40 +1261,60 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
         todo.append((p, r.get("duration")))
     if not todo:
         return 0
-    logger.info("[preview] pregen start (%d HEVC 클립)", len(todo))
     from backend import bg_progress
+    import concurrent.futures as _cf
     _total = len(todo)
     bg_progress.update("preview", 0, _total)
+    # 🔴 2026-06-17: 클립 굽기 _병렬화_ (옛 직렬 + sleep 0.3 + idle 대기 = 사진 9천장보다 느림).
+    #   ffmpeg 각 프로세스가 멀티스레드라 N(코어//4, 2~4)개 동시면 충분(과하면 경합). idle-gate 제거
+    #   (풀스피드, 사용자 결정 — SSD·다코어라 감상 방해 X). 전송 중(arrival)엔 _제출 보류_ 만 유지.
+    N = _clip_workers()
+    logger.info("[preview] pregen start (%d 클립, %d 병렬)", _total, N)
     done = 0
-    for p, dur in todo:
-        if pregen_stopped():
-            break
-        # 전송 중이면 대기 (디스크/CPU 경합 방지)
-        waited = 0.0
-        while arrival_check and arrival_check() and waited < 600:
-            if pregen_stopped():
-                return done
-            time.sleep(2.0); waited += 2
-        # 🔴 P0-3: 사용자 활동 중(스크롤·탐색)이면 양보 — idle 될 때까지 대기 (클립 인코딩 가장 무거움).
-        while idle_check and not idle_check():
-            if pregen_stopped():
-                return done
-            time.sleep(0.5)
-        # 사용자 hover 변환 진행 중이면 양보 (인터랙션 우선, 최대 ~15s)
-        waited = 0.0
-        while _HUB_TC.get("proc") is not None and waited < 15:
-            if pregen_stopped():
-                return done
-            time.sleep(0.5); waited += 0.5
+    pool = _cf.ThreadPoolExecutor(max_workers=N)
+    inflight = set()
+
+    def _one(p, dur):
         try:
-            if pregen_preview_clip(cache_dir, ffmpeg, p, 5, duration=dur):
-                done += 1
-                if done % 5 == 0 or done == len(todo):
-                    logger.info("[preview] pregen %d/%d", done, len(todo))
+            return 1 if pregen_preview_clip(cache_dir, ffmpeg, p, 5, duration=dur) else 0
         except Exception:
             logger.debug("[preview] pregen skip %s", p.name, exc_info=True)
-        bg_progress.update("preview", done, _total)   # 진행상황 위젯용
-        time.sleep(0.3)   # CPU 숨
+            return 0
+
+    def _reap(fs):
+        nonlocal done
+        for f in fs:
+            try:
+                done += f.result()
+            except Exception:
+                pass
+        bg_progress.update("preview", done, _total)
+
+    try:
+        for p, dur in todo:
+            if pregen_stopped():
+                break
+            # 전송 중이면 대기 (업로드 우선 — 사용자가 폰 전송을 기다리는 중)
+            while arrival_check and arrival_check():
+                if pregen_stopped():
+                    break
+                time.sleep(1.0)
+            if pregen_stopped():
+                break
+            # 백프레셔: in-flight ≤ N
+            while len(inflight) >= N:
+                d, inflight = _cf.wait(inflight, return_when=_cf.FIRST_COMPLETED)
+                inflight = set(inflight)
+                _reap(d)
+            inflight.add(pool.submit(_one, p, dur))
+        _reap(list(inflight))
+        inflight.clear()
+    finally:
+        try:
+            pool.shutdown(wait=True, cancel_futures=True)
+        except TypeError:
+            pool.shutdown(wait=True)   # py<3.9 폴백
+        bg_progress.clear("preview")
     if done:
-        logger.info("[preview] pregen done: %d clips", done)
+        logger.info("[preview] pregen done: %d clips (workers=%d)", done, N)
     return done
