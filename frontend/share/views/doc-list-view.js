@@ -258,6 +258,8 @@ async function _activate(item, type) {
   // PDF·텍스트 = 브라우저가 직접 열 수 있음 → _인앱 미리보기_ (무거운 외부앱 회피, 게스트도 됨).
   const e = _ext(item.filename);
   if (e === "pdf" || TEXT_EXTS.has(e)) { _openPreview(item); return; }
+  // 🆕 한글(HWP/HWPX) = rhwp WASM 으로 _인앱 미리보기_ (한글 안 깔려도 봄 — 한국시장 차별화).
+  if (e === "hwp" || e === "hwpx") { _openHwpPreview(item); return; }
   // 한글/오피스/압축 = 브라우저 못 엶 → 로컬: 기본앱 / 게스트: 다운로드
   if (apiClient.openFile) {
     try {
@@ -321,6 +323,47 @@ function _openPreview(item) {
 function _closePreview() {
   if (_onPvKey) { window.removeEventListener("keydown", _onPvKey); _onPvKey = null; }
   document.getElementById("dl-pv")?.remove();
+}
+
+// 🆕 한글(HWP/HWPX) 인앱 미리보기 — rhwp WASM(뷰어 전용)으로 페이지별 SVG 렌더.
+//   _openPreview 와 같은 오버레이(닫기·이름·다운로드) + iframe 대신 SVG 스크롤 영역.
+async function _openHwpPreview(item) {
+  _closePreview();
+  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);  // /stream (원본 바이트)
+  const ov = document.createElement("div");
+  ov.className = "dl-pv";
+  ov.id = "dl-pv";
+  ov.innerHTML = `
+    <div class="dl-pv-bar">
+      <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
+      <span class="dl-pv-name">${_esc(item.filename)}</span>
+      <button class="dl-pv-dl" type="button" aria-label="다운로드">⬇</button>
+    </div>
+    <div class="dl-pv-hwp" id="dl-pv-hwp"><div class="dl-pv-msg">한글 문서 불러오는 중…</div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
+  ov.querySelector(".dl-pv-dl").addEventListener("click", async () => {
+    if (apiClient.downloadToDownloads) {
+      try { const r = await apiClient.downloadToDownloads(item.id); _toast(r && r.ok ? `다운로드 폴더에 저장됨 · ${r.name}` : "다운로드 실패"); }
+      catch (_) { _toast("다운로드 실패"); }
+    }
+  });
+  ov.addEventListener("click", (e) => { if (e.target === ov) _closePreview(); });
+  _onPvKey = (e) => { if (e.key === "Escape") _closePreview(); };
+  window.addEventListener("keydown", _onPvKey);
+
+  const host = ov.querySelector("#dl-pv-hwp");
+  try {
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error("stream " + resp.status);
+    const buf = await resp.arrayBuffer();
+    if (!document.getElementById("dl-pv")) return;   // 로딩 중 닫힘 → 중단
+    const { renderHwp } = await import("../vendor/rhwp/hwp-preview.js");
+    await renderHwp(buf, host);
+  } catch (err) {
+    console.warn("[doclist] hwp preview failed", err);
+    if (host) host.innerHTML = `<div class="dl-pv-msg">이 한글 문서는 미리보기를 못했어요.<br>⬇ 로 받아서 한글에서 열어보세요.</div>`;
+  }
 }
 
 // ⋯ 더보기: 다운로드 / 원본 위치 열기

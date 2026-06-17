@@ -58,3 +58,4 @@ _archived-prebuild/
 *.zip
 
 mpv/
+frontend/share/vendor/rhwp/rhwp_bg.wasm
