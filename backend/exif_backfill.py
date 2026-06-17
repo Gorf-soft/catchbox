@@ -33,6 +33,41 @@ _PREGEN_RUN_LOCK = threading.Lock()
 #   2배로 디스크에서 읽어 첫 화면 검은 1분. 비차단 락으로 중복 호출은 즉시 skip.
 _BACKFILL_RUN_LOCK = threading.Lock()
 
+_PIL_SELFTEST_DONE = False
+def _pil_selftest():
+    """🔬 2026-06-17 진단: 빌드 앱에서 GIF 만 안 읽히는 _진짜 원인_ 을 로그로 박제(WARNING=INFO로그에 보임).
+    dev OK / build 실패라 dev 단위테스트로 못 잡음 → 프로즌 런타임에서 직접 확인할 유일한 길."""
+    global _PIL_SELFTEST_DONE
+    if _PIL_SELFTEST_DONE:
+        return
+    _PIL_SELFTEST_DONE = True
+    import io
+    try:
+        import PIL
+        from PIL import Image
+        logger.warning("[pil-selftest] Pillow=%s", getattr(PIL, "__version__", "?"))
+        try:
+            from PIL import GifImagePlugin  # noqa: F401
+            logger.warning("[pil-selftest] GifImagePlugin import OK")
+        except Exception as e:
+            logger.warning("[pil-selftest] GifImagePlugin import FAIL: %r", e)
+        try:
+            Image.init()
+            logger.warning("[pil-selftest] OPEN formats=%s", ",".join(sorted(Image.OPEN.keys())))
+        except Exception as e:
+            logger.warning("[pil-selftest] Image.init FAIL: %r", e)
+        try:
+            buf = io.BytesIO()
+            Image.new("RGB", (4, 4), (1, 2, 3)).save(buf, "GIF")
+            buf.seek(0)
+            im = Image.open(buf); im.load()
+            logger.warning("[pil-selftest] in-memory GIF open OK size=%s", im.size)
+        except Exception as e:
+            logger.warning("[pil-selftest] in-memory GIF open FAIL: %r", e)
+    except Exception as e:
+        logger.warning("[pil-selftest] crashed: %r", e)
+
+
 # 🔴 일시적 EXIF 읽기 실패(복사 중·미동기화) 바운드 재시도 — id→누적실패. 캡 초과=손상 간주 마킹(무한루프 방지).
 _IMG_READ_RETRY: dict = {}
 _IMG_READ_RETRY_CAP = 8          # ×0.4s 배치간격 ≈ 3.2s = 대용량 파일 복사 완료 시간 확보
@@ -1042,6 +1077,7 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
     🔴 idle_check(): False(사용자 활동 중)면 양보·대기 (P0-3). 사진패스엔 미전달=항상 실행(가벼움·정렬 필수),
        영상/오디오패스에만 전달(mpv probe 무거움 → 사용 중엔 양보).
     """
+    _pil_selftest()   # 🔬 GIF 디코딩 가능 여부를 프로즌 런타임에서 로그로 확인(1회)
     # 🔴 부팅 1회: 옛날에 _못 읽어_(width NULL) 굳은 사진을 재큐 → 이제 읽히면 성공(움짤 배지·썸네일 복구).
     #   사진 패스(types None 또는 photo 포함)에서만, 프로세스당 1회. 손상 파일은 바운드 재시도가 다시 마킹.
     global _FAILED_REQUEUE_DONE

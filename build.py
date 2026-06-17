@@ -183,11 +183,9 @@ def build():
         "--hidden-import=PIL.BmpImagePlugin",
         "--hidden-import=PIL.TiffImagePlugin",
         "--hidden-import=PIL._webp",
-        # 🔴 2026-06-17 GIF 100% 실패 버그 근본수정: GifImagePlugin 은 ImageChops/ImageMath/
-        #   ImagePalette/ImageSequence 를 import 하는데 이것들이 hidden-import 에 없어 frozen 에서
-        #   GifImagePlugin import 실패 → preinit() 이 GIF 를 _조용히_ 건너뜀 → 모든 GIF 안 읽힘
-        #   (dev OK, build 만 실패. WebP 는 Image+ImageFile 만 필요해 멀쩡했음). PIL 전체를 수집해
-        #   이런 플러그인-의존 누락을 _원천 차단_. [[feedback_pyinstaller_pil_plugins]]
+        # 🔴 2026-06-17 PIL 플러그인 .py 누락 방지(보험) — 진짜 GIF 버그는 아래 정리루프의 _imagingmath
+        #   삭제였지만, 포맷별 플러그인이 _문자열_ 로 로드돼 정적분석에 안 잡히는 부류를 원천 차단.
+        #   [[feedback_pyinstaller_pil_plugins]]
         "--collect-submodules=PIL",
         # HEIC/HEIF (아이폰 사진) — 네이티브 libheif 는 정적분석 안 잡힘.
         #   hidden-import + collect-all + 아래 _find_heif_natives() add-binary 3중 보강.
@@ -372,7 +370,11 @@ def build():
         # ── 4. PIL 불필요 플러그인 ──
         # ⚠ _webp 절대 삭제 금지: 썸네일 _generate_image_thumb 가 WebP 로 저장 (Phase 5.5b).
         # _avif 도 사용자 사진이 .avif 면 디코딩 필요 — 보수적으로 유지.
-        for name in ["_imagingtk", "_imagingcms", "_imagingmath"]:
+        # 🔴 2026-06-17 _imagingmath 삭제 _금지_(GIF 100% 실패 진범, 자가진단 로그로 확정):
+        #   GifImagePlugin → ImageMath → _imagingmath(네이티브). 이걸 지우면 GifImagePlugin import 가
+        #   ImportError → preinit() 이 GIF 를 _조용히_ 건너뜀 → 모든 GIF 디코드 불가(움짤 배지·썸네일·hover).
+        #   _imagingtk(Tk 이미지브릿지=미사용)·_imagingcms(ImageCms 변환=미사용)는 계속 삭제 OK.
+        for name in ["_imagingtk", "_imagingcms"]:
             for f in internal_dir.glob(f"PIL/{name}*"):
                 _rm(f)
 
