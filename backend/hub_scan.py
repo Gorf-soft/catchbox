@@ -40,6 +40,39 @@ _SKIP_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
 _SKIP_DIRS = {"system volume information", "$recycle.bin", ".git",
               "node_modules", "__pycache__"}
 
+# 🔴 스캔 정책일 뿐, _절대 파일을 지우지 않는다_ (인덱스에 안 넣을 뿐, 원본은 디스크 그대로).
+#   문서 메뉴가 임시·캐시·잠금·빌드 정크로 도배되는 걸 막는 _보수적_ 제외 목록.
+#   확실한 정크만 — 애매한 .exe/.html/.dat/.json 등은 그대로 인덱싱(기타 칩으로 감).
+_JUNK_EXTS = frozenset({
+    ".tmp", ".bak", ".old", ".log", ".swp", ".swo",
+    ".crdownload", ".part", ".partial",                 # 다운로드 미완성
+    ".db-journal", ".db-wal", ".db-shm",                # SQLite 부산물
+    ".pyc", ".pyo",                                     # 파이썬 빌드 캐시
+    ".aae",                                             # 아이폰 편집 사이드카(원본 아님)
+})
+# 정확 이름 정크 (소문자 비교). thumbs.db/desktop.ini/.ds_store 는 _SKIP_FILES 에서 이미 걸림.
+_JUNK_NAMES = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
+
+
+def _is_junk(name: str, ext: str) -> bool:
+    """확실한 시스템 정크 = 인덱싱 제외 (파일 삭제 아님, 스캔 정책).
+    ① 확장자 없음 = 사용자가 열 수 있는 문서가 아님(깃/빌드 산출물 다수) → 제외.
+    ② 정크 확장자(.tmp/.bak/.log 등) / 오피스·잠금 임시(~$, ~ 시작) → 제외.
+    ③ 정크 정확 이름(thumbs.db 등) → 제외.
+    🔴 .exe/.html/.dat/.json/.xml 등 _애매한_ 건 제외 안 함(기타 칩 행).
+    """
+    nl = (name or "").lower()
+    if nl in _JUNK_NAMES:
+        return True
+    if name.startswith("~$"):                            # 오피스 잠금/임시 파일(~$Doc.docx). 바레 '~' 는
+        return True                                      #   정상 파일(~notes.txt)일 수 있어 제외 안 함.
+    e = (ext or "").lower()
+    if not e:                                            # 확장자 없음 = 문서 아님
+        return True
+    if e in _JUNK_EXTS:
+        return True
+    return False
+
 
 def classify_ext(ext: str) -> str:
     e = (ext or "").lower()
@@ -133,9 +166,11 @@ def scan_source(index, source_id: int, root, *,
             st = entry.stat()
         except OSError:
             continue
+        ext = os.path.splitext(entry.name)[1].lower()
+        if _is_junk(entry.name, ext):
+            continue   # 시스템 정크 = 인덱싱 제외 (파일은 그대로, 정책일 뿐)
         p = str(Path(entry.path))
         seen.add(p)
-        ext = os.path.splitext(entry.name)[1].lower()
         mtime = int(st.st_mtime)
         try:
             rel = os.path.relpath(p, root_str).replace("\\", "/")

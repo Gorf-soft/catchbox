@@ -403,6 +403,14 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 
 .dl-name {
   flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--rail-text);
+  display: flex; flex-direction: column; gap: 1px; overflow: hidden;
+}
+.dl-fname {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 📂 상위 폴더명 — 동명 파일 구분용 (작게·흐리게). 폴더 정보 있을 때만 렌더. */
+.dl-folder {
+  font-size: 11px; color: var(--rail-sub);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .dl-date {

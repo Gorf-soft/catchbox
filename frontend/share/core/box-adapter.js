@@ -16,6 +16,12 @@ import { apiClient } from "./api-client.js";
 
 let _installed = false;
 let _key = "";
+
+// rel("a/b/file.zip") → 직속 상위 폴더명("b"). 최상위면 "". 동명 문서 구분용.
+function _parentFolder(rel) {
+  const parts = String(rel || "").replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts.length >= 2 ? parts[parts.length - 2] : "";
+}
 // 그리드 기본 = media(사진+영상). 문서/파일은 칸4-C 혼합 섹션이 type=doc 로 따로 가져옴.
 let _filter = { type: "media" };
 
@@ -240,6 +246,7 @@ export function installBoxAdapter(key) {
       size: it.size,
       filename: it.filename,
       isFavorite: false,
+      folder: _parentFolder(it.rel), // 📂 문서 리스트 동명 파일 구분용 (상위 폴더명만)
       takenAt: it.takenAt,
       addedAt: it.addedAt,
     }));

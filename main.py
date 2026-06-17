@@ -40,6 +40,9 @@ from typing import Optional
 import uvicorn
 import webview
 
+# 🆕 문서 정크 인덱스 1회 정리 가드 (부팅당 1회만 prune_junk_docs 실행). 2026-06-18
+_JUNK_PRUNED_ONCE = False
+
 # ---------------------------------------------------------------------------
 # v3.4: Windows DPI Awareness — 반드시 webview 초기화 전에 호출
 # OS의 DPI 가상화(뻥튀기) 차단: 창 크기가 배율에 의해 강제 확대되는 현상 방지
@@ -1620,6 +1623,18 @@ def create_app():
                             logger.info(f"[scan] 숨김/임시 항목 {_nd}개 정리")
                     except Exception:
                         logger.debug("[scan] dotfile 정리 실패", exc_info=True)
+                    # 🆕 2026-06-18: 스캔 정책 도입 전 들어온 시스템 정크 doc/other 행 _1회_ 정리
+                    #   (무확장자·.tmp/.bak/.log 등이 문서 메뉴 도배 → 인덱스 행만 제거, 원본 불변).
+                    #   부팅당 1회 (build 는 data/ 와이프라 새 스캔이 정책 적용 → 잔존 0; 실사용자만 의미).
+                    global _JUNK_PRUNED_ONCE
+                    if not _JUNK_PRUNED_ONCE:
+                        _JUNK_PRUNED_ONCE = True
+                        try:
+                            _pj = hi.prune_junk_docs()
+                            if _pj:
+                                logger.info(f"[scan] 문서 정크 인덱스 {_pj}개 정리(파일 불변)")
+                        except Exception:
+                            logger.debug("[scan] junk doc 정리 실패", exc_info=True)
                     try:
                         hi.mark_live_videos()   # 🆕 라이브포토 .mov 페어 숨김(정지컷만 표시)
                     except Exception:

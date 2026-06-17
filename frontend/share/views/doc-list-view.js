@@ -56,7 +56,13 @@ const DOC_CHIPS = [
   { id: "ppt",   label: "PPT",    exts: ["ppt", "pptx", "odp"] },
   { id: "zip",   label: "압축",   exts: ["zip", "rar", "7z", "tar", "gz", "alz"] },
   { id: "txt",   label: "텍스트", exts: ["txt", "md", "srt", "vtt"] },
+  { id: "etc",   label: "기타",   exts: null },   // 🆕 인식된 문서가 아닌 나머지(other) — .exe/.html/.dat 등
 ];
+
+// 🆕 "인식된 문서" 확장자 집합 = 위 칩들의 합집합. 전체(all)는 이것만, 기타(etc)는 이 밖의 것.
+//   (백엔드는 여전히 doc+other 다 내려줌 — 칩이 재분류. 시스템 정크는 스캔에서 이미 빠짐.)
+const RECOGNIZED_DOC_EXTS = new Set(
+  DOC_CHIPS.flatMap(c => c.exts || []));
 
 function _esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -103,7 +109,10 @@ function _toast(msg) {
 function _isAudioMode() { return (getLocalFilter() || {}).type === "audio"; }
 
 function _filtered() {
-  if (_chip === "all") return _items;
+  // 전체 = 인식된 문서 확장자만 (정체불명 other 는 기타 칩으로).
+  if (_chip === "all") return _items.filter(it => RECOGNIZED_DOC_EXTS.has(_ext(it.filename)));
+  // 기타 = 어떤 문서 그룹에도 안 드는 나머지 (.exe/.html/.dat 등 — 스캔서 정크는 이미 빠짐).
+  if (_chip === "etc") return _items.filter(it => !RECOGNIZED_DOC_EXTS.has(_ext(it.filename)));
   const grp = DOC_CHIPS.find(c => c.id === _chip);
   if (!grp || !grp.exts) return _items;
   const set = new Set(grp.exts);
@@ -152,7 +161,10 @@ function _rowHtml(it) {
     <div class="dl-row${playing ? " is-playing" : ""}" data-id="${it.id}" data-type="${_esc(it.type)}">
       <button class="dl-fav${it.isFavorite ? " on" : ""}" data-act="fav" aria-label="즐겨찾기">${star}</button>
       <span class="dl-badge">${_esc(badge)}</span>
-      <span class="dl-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
+      <span class="dl-name" title="${_esc(it.filename)}">
+        <span class="dl-fname">${_esc(it.filename)}</span>
+        ${it.folder ? `<span class="dl-folder">📂 ${_esc(it.folder)}</span>` : ""}
+      </span>
       <span class="dl-date">${_fmtDate(it.takenAt || it.addedAt)}</span>
       <span class="dl-size">${_fmtBytes(it.size)}</span>
       <button class="dl-cart${shareCart.has(it.id) ? " in" : ""}" data-act="cart" aria-label="담기" title="공유박스에 담기 (전달)">${shareCart.has(it.id) ? CHECK_SVG : FWD_SVG}</button>

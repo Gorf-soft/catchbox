@@ -613,6 +613,25 @@ class HubIndex:
             cur = c.execute("DELETE FROM items WHERE filename LIKE '.%'")
             return cur.rowcount
 
+    def prune_junk_docs(self) -> int:
+        """🔴 스캔 정책 도입 _전_ 들어온 시스템 정크 doc/other 행 1회 정리 (원본 파일 불변, 행만 제거).
+        문서 메뉴를 무확장자·임시(.tmp/.bak/.log 등)·잠금파일로 도배하던 잔존 인덱스 제거.
+        hub_scan._is_junk 와 _동일 기준_ 으로 판정(중복 정의 안 함). photo/video/audio 는 안 건드림."""
+        from backend.hub_scan import _is_junk
+        gone = []
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, filename, ext FROM items WHERE type IN ('doc','other')").fetchall()
+            for r in rows:
+                if _is_junk(r["filename"] or "", r["ext"] or ""):
+                    gone.append(r["id"])
+            if gone:
+                for i in range(0, len(gone), 500):
+                    chunk = gone[i:i + 500]
+                    marks = ",".join("?" * len(chunk))
+                    c.execute(f"DELETE FROM items WHERE id IN ({marks})", chunk)
+        return len(gone)
+
     # ── 장소 지명 캐시 (2026-06-16) ──────────────────────────
     def pending_place_keys(self, limit: int = 80) -> list:
         """아직 지명 캐시 안 된 place_key (사진에 GPS 있는 것). 역지오코딩 대상."""

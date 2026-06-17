@@ -18,6 +18,12 @@ import { apiClient } from "./api-client.js";
 
 let _installed = false;
 
+// rel("a/b/file.zip") → 직속 상위 폴더명("b"). 최상위면 "" (소스 루트). 동명 문서 구분용.
+function _parentFolder(rel) {
+  const parts = String(rel || "").replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts.length >= 2 ? parts[parts.length - 2] : "";
+}
+
 // 현재 사이드바 필터 (Phase D 셸이 setLocalFilter 로 갱신; 지금은 기본 photo).
 let _filter = { type: "media", view: "taken" };   // 📷사진 = 사진+영상, 촬영일 타임라인 (2026-06-05)
 export function setLocalFilter(f) {
@@ -123,6 +129,7 @@ export function installLocalAdapter() {
       size: it.size,
       filename: it.filename,
       isFavorite: !!it.isFavorite,   // ⭐ 풀스크린 별 버튼 상태 (Phase D-2b)
+      folder: _parentFolder(it.rel), // 📂 문서 리스트 동명 파일 구분용 (상위 폴더명만)
       takenAt: it.takenAt,           // 문서 리스트 날짜 표시용 (=mtime)
       addedAt: it.addedAt,
       needsTranscode: it.needsTranscode,   // 🔴 true=hevc 곧바로 변환 / false=h264 raw / null=감지폴백
