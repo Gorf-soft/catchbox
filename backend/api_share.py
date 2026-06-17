@@ -971,13 +971,17 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
 
 
 def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: Path,
-                                lossless: bool = False) -> tuple:
-    """🔴 2026-06-16: 원본을 _1번만_ 디코드해서 격자썸네일(400)+프리뷰(2048)을 _동시_ 생성.
-    실측상 디코드(읽기+압축풀기)가 굽기 비용의 50%+ → 둘을 한 디코드로 뽑으면 장당 ~절반.
-    둘 다 AVIF, ICC 보존. 이미 있는 출력은 건너뜀. 반환 (thumb_made, preview_made).
-    품질: 썸 q78 / 프리뷰 q85 / lossless(PNG 스크린샷) q90. 프리뷰만 약한 UnsharpMask."""
-    need_thumb = not (thumb_path.is_file() and thumb_path.stat().st_size > 0)
-    need_prev = not (preview_path.is_file() and preview_path.stat().st_size > 0)
+                                lossless: bool = False, which: str = "both") -> tuple:
+    """격자썸네일(400) + 프리뷰(2048) 생성. 반환 (thumb_made, preview_made). 둘 다 JPEG, ICC 보존.
+    품질: 썸 q80 / 프리뷰 q85 / lossless(PNG 스크린샷) q92. 프리뷰만 약한 UnsharpMask.
+
+    which: "both" | "thumb" | "preview" — 어느 쪽을 생성할지.
+      🔴 2026-06-17: 옛 "원본 1번 디코드 → 400+2048 _동시_"(AVIF 시절 궁여지책)를 _분리_.
+        JPG+draft 로 작은 썸네일이 훨씬 싸졌으니, 썸네일 전체를 먼저 깔아 격자가 다다다닥 채워지게
+        하고(which="thumb"), 가장 비싼 2048 프리뷰는 뒤로 미룬다(which="preview").
+      🔴 which="thumb" 단독일 땐 JPEG draft(1/2~1/8 축소 디코드)로 풀디코드(=비용 54%)를 몇 배 단축."""
+    need_thumb = which in ("both", "thumb") and not (thumb_path.is_file() and thumb_path.stat().st_size > 0)
+    need_prev  = which in ("both", "preview") and not (preview_path.is_file() and preview_path.stat().st_size > 0)
     if not need_thumb and not need_prev:
         return (False, False)
     tmp_t = tmp_p = None
@@ -986,6 +990,14 @@ def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: 
         from PIL import Image, ImageOps, ImageFile, ImageFilter
         ImageFile.LOAD_TRUNCATED_IMAGES = True
         with Image.open(str(abs_path)) as src:
+            # 🔴 썸네일만 필요(프리뷰 불필요)하면 JPEG draft 로 축소 디코드 — 디코드 비용 급감.
+            #   2048 프리뷰가 필요할 땐 풀해상도가 있어야 하므로 draft 안 씀. 비-JPEG는 무시(안전).
+            #   픽셀 접근(exif_transpose) _전_ 에 호출해야 적용됨.
+            if need_thumb and not need_prev:
+                try:
+                    src.draft("RGB", (_IMAGE_THUMB_MAX_W * 2, _IMAGE_THUMB_MAX_W * 2))
+                except Exception:
+                    pass
             icc = src.info.get("icc_profile")
             try:
                 src = ImageOps.exif_transpose(src)

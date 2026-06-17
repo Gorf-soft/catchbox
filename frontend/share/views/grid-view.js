@@ -941,6 +941,14 @@ function _renderSection(s) {
 function _unrenderSection(s) {
   if (!s || !s.rendered) return;
   s.rendered = false;
+  // 🔴 2026-06-17: 화면 밖으로 나간 섹션 = innerHTML="" 만 하면 <img> 는 떨어져 나가지만
+  //   디코딩한 비트맵은 GC/크로미움 이미지캐시가 게으르게 잡고 있어 _머무는 중_ 작업메모리가
+  //   계속 차오름(갈수록 느려짐). unmount(1755)와 동일하게 제거 _직전_ 1x1 로 덮어써 즉시 해제.
+  //   재진입 시 _renderSection 이 어차피 셀을 새로 그리므로(929) 부작용/추가비용 0.
+  try {
+    const imgs = s.grid.querySelectorAll("img");
+    for (let i = 0; i < imgs.length; i++) { imgs[i].removeAttribute("srcset"); imgs[i].src = _BLANK_PX; }
+  } catch (_) {}
   s.grid.innerHTML = "";   // 높이는 유지(빈 자리) → 스크롤 길이 불변
 }
 

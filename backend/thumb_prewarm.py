@@ -42,8 +42,10 @@ def _connected_drive_roots(hub_index) -> set:
 
 
 def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=None,
-                      idle_check=None) -> int:
+                      idle_check=None, which="thumb") -> int:
     """그리드 썸네일/영상 포스터를 _외장하드 우선 → added 내림차순_ 으로 사전 생성. 반환 = 새로 만든 수.
+    🔴 which="thumb": 작은 400 썸네일(+영상 포스터)만 — 격자가 빨리 채워지게 _전체부터_. (draft 고속)
+       which="preview": 2048 프리뷰만 — 풀스크린용, 가장 비싸 _뒤로_. (영상은 프리뷰 없음→스킵)
     🔴 idle_check(): False(사용자 활동 중)면 양보·대기 → 스크롤 on-demand 와 디스크 경합 회피 (P0-3).
     🔴 2026-06-17: 굽는 _도중_ 새 외장하드가 연결되면 그 패스를 끊고 재시작 → 외장하드부터 다시 우선.
        (사용자: "C: 굽다가 외장하드 인식되면 멈추고 외장하드부터")."""
@@ -58,7 +60,7 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
                 return bool(_connected_drive_roots(hub_index) - _b)
             made = _run_thumb_prewarm_inner(hub_index, data_dir, stop_check,
                                             arrival_check, idle_check,
-                                            restart_check=_new_drive)
+                                            restart_check=_new_drive, which=which)
             total += (made or 0)
             if (stop_check and stop_check()) or not _new_drive():
                 break
@@ -70,7 +72,7 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
     finally:
         try:
             from backend import bg_progress
-            bg_progress.clear("thumb")    # 모든 종료 경로에서 진행률 정리
+            bg_progress.clear("preview" if which == "preview" else "thumb")    # 모든 종료 경로에서 진행률 정리
         except Exception:
             pass
         _THUMB_PREWARM_LOCK.release()
@@ -155,10 +157,11 @@ def _worker_count(hub_index=None) -> int:
 
 
 def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idle_check=None,
-                             restart_check=None) -> int:
+                             restart_check=None, which="thumb") -> int:
     cache_dir = Path(data_dir) / "hub_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     from backend.api_share import _generate_thumb_and_preview, _thumb_webp_path
+    pkey = "preview" if which == "preview" else "thumb"   # 진행률 키(패스별 분리)
 
     try:
         # 🔴 최근(added desc) 우선 = 가장 많이 쓰는 메뉴의 첫 화면부터 캐시.
@@ -228,12 +231,17 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         return bool(p) and p.is_file() and p.stat().st_size > 0
 
     def _needs(it):
-        """캐시히트 판정 — 굽기 필요하면 True. (캐시는 로컬 data/hub_cache=빠른 stat)"""
+        """캐시히트 판정 — 굽기 필요하면 True. (캐시는 로컬 data/hub_cache=빠른 stat)
+        🔴 which="thumb": 작은 썸/포스터만 본다. which="preview": 2048 프리뷰만(영상은 프리뷰 없음→불필요)."""
         try:
             tp, pp = _paths(it)
             if it.get("type") == "video":
+                return False if which == "preview" else (not _cached(tp))   # 영상=포스터(썸 패스)만
+            if which == "thumb":
                 return not _cached(tp)
-            return not (_cached(tp) and _cached(pp))
+            if which == "preview":
+                return not _cached(pp)
+            return not (_cached(tp) and _cached(pp))   # both
         except Exception:
             return False
 
@@ -244,9 +252,9 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     _universe = len(rows)                        # 굽기 목표(연결된 사진+영상 전체)
     rows = [it for it in rows if _needs(it)]      # 이번에 _실제로 구울 것_만
     _already = max(0, _universe - len(rows))      # 지난 세션까지 이미 구워둔 수
-    bg_progress.update("thumb", _already, _universe)
+    bg_progress.update(pkey, _already, _universe)
     if not rows:
-        bg_progress.clear("thumb")               # 다 구워짐 → 위젯 안 뜸
+        bg_progress.clear(pkey)               # 다 구워짐 → 위젯 안 뜸
         return 0
 
     def _gen(it):
@@ -258,6 +266,8 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 return -1   # 🔴 원본 없음(외장하드 중간 분리/이동) → 허수 제거: 총량서 뺀다
             tp, pp = _paths(it)
             if it.get("type") == "video":
+                if which == "preview":
+                    return 0   # 영상=2048 프리뷰 없음 → 프리뷰 패스에선 스킵
                 if _cached(tp):
                     return 0
                 ff = _ffmpeg()
@@ -265,9 +275,9 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                     return 0
                 from backend.api_share_video import _build_sprite
                 return 1 if _build_sprite(ff, abs_path, tp, 1.0) else 0
-            # 사진: 원본 1번 디코드 → 400+2048 동시
+            # 사진: which 에 따라 작은 썸(draft 고속) 또는 2048 프리뷰만 생성
             lossless = (Path(it["path"]).suffix.lower() == ".png")
-            mt, mp = _generate_thumb_and_preview(abs_path, tp, pp, lossless)
+            mt, mp = _generate_thumb_and_preview(abs_path, tp, pp, lossless, which=which)
             return 1 if (mt or mp) else 0
         except Exception:
             logger.debug("[thumb] gen skip", exc_info=True)
@@ -289,12 +299,12 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
             if r < 0:
                 # 🔴 도달불가 원본(외장하드 중간 분리/이동) = 못 구움 → 목표(universe)서 제외(정직).
                 _universe = max(_already, _universe - 1)
-                bg_progress.update("thumb", _already + checked, _universe)
+                bg_progress.update(pkey, _already + checked, _universe)
             else:
                 made += r
                 checked += 1
                 if checked % 25 == 0:
-                    bg_progress.update("thumb", _already + checked, _universe)   # 수렴: 이미+이번
+                    bg_progress.update(pkey, _already + checked, _universe)   # 수렴: 이미+이번
 
     try:
         for it in rows:
@@ -328,7 +338,7 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
             pool.shutdown(wait=True, cancel_futures=True)
         except TypeError:
             pool.shutdown(wait=True)   # py<3.9 폴백
-        bg_progress.clear("thumb")
+        bg_progress.clear(pkey)
     if made:
         logger.info("[thumb] prewarm done: %d generated / %d items (workers=%d)", made, checked, N)
     return made

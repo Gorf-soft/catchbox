@@ -2317,24 +2317,30 @@ async def main_rescan(request: Request):
         _idle = lambda: is_idle(_ast)   # 🔴 P0-3: 사용자 활동 중이면 무거운 배치 양보
         added = (after != before)
         def _maintenance():
-            # 🔴 2026-06-17 순서 통일(boot 와 동일): ①사진EXIF → ②영상/오디오EXIF → ③장소 정리(geocode) →
-            #   ④썸네일/프리뷰 → ⑤HEVC 클립. 장소 정리를 _미리보기 앞_ 에 둬, 압축 풀어 들어온 GPS 사진도
-            #   재시작 없이 즉시 장소 반영. (옛 버그: rescan 에 geocode 가 _아예 없어_ 재시작해야 장소 정리됨.)
+            # 🔴 2026-06-17 굽기 파이프라인 재설계(사용자 결정 "동시생성 폐기·작은 썸 먼저"):
+            #   ①사진EXIF → ②영상/오디오EXIF → ③작은썸네일 _전체_(draft 고속) → ④2048 프리뷰 _전체_ → ⑤영상 5초클립.
+            #   장소(geocode)는 1초당 1건이라 통째 돌면 수 분 → 썸네일을 막지 않게 _별도 스레드_ 로 동시에
+            #   흘려보냄(②직후 시작, await 안 함). 라벨이 늦게 붙어도 격자는 이미 채워짐.
+            #   왜 분리: 옛 "원본1번 디코드→400+2048 동시"는 AVIF(장당 ~0.5s) 궁여지책. JPG+draft 로 작은 썸이
+            #   훨씬 싸졌으니, 전체 라이브러리 작은 썸을 _먼저_ 깔면 아무 날짜로 점프해도 즉시 채워짐. 가장 비싼
+            #   2048 은 풀스크린 열 때만 필요 → 뒤로. (사용자: "작은 썸 10분 보다 외장하드 뽑아도 됨")
             try:
                 from backend.exif_backfill import run_exif_backfill, run_preview_pregen
                 from backend.thumb_prewarm import run_thumb_prewarm
                 from backend.geocode_backfill import run_geocode_backfill
                 run_exif_backfill(idx, types=("photo",), stop_check=_stop)                           # ① 사진 EXIF
                 run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop, idle_check=_idle)  # ② 영상/오디오 EXIF
-                try:                                                                                 # ③ 장소 정리 (EXIF 직후)
-                    run_geocode_backfill(idx, enabled=_ast.config.get("location_enabled", True), stop_check=_stop)
-                except Exception:
-                    logger.debug("[rescan] geocode failed", exc_info=True)
-                # 🔴 2026-06-17: `if added` 게이트 _제거_ — 외장하드 재연결 시 added 판정이 안 걸려
-                #   D: 배치 prewarm 이 안 돌던 버그. prewarm 의 _needs 가 이미 캐시된 건 건너뛰니
-                #   _항상_ 돌려도 다 구워졌으면 빠른 no-op. → 재연결/추가 후 항상 남은 것만 굽는다.
-                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle)  # ④ 미리보기
-                run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑤ HEVC 클립
+                def _geo():                                                                          # ③ 장소(병렬·논블로킹)
+                    try:
+                        run_geocode_backfill(idx, enabled=_ast.config.get("location_enabled", True), stop_check=_stop)
+                    except Exception:
+                        logger.debug("[rescan] geocode failed", exc_info=True)
+                threading.Thread(target=_geo, name="hub-geocode-rescan", daemon=True).start()
+                # 🔴 `if added` 게이트 없음(재연결 시 added 판정 안 걸려 D: prewarm 멈추던 버그). _needs 가
+                #   이미 캐시된 건 건너뛰니 항상 돌려도 다 구웠으면 빠른 no-op → 재연결/추가 후 남은 것만.
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="thumb")    # ④ 작은 썸네일 전체
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="preview")  # ⑤ 2048 프리뷰 전체
+                run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑥ 영상 5초 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
         # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
