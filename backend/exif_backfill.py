@@ -1238,8 +1238,10 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
     todo = []
     for r in rows:
         vcodec = (r.get("vcodec") or "").lower()
-        if not vcodec or _is_h264_compatible(vcodec):
-            continue   # h264 등 = raw 재생, 클립 불필요
+        # 🔴 2026-06-16: _확정 h264_ 만 스킵(raw 재생). vcodec _미상_(외장하드 EXIF 추출 실패/미완)도
+        #   클립 시도 → HEVC가 vcodec 못 채워도 클립 생김(오프라인 클립·hover 0초). h264면 소량 낭비뿐.
+        if vcodec and _is_h264_compatible(vcodec):
+            continue
         p = Path(r["path"])
         if not p.is_file():
             continue

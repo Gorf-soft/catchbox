@@ -88,8 +88,6 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
 
     from backend import bg_progress
     import concurrent.futures as _cf
-    _total = len(rows)
-    bg_progress.update("thumb", 0, _total)
 
     # 영상 포스터용 ffmpeg 경로 (lazy, 워커 공용)
     _ff = {"path": None}
@@ -118,7 +116,7 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         return bool(p) and p.is_file() and p.stat().st_size > 0
 
     def _needs(it):
-        """메인스레드 빠른 캐시히트 판정 — 굽기 필요하면 True (워커에 안 던지고 스킵 결정)."""
+        """캐시히트 판정 — 굽기 필요하면 True. (캐시는 로컬 data/hub_cache=빠른 stat)"""
         try:
             tp, pp = _paths(it)
             if it.get("type") == "video":
@@ -126,6 +124,15 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
             return not (_cached(tp) and _cached(pp))
         except Exception:
             return False
+
+    # 🔴 2026-06-16: _실제 구울 것만_ 미리 거름 → 총량 = 굽을 수(전체 라이브러리 수 아님).
+    #   재시작 시 다 캐시돼 있으면 need=[] → 위젯 0/안뜸 ("9578 처음부터" 오인 해소).
+    rows = [it for it in rows if _needs(it)]
+    _total = len(rows)
+    bg_progress.update("thumb", 0, _total)
+    if not rows:
+        bg_progress.clear("thumb")
+        return 0
 
     def _gen(it):
         """워커 스레드 — 한 항목 굽기. 반환 1=생성, 0=스킵/실패, -1=원본 도달불가(총량서 제외).
@@ -189,12 +196,7 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 time.sleep(0.5)
             if stop_check and stop_check():
                 break
-            # 캐시 히트는 메인스레드서 즉시 스킵 (워커 오버헤드 0)
-            if not _needs(it):
-                checked += 1
-                if checked % 25 == 0:
-                    bg_progress.update("thumb", checked, _total)
-                continue
+            # (rows 는 위에서 _needs 로 미리 걸러진 '구울 것만' — 루프 내 캐시스킵 불필요)
             # 백프레셔: in-flight ≤ N 유지
             while len(inflight) >= N:
                 done, inflight = _cf.wait(inflight, return_when=_cf.FIRST_COMPLETED)
