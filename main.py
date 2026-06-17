@@ -1644,7 +1644,15 @@ def create_app():
                         run_exif_backfill(hi, types=("video", "audio"), stop_check=_stop, idle_check=_idle)
                     except Exception:
                         logger.debug("[exif] av backfill error", exc_info=True)
-                    try:   # ③ 그리드 썸네일/프리뷰 prewarm — 가장 오래 걸리는 작업 → 가벼운 정보정리 둘 뒤로.
+                    try:   # ③ 장소 지명 역지오코딩 (place_key당 1회 캐시) — EXIF(GPS) 끝나면 _바로_ 장소부터.
+                        #   🔴 2026-06-17 사용자: 무거운 미리보기 뒤로 밀려 장소 정리가 한참 안 됨(재시작해야 시작)
+                        #   → EXIF 직후(미리보기 _앞_)로 올림. 가볍고 EXIF의 GPS만 있으면 되니 먼저 끝낸다.
+                        from backend.geocode_backfill import run_geocode_backfill
+                        run_geocode_backfill(hi, enabled=app_state.config.get("location_enabled", True),
+                                             stop_check=_stop)
+                    except Exception:
+                        logger.debug("[geocode] backfill error", exc_info=True)
+                    try:   # ④ 그리드 썸네일/프리뷰 prewarm — 가장 오래 걸리는 작업 → 가벼운 것들 다 뒤로.
                         from backend.thumb_prewarm import run_thumb_prewarm
                         from backend.api_mobile_chat import arrival_in_progress
                         run_thumb_prewarm(
@@ -1655,7 +1663,7 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[thumb] prewarm error", exc_info=True)
-                    try:   # ④ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
+                    try:   # ⑤ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
                         from backend.exif_backfill import run_preview_pregen
                         from backend.api_mobile_chat import arrival_in_progress
                         run_preview_pregen(
@@ -1665,12 +1673,6 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[preview] pregen error", exc_info=True)
-                    try:   # ⑤ 장소 지명 역지오코딩 (place_key당 1회 캐시) — 설정 위치 ON 일 때만
-                        from backend.geocode_backfill import run_geocode_backfill
-                        run_geocode_backfill(hi, enabled=app_state.config.get("location_enabled", True),
-                                             stop_check=_stop)
-                    except Exception:
-                        logger.debug("[geocode] backfill error", exc_info=True)
                 except Exception:
                     logger.debug("[hub] boot scan thread error", exc_info=True)
             import threading as _hub_th

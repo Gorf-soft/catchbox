@@ -2314,18 +2314,22 @@ async def main_rescan(request: Request):
         _idle = lambda: is_idle(_ast)   # 🔴 P0-3: 사용자 활동 중이면 무거운 배치 양보
         added = (after != before)
         def _maintenance():
-            # 🔴 2026-06-13 P0-2/P0-3: 병렬 3스레드 → _직렬화_ + 사진 EXIF 우선 + idle 게이트.
-            #   ①사진EXIF(촬영일/치수=정렬, idle 무관 계속) → ②썸네일 → ③영상/오디오EXIF →
-            #   ④HEVC 클립. ②③④는 사용자 활동 중이면 idle 될 때까지 양보(스크롤 경합 회피).
+            # 🔴 2026-06-17 순서 통일(boot 와 동일): ①사진EXIF → ②영상/오디오EXIF → ③장소 정리(geocode) →
+            #   ④썸네일/프리뷰 → ⑤HEVC 클립. 장소 정리를 _미리보기 앞_ 에 둬, 압축 풀어 들어온 GPS 사진도
+            #   재시작 없이 즉시 장소 반영. (옛 버그: rescan 에 geocode 가 _아예 없어_ 재시작해야 장소 정리됨.)
             try:
                 from backend.exif_backfill import run_exif_backfill, run_preview_pregen
                 from backend.thumb_prewarm import run_thumb_prewarm
-                run_exif_backfill(idx, types=("photo",), stop_check=_stop)          # ① 사진 (idle 무관)
+                from backend.geocode_backfill import run_geocode_backfill
+                run_exif_backfill(idx, types=("photo",), stop_check=_stop)                           # ① 사진 EXIF
+                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop, idle_check=_idle)  # ② 영상/오디오 EXIF
+                try:                                                                                 # ③ 장소 정리 (EXIF 직후)
+                    run_geocode_backfill(idx, enabled=_ast.config.get("location_enabled", True), stop_check=_stop)
+                except Exception:
+                    logger.debug("[rescan] geocode failed", exc_info=True)
                 if added:
-                    run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle)  # ②
-                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop, idle_check=_idle)  # ③ 영상/오디오
-                if added:
-                    run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ④ HEVC 클립
+                    run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle)  # ④ 미리보기
+                    run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑤ HEVC 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
         # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
@@ -2344,7 +2348,7 @@ async def main_rescan(request: Request):
 @router.get("/main/index-status")
 async def main_index_status(request: Request):
     """🔴 2026-06-16 작업현황 위젯용 — 백그라운드 유지작업 _파이프라인_ 을 작업 큐로 반환.
-    실행 순서(①사진정보 → ②미리보기 → ③영상·음악정보 → ④영상 미리보기굽기)대로 신호를 읽어
+    실행 순서(①사진정보 → ②영상·음악정보 → ③장소정리 → ④미리보기 → ⑤영상 미리보기굽기)대로 신호를 읽어
     각 단계 status(done/active/queued) 추론. 사용자: "모든 작업 끝날 때까지 현재·다음 작업 계속 표시".
       - 사진/영상 EXIF = DB count(라이브) · 썸네일/프리뷰 = bg_progress 레지스트리(실행 중에만)."""
     idx = _get_index(request)
@@ -2357,6 +2361,10 @@ async def main_index_status(request: Request):
         av_pending = idx.count_pending_exif(("video", "audio"))
     except Exception:
         photo_pending = av_pending = 0
+    try:
+        place_pending = idx.count_pending_places()   # 🆕 장소 정리(역지오코딩) 남은 곳
+    except Exception:
+        place_pending = 0
     try:
         from backend import bg_progress
         prog = bg_progress.snapshot()
@@ -2371,6 +2379,8 @@ async def main_index_status(request: Request):
          "working": photo_pending > 0, "count": photo_pending, "unit": "장"},
         {"id": "av",      "label": "영상·음악 정보 정리",   "hint": "재생시간·코덱을 읽는 중 (가벼움)",
          "working": av_pending > 0, "count": av_pending, "unit": "개"},
+        {"id": "place",   "label": "장소 정리",            "hint": "GPS 사진의 지명을 찾는 중 (가벼움, EXIF 직후)",
+         "working": place_pending > 0, "count": place_pending, "unit": "곳"},
         {"id": "thumb",   "label": "미리보기 만들기",       "hint": "처음 한 번만 — 구워두면 외장하드 빼도 빨라요 (남은 것만 이어서)",
          "working": thumb is not None,
          "current": (thumb or {}).get("current"), "total": (thumb or {}).get("total")},
