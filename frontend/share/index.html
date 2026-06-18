@@ -42,6 +42,20 @@
   <div class="notice-modal" id="noticeModal" hidden></div>
 </div>
 
+<!-- 🔴 2026-06-18 공유박스 열람 추적 — _게스트(/box/{key})_ 에서만 발사(로컬 허브 제외).
+     어떤 공유박스를 어디서(카톡/문자/직접) 보는지. 측정서버 /track/share_view 로 beacon(비차단). -->
+<script>
+  (function () {
+    try {
+      var m = location.pathname.match(/^\/box\/([^\/?#]+)/);
+      if (!m) return;   // 게스트 공유박스가 아니면(허브 등) 추적 안 함
+      // 🔴 NAS 절대 URL — 공유페이지는 _PC origin_(raw IP)에서 열려 상대경로면 PC로 감.
+      //   sendBeacon(문자열=text/plain)은 preflight 없이 cross-origin 전송(응답 안 읽음 → CORS 무관).
+      navigator.sendBeacon('https://police.synology.me:8443/track/share_view',
+        JSON.stringify({ key: decodeURIComponent(m[1]), referrer: document.referrer || '' }));
+    } catch (e) { /* 추적 실패가 페이지를 막으면 안 됨 */ }
+  })();
+</script>
 <script type="module" src="/static/share/bootstrap.js"></script>
 </body>
 </html>
