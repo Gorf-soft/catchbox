@@ -364,6 +364,7 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float) -> bool:
     tmp = dst.with_name(dst.name + f".{_uuid.uuid4().hex[:8]}.tmp.webp")
     cmd = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-threads", "2",                              # 🔴 2026-06-18 코어 점유 제한(PC 양보)
         "-ss", f"{max(0.1, seek_sec):.2f}",
         "-i", str(src),
         "-map", "0:v:0",                              # 첫 video stream
@@ -375,9 +376,11 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float) -> bool:
         str(tmp),
     ]
     try:
+        # 🔴 2026-06-18 (사용자: PC 먹통): 배경 포스터 ffmpeg 도 _저우선순위_ → 전경 양보. (옛날엔
+        #   _creation_flags() 만 써 NORMAL 우선순위로 12개가 떠 PC 프리즈. 클립은 이미 low_priority 였음.)
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
-            timeout=15, creationflags=_creation_flags(),
+            timeout=15, creationflags=_creation_flags(low_priority=True),
         )
         if proc.returncode != 0:
             # Fix #4: 실패 시 stderr 로그 (진단 가능)

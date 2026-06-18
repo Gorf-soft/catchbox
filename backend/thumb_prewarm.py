@@ -23,6 +23,9 @@ logger = logging.getLogger("catchbox.thumb")
 
 # 단일 실행 — 부팅/rescan/도착 후 여러 번 호출돼도 _하나만_ 돌게.
 _THUMB_PREWARM_LOCK = threading.Lock()
+# 🔴 2026-06-18 영상 포스터 ffmpeg 동시성 캡(≤2) — 12 워커여도 영상 ffmpeg 은 2개만(PC 양보).
+#   이미지 PIL 썸네일은 풀워커 유지(빠름). 클립 인코딩은 run_preview_pregen 에서 별도 직렬(=1).
+_VIDEO_FFMPEG_SEM = threading.Semaphore(2)
 
 
 def _connected_drive_roots(hub_index) -> set:
@@ -274,7 +277,11 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 if not ff:
                     return 0
                 from backend.api_share_video import _build_sprite
-                return 1 if _build_sprite(ff, abs_path, tp, 1.0) else 0
+                # 🔴 2026-06-18 (사용자: PC 먹통): 영상 포스터 ffmpeg 동시성 _캡_(세마포어). 12 워커가
+                #   12 ffmpeg 를 동시에 띄워 PC 프리즈했음 → 영상만 ≤2 동시(이미지 PIL 은 풀워커 유지).
+                #   + 포스터 ffmpeg 자체가 저우선순위·2스레드라 2개여도 전경 양보. 클립은 별도 직렬(=1).
+                with _VIDEO_FFMPEG_SEM:
+                    return 1 if _build_sprite(ff, abs_path, tp, 1.0) else 0
             # 사진: which 에 따라 작은 썸(draft 고속) 또는 2048 프리뷰만 생성
             lossless = (Path(it["path"]).suffix.lower() == ".png")
             mt, mp = _generate_thumb_and_preview(abs_path, tp, pp, lossless, which=which)
