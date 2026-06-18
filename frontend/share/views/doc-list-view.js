@@ -91,6 +91,14 @@ function _fmtDate(epoch) {
     return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
   } catch (_) { return ""; }
 }
+// 🆕 2026-06-18 수정날짜가 _오늘_ 이면 NEW 배지(문서 전체 적용 — 캡쳐·합치기·압축 등 갓 생긴 파일).
+function _isToday(epoch) {
+  if (!epoch) return false;
+  try {
+    const d = new Date(epoch * 1000), now = new Date();
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  } catch (_) { return false; }
+}
 function _badge(name, type) {
   if (type === "audio") return "♪";
   const e = _ext(name);
@@ -172,7 +180,10 @@ function _rowHtml(it) {
     <div class="dl-row${playing ? " is-playing" : ""}" data-id="${it.id}" data-type="${_esc(it.type)}">
       <span class="dl-badge">${_esc(badge)}</span>
       <span class="dl-name" title="${_esc(it.filename)}">
-        <span class="dl-fname">${_esc(it.filename)}</span>
+        <span class="dl-fline">
+          <span class="dl-fname">${_esc(it.filename)}</span>
+          ${_isToday(it.takenAt || it.addedAt) ? `<span class="dl-new">NEW</span>` : ""}
+        </span>
         ${it.folder ? `<span class="dl-folder">📂 ${_esc(it.folder)}</span>` : ""}
       </span>
       <span class="dl-date">${_fmtDate(it.takenAt || it.addedAt)}</span>
@@ -598,19 +609,32 @@ async function _doMerge() {
     const { mergePdfs } = await import("../vendor/pdflib/pdf-tools.js");
     const out = await mergePdfs(buffers);
     // 저장: 백엔드 save-upload(WebView2 가 <a download> 무시하므로 PC 백엔드가 직접 씀).
+    //   🔴 near_id=1번 PDF → 그 _원본 폴더_ 에 저장 → 감시폴더라 바로 문서 목록에 뜸(NEW 배지).
     const fd = new FormData();
     const blob = new Blob([out], { type: "application/pdf" });
     fd.append("file", blob, "합본.pdf");
     fd.append("filename", "합본.pdf");
+    fd.append("near_id", String(_mergeOrder[0]));
     const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
     const j = await r.json();
     document.getElementById("dl-pdf")?.remove();
-    _toast(j && j.ok ? `합쳤어요 · ${j.name} (다운로드 폴더)` : "합치기 실패");
+    _toast(j && j.ok ? `합쳤어요 · ${j.name}` : "합치기 실패");
+    if (j && j.ok) _reloadDocs();   // 재스캔→목록 새로고침(합본 즉시 표시)
   } catch (err) {
     console.warn("[doclist] pdf merge failed", err);
     go.disabled = false; go.textContent = "합치기";
     _toast("합치기 실패 — PDF가 손상됐을 수 있어요");
   }
+}
+
+// 🔴 2026-06-18 합치기/압축 후 재스캔→목록 새로고침 — 새로 만든 PDF가 _즉시_ 목록에 뜨게(NEW 배지).
+async function _reloadDocs() {
+  const g = ++_gen;   // 진행 중 로드 무효화 + 재마운트/언마운트 감지
+  _items = []; _page = 1; _hasMore = true; _loading = false;
+  try { await apiClient.rescan(); } catch (_) {}   // 새 파일 인덱싱(요청 시점 1회 스캔)
+  await _ensureAllLoaded();
+  if (g !== _gen || !_container) return;
+  _render();
 }
 
 // 🆕 2026-06-18 PDF 압축 — pdf.js 렌더 → JPEG 재인코딩 → pdf-lib 재조립(래스터화·로컬).
@@ -704,13 +728,15 @@ async function _doCompress() {
     const fd = new FormData();
     fd.append("file", new Blob([out], { type: "application/pdf" }), baseName + "_압축.pdf");
     fd.append("filename", baseName + "_압축.pdf");
+    fd.append("near_id", String(it.id));   // 🔴 원본 PDF 폴더에 저장 → 바로 문서 목록에 뜸(NEW)
     const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
     const j = await r.json();
     document.getElementById("dl-pdf")?.remove();
     const pct = Math.round((1 - newSize / origSize) * 100);
     _toast(j && j.ok
-      ? `압축 완료 · ${_fmtBytes(origSize)} → ${_fmtBytes(newSize)} (${pct}%↓) · 다운로드 폴더`
+      ? `압축 완료 · ${_fmtBytes(origSize)} → ${_fmtBytes(newSize)} (${pct}%↓)`
       : "압축 실패");
+    if (j && j.ok) _reloadDocs();   // 재스캔→목록 새로고침(압축본 즉시 표시)
   } catch (err) {
     console.warn("[doclist] pdf compress failed", err);
     go.disabled = false; go.textContent = "압축하기";

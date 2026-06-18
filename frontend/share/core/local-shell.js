@@ -1054,13 +1054,16 @@ export function installLocalShell() {
       // 🔵 2026-06-08: 채팅 뷰면 격자(최근)로 끊지 않음 — 채팅 첨부 사진이 채팅 폴더에
       //   인덱싱돼도 '나에게 보내기'를 벗어나 최근으로 튀던 버그 fix. (채팅 첨부 = 라이브러리 도착 아님)
       //   nav active(동기 설정) + stateStore.view(비동기) 둘 다 확인 → 포커스 레이스 방지.
-      const _chatActive = !!aside.querySelector('.cbx-nav-item[data-id="chat"]')?.classList.contains("is-active");
       if (r && r.changed) {
         try { window.cbxInvalidateGridCache?.(); } catch (_) {}                 // 인덱스 변함 → 뷰 캐시 무효
         try { await _refreshStorageWidget(); } catch (_) {}                      // 🔴 2026-06-16 버그fix: 삭제/추가 후 사이드바 카운트도 갱신
       }
-      if (r && r.changed && !document.querySelector(".fs-root")
-          && !_chatActive && stateStore.get("view") !== "chat") {
+      // 🔴 2026-06-18 (사용자 결정): 포커스 복귀 재스캔 시 _그리드로 강제 이동 안 함_. 옛 동작은
+      //   _어느 메뉴에 있든_ switch("grid") 로 튕겨, 문서/음악 보다가 _캡쳐 한 번_ 하면(포커스 복귀+
+      //   새 파일 감지) 무거운 사진 그리드로 강제 이동→멈춤. 이제 _이미 사진 그리드를 보고 있을 때만_
+      //   제자리 새로고침(다른 메뉴는 데이터만 갱신, 화면은 그대로).
+      if (r && r.changed && stateStore.get("view") === "grid"
+          && !document.querySelector(".fs-root")) {
         await viewRouter.switch("grid");
       }
     } catch (e) { /* 무시 */ }
@@ -1184,14 +1187,14 @@ export function installLocalShell() {
           const r = await apiClient.addSource(d.root);
           if (r && r.ok) {
             _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`);
-            setLocalFilter({ type: "media", view: "added" });
-            document.body.dataset.hubView = "added";
-            _setActive("recent");
+            // 🔴 2026-06-18 (사용자 결정): 폴더 추가 후 _최근추가로 자동 이동 안 함_(자동이동 전면 해제).
+            //   데이터·카운트만 갱신하고 화면은 그대로. 그리드 보고 있으면 제자리 새로고침.
             try { window.cbxInvalidateGridCache?.(); } catch (_) {}
-            await viewRouter.switch("grid");
-            window.scrollTo({ top: 0 });
-            try { await _refreshStorageWidget(); } catch (_) {}   // 🔴 추가 후 사이드바 카운트 즉시 갱신
-            try { window.cbxRefreshBgWork?.(); } catch (_) {}     // 폴더 추가 = 새 정리작업 → 위젯 즉시 갱신
+            try { await _refreshStorageWidget(); } catch (_) {}   // 사이드바 카운트 즉시 갱신
+            try { window.cbxRefreshBgWork?.(); } catch (_) {}     // 새 정리작업 → 위젯 갱신
+            if (stateStore.get("view") === "grid") {
+              try { await viewRouter.switch("grid"); } catch (_) {}
+            }
           } else { _toast("추가 실패: " + ((r && r.error) || "응답없음")); }
         } catch (e) { _toast("추가 실패"); }
       },
@@ -1217,17 +1220,13 @@ export function installLocalShell() {
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
     try { window.cbxRefreshBgWork?.(); } catch (_) {}         // 도착 = 새 정리작업 → 위젯 즉시 갱신
     try { await _refreshStorageWidget(); } catch (_) {}       // 🔴 2026-06-16 버그fix: 도착 후 사이드바 카운트 갱신
-    const f = getLocalFilter() || {};
-    // 🔴 2026-06-16: 도착(전송 완료) 후 = '최근 추가'(added순)로 착지 — 방금 보낸 사진을 바로 확인·정리.
-    //   (옛 '촬영일'은 과거 사진이 타임라인에 흩어져 "안 왔나?" 혼란. 최근추가 메뉴 부활로 직관적 착지.)
-    const onRecentGrid = stateStore.get("view") === "grid" && f.view === "added";
-    if (!onRecentGrid) {
-      setLocalFilter({ type: "media", view: "added" });
-      document.body.dataset.hubView = "added";
-      _setActive("recent");
+    // 🔴 2026-06-18 (사용자 결정): 도착/새 파일 감지 시 _최근추가로 자동 이동 안 함_.
+    //   옛 동작(무조건 added 그리드로 점프)이 무거운 스켈레톤 로드로 _멈춤/빈화면_ 유발 — 특히
+    //   캡쳐 자동저장이 감시폴더에 떨어질 때 다른 메뉴(문서 등)에서 강제로 튕겨나갔음. 자동이동 전면 해제.
+    //   대신 _이미 사진 그리드를 보고 있을 때만_ 제자리 새로고침(메뉴 점프 없이 새 사진 차오름).
+    if (stateStore.get("view") === "grid") {
+      try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }
     }
-    try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }  // 재로드 → 새 사진 위(DB 최신)
-    window.scrollTo({ top: 0 });
     _refreshStorageWidget();   // 업로드로 디스크 사용량 변함 → 여유공간 갱신
   };
 }

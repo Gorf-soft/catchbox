@@ -515,9 +515,18 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   flex: 1 1 auto; min-width: 0;
   display: flex; flex-direction: column; gap: 2px; overflow: hidden;
 }
+/* 파일명 줄 = [이름(말줄임)] [NEW] — NEW 가 ellipsis 에 안 잘리게 flex 행으로. */
+.dl-fline { display: flex; align-items: center; min-width: 0; }
 .dl-fname {
+  flex: 0 1 auto; min-width: 0;
   font-size: 14.5px; font-weight: 560; letter-spacing: -0.2px; color: var(--rail-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 🆕 2026-06-18 NEW 배지 — 수정날짜가 오늘인 문서(캡쳐·합치기·압축 등 갓 생긴 것). */
+.dl-new {
+  flex: 0 0 auto; margin-left: 7px; padding: 1px 6px;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.3px; line-height: 1.5;
+  color: #fff; background: #FF8A65; border-radius: 5px;
 }
 /* 📂 상위 폴더명 — 동명 파일 구분 (작게·흐리게) */
 .dl-folder {

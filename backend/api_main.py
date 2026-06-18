@@ -1797,12 +1797,14 @@ async def main_download(request: Request, id: int = Body(..., embed=True)):
 
 @router.post("/main/save-upload")
 async def main_save_upload(request: Request):
-    """🔴 2026-06-18: 클라이언트가 _생성_ 한 바이트(PDF 합치기/분할 결과 등)를 Downloads 로 저장.
-    multipart(file + filename). 동명은 ' (n)'. PC 주인 전용(게스트 도달 불가)."""
+    """🔴 2026-06-18: 클라이언트가 _생성_ 한 바이트(PDF 합치기/압축 결과 등)를 저장.
+    multipart(file + filename [+ near_id]). near_id 가 있으면 그 항목의 _원본 폴더_ 에 저장(=감시폴더라
+    바로 문서 목록에 뜸). 없으면 Downloads. 동명은 ' (n)'. PC 주인 전용(게스트 도달 불가)."""
     try:
         form = await request.form()
         up = form.get("file")
         fname = (form.get("filename") or getattr(up, "filename", None) or "catchbox.bin")
+        near_id = form.get("near_id")
         if up is None:
             return JSONResponse({"ok": False, "error": "no_file"}, status_code=400)
         data = await up.read()
@@ -1813,7 +1815,20 @@ async def main_save_upload(request: Request):
     import re as _re
     fname = _re.sub(r'[\\/:*?"<>|]', "_", str(fname)).strip() or "catchbox.bin"
     fname = Path(fname).name
-    downloads = Path.home() / "Downloads"
+    # 🔴 near_id 의 원본 폴더에 저장(바로 확인) — 실패 시 Downloads 폴백.
+    target_dir = None
+    if near_id:
+        try:
+            it = _get_index(request).get_item(int(near_id))
+            if it:
+                p = Path(it["path"]).parent
+                if p.is_dir():
+                    target_dir = p
+        except Exception:
+            target_dir = None
+    if target_dir is None:
+        target_dir = Path.home() / "Downloads"
+    downloads = target_dir
     try:
         downloads.mkdir(parents=True, exist_ok=True)
     except Exception:
