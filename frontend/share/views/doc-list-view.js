@@ -307,6 +307,10 @@ async function _activate(item, type) {
   if (e === "pdf") { _openPreview(item); return; }
   // 🆕 한글(HWP/HWPX) = rhwp WASM 으로 _인앱 미리보기_ (한글 안 깔려도 봄 — 한국시장 차별화).
   if (e === "hwp" || e === "hwpx") { _openHwpPreview(item); return; }
+  // 🆕 2026-06-18 오피스 인앱 미리보기 — 오피스 안 깔린 사람도 봄(lazy-load OSS). docx=mammoth / xls·xlsx=SheetJS.
+  //   (.doc 구형 바이너리·pptx 는 lib 미지원/무거움 → 아래 기본앱/다운로드 폴백.)
+  if (e === "docx") { _openOfficePreview(item, "docx"); return; }
+  if (e === "xlsx" || e === "xls") { _openOfficePreview(item, "xlsx"); return; }
   // 한글/오피스/압축 = 브라우저 못 엶 → 로컬: 기본앱 / 게스트: 다운로드
   if (apiClient.openFile) {
     try {
@@ -453,6 +457,52 @@ async function _openHwpPreview(item) {
   } catch (err) {
     console.warn("[doclist] hwp preview failed", err);
     if (host) host.innerHTML = `<div class="dl-pv-msg">이 한글 문서는 미리보기를 못했어요.<br>⬇ 로 받아서 한글에서 열어보세요.</div>`;
+  }
+}
+
+// 🆕 오피스(docx/xlsx) 인앱 미리보기 — HWP 와 같은 오버레이 + lazy-load OSS 렌더.
+async function _openOfficePreview(item, kind) {
+  _closePreview();
+  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);  // /stream 원본 바이트
+  const loading = kind === "xlsx" ? "엑셀 문서 불러오는 중…" : "워드 문서 불러오는 중…";
+  const ov = document.createElement("div");
+  ov.className = "dl-pv";
+  ov.id = "dl-pv";
+  ov.innerHTML = `
+    <div class="dl-pv-bar">
+      <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
+      <span class="dl-pv-name">${_esc(item.filename)}</span>
+      <button class="dl-pv-dl" type="button" aria-label="다운로드">⬇</button>
+    </div>
+    <div class="dl-pv-office" id="dl-pv-office"><div class="dl-pv-msg">${loading}</div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
+  ov.querySelector(".dl-pv-dl").addEventListener("click", async () => {
+    if (apiClient.downloadToDownloads) {
+      try { const r = await apiClient.downloadToDownloads(item.id); _toast(r && r.ok ? `다운로드 폴더에 저장됨 · ${r.name}` : "다운로드 실패"); }
+      catch (_) { _toast("다운로드 실패"); }
+    }
+  });
+  ov.addEventListener("click", (e) => { if (e.target === ov) _closePreview(); });
+  _onPvKey = (e) => { if (e.key === "Escape") _closePreview(); };
+  window.addEventListener("keydown", _onPvKey);
+
+  const host = ov.querySelector("#dl-pv-office");
+  try {
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error("stream " + resp.status);
+    const buf = await resp.arrayBuffer();
+    if (!document.getElementById("dl-pv")) return;   // 로딩 중 닫힘 → 중단
+    if (kind === "xlsx") {
+      const { renderXlsx } = await import("../vendor/xlsx/xlsx-preview.js");
+      await renderXlsx(buf, host);
+    } else {
+      const { renderDocx } = await import("../vendor/docx/docx-preview.js");
+      await renderDocx(buf, host);
+    }
+  } catch (err) {
+    console.warn("[doclist] office preview failed", err);
+    if (host) host.innerHTML = `<div class="dl-pv-msg">이 문서는 미리보기를 못했어요.<br>⬇ 로 받아서 열어보세요.</div>`;
   }
 }
 
