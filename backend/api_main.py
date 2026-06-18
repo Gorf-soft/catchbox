@@ -270,7 +270,7 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
 # 🔴 2026-06-13 P0-3: idle 게이트. 사용자가 스크롤/탐색 중(썸네일·목록 요청 빈발)이면 무거운
 #   배치(썸네일 prewarm·영상/오디오 EXIF·HEVC 클립)를 양보·일시정지, 손 떼면(idle) 재개.
 #   사진 EXIF(가볍고 정렬에 필수)는 idle 무관 계속. _serve_thumb·skeleton 핸들러가 활동 시각 갱신.
-_UI_IDLE_SECONDS = 10.0
+_UI_IDLE_SECONDS = 5.0   # 🔴 2026-06-18 10→5 (사용자: "사용중엔 굽기 멈춰"): 활동 후 5초만에 굽기 양보·재개
 
 
 def _mark_ui_activity(state) -> None:

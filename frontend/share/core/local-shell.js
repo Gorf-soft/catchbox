@@ -564,34 +564,34 @@ try { window.cbxConfirm = (opts) => _confirmDialog(opts || {}); } catch (_) {}
 // 사이드바 수량 배지·여유공간 갱신 (음악 삭제 등 인덱스 변경 후).
 try { window.cbxRefreshStorage = () => _refreshStorageWidget(); } catch (_) {}
 
-// 🆕 2026-06-18 메뉴명 옆 굽기 스피너 — EXIF/prewarm 동작 중 표시, 끝나면 사라짐(=쾌적 신호).
-//   🔴 사용자 활동 중(최근 2.5s)엔 굽기가 멈추므로 스피너도 숨김 → "체험할 땐 늘 빠른(완료) 상태".
+// 🆕 2026-06-18 메뉴명 옆 굽기 스피너 — 굽을 게 남은 동안 표시, 다 끝나면 사라짐(=쾌적 신호).
+//   🔴 버그fix: index-status 가 stage 의 'working' 을 _pop_ 하고 'status'(done/active/queued)로 줌 →
+//   'working' 보면 항상 false라 스피너가 안 떴음. status==='active'(현재 처리중) + top-level
+//   photo_pending/av_pending 로 판정. (busyUser 숨김 제거 — 사용자가 _확인_ 하려고 만지면 더 안 보여서.)
 let _navSpinTimer = null;
-let _lastActive = 0;
-function _markActive() { _lastActive = Date.now(); }
 async function _navSpinTick() {
-  let st = null;
-  try { st = await apiClient.getIndexStatus(); } catch (_) {}
-  const stages = (st && st.stages) || [];
-  const on = (id) => { const s = stages.find(x => x.id === id); return !!(s && s.working); };
-  // 카테고리 ← 단계 매핑 (av=영상+음악 합쳐짐 / thumb=사진+영상 공용 / preview=영상클립).
+  let d = null;
+  try { d = await apiClient.getIndexStatus(); } catch (_) {}
+  d = d || {};
+  const stStatus = {};
+  (d.stages || []).forEach(s => { stStatus[s.id] = s.status; });
+  const active = (id) => stStatus[id] === "active";   // 지금 처리 중인 단계
+  // 카테고리 ← 단계 매핑 (av=영상+음악 / thumb=사진·영상 공용 prewarm / preview=영상 클립).
   const cat = {
-    photo: on("photo") || on("place") || on("thumb"),
-    video: on("av") || on("preview") || on("thumb"),
-    audio: on("av"),
+    photo: (d.photo_pending > 0) || active("photo") || active("place") || active("thumb"),
+    video: (d.av_pending > 0) || active("av") || active("preview") || active("thumb"),
+    audio: (d.av_pending > 0) || active("av"),
     doc: false,   // 문서는 굽기 없음
   };
-  const busyUser = (Date.now() - _lastActive) < 2500;   // 사용자 활동 중 = 굽기 멈춤 → 숨김
   for (const id of ["photo", "video", "audio", "doc"]) {
     const el = document.querySelector(`.cbx-nav-spin[data-spin-id="${id}"]`);
-    if (el) el.hidden = busyUser ? true : !cat[id];
+    if (el) el.hidden = !cat[id];
   }
 }
 function _startNavSpin() {
   if (_navSpinTimer) return;
-  ["pointerdown", "wheel", "keydown"].forEach(e => window.addEventListener(e, _markActive, { passive: true }));
   _navSpinTick();
-  _navSpinTimer = setInterval(_navSpinTick, 2500);   // 로컬 COUNT 쿼리라 가벼움
+  _navSpinTimer = setInterval(_navSpinTick, 2000);   // 로컬 COUNT 쿼리라 가벼움
 }
 try { window.cbxStartNavSpin = () => _startNavSpin(); } catch (_) {}
 
