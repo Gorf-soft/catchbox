@@ -212,7 +212,6 @@ function _render() {
         ${sortCtl}
       </div>
       <div class="dl-list"></div>
-      <div class="dl-more-hint" hidden>아래로 스크롤하면 더 불러와요…</div>
     </div>`;
   _bindShell();
   _renderList();
@@ -226,16 +225,17 @@ function _renderList() {
   const rows = _sorted(_filtered()).map(_rowHtml).join("");
   const empty = `<div class="dl-empty">${_q.trim() ? "검색 결과가 없어요." : (audioMode ? "음악이 없어요." : "문서가 없어요.")}</div>`;
   listEl.innerHTML = rows || empty;
-  const hint = _container.querySelector(".dl-more-hint");
-  if (hint) hint.hidden = !(_hasMore && !_q.trim());   // 검색 중엔 전체 로드됨 → 힌트 숨김
   _bindRows();
 }
 
-// 검색 시 _전체_ 페이지 로드 보장 (음악처럼 전부 대상으로 검색). _items 무진전이면 중단(안전).
+// 문서 _전체_ 페이지 로드 보장 (칩/검색이 전부 대상). _items 무진전이면 중단(안전).
+//   🔴 마운트 중 재마운트되면(_gen 변화) 즉시 중단 — stale 로드 폐기.
 async function _ensureAllLoaded() {
+  const g = _gen;
   while (_hasMore) {
     const before = _items.length;
     await _loadMore();
+    if (g !== _gen) return;
     if (_items.length === before) break;
   }
 }
@@ -257,19 +257,12 @@ function _bindShell() {
     _renderList();
   });
   const search = _container.querySelector(".dl-search");
-  if (search) search.addEventListener("input", async (e) => {
-    _q = e.target.value;
-    if (_q.trim() && _hasMore) await _ensureAllLoaded();   // 검색=전체 대상
+  if (search) search.addEventListener("input", (e) => {
+    _q = e.target.value;   // 전체가 이미 로드돼 있으므로 즉석 필터만.
     _renderList();
   });
-  // 스크롤 더보기 (검색 중 아닐 때만)
-  if (_scrollHandler) window.removeEventListener("scroll", _scrollHandler);
-  _scrollHandler = () => {
-    if (!_hasMore || _loading || _q.trim()) return;
-    const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 600;
-    if (nearBottom) _loadMore().then(() => _renderList());
-  };
-  window.addEventListener("scroll", _scrollHandler, { passive: true });
+  // 🔴 2026-06-18 인피니트 스크롤 _제거_ (문서는 마운트 때 전부 로드). 칩/검색 결과가 항상 완전.
+  if (_scrollHandler) { window.removeEventListener("scroll", _scrollHandler); _scrollHandler = null; }
 }
 
 // 행(.dl-row) 핸들러 — 리스트 갱신마다 재바인딩.
@@ -547,9 +540,11 @@ export const docListView = {
     const myGen = ++_gen;
     _container = container;
     _state = state;
-    _items = []; _page = 1; _hasMore = true; _loading = false; _chip = "all";
-    _render();                 // 빈 상태 즉시
-    await _loadMore();
+    _items = []; _page = 1; _hasMore = true; _loading = false; _chip = "all"; _q = "";
+    _render();                 // 빈 셸 즉시(컨테이너 클리어 → 그리드 잔상 제거)
+    // 🔴 2026-06-18 문서는 _전부_ 로드(인피니트 스크롤 X — 사용자: "문서는 비용 저렴, 무한스크롤 불필요").
+    //   칩(한글/워드…)·검색이 _전체_ 대상으로 즉시 동작(옛 버그: 스크롤 끝까지 안 내리면 칩 결과 빈깡통).
+    await _ensureAllLoaded();
     if (myGen !== _gen) return;   // 그 사이 재마운트/언마운트 → stale 폐기(빈화면 방지)
     // 🔴 칸5-S-4: 전역 0개면 히어로(온보딩)로 — 음악/문서도 dead-end 방지. 분류만 비면 기존 메시지.
     if ((_items || []).length === 0) {
@@ -562,7 +557,8 @@ export const docListView = {
         return;
       }
     }
-    _render();
+    if (myGen !== _gen) return;
+    _renderList();             // 전체 로드 후 리스트만 갱신(셸·검색 포커스 유지)
   },
   unmount() {
     _gen++;                    // 🔴 in-flight mount 폐기(빈화면 방지)

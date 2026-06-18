@@ -500,6 +500,12 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 }
 .dl-pv-close:hover, .dl-pv-dl:hover { background: var(--rail-hover-bg); }
 .dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
+/* 🔴 2026-06-18 문서 미리보기 = _드래그 선택·복사 허용_ (사용자: "그림처럼 보기만 말고 복사까지").
+   허브 전역/WebView2 기본이 막을 수 있어 미리보기 콘텐츠엔 명시적으로 text 선택 강제. */
+.dl-pv-text, .dl-pv-office, .dl-pv-office *, .dl-pv-hwp, .dl-pv-hwp * {
+  -webkit-user-select: text !important; user-select: text !important;
+  cursor: auto;
+}
 /* 🆕 2026-06-18 텍스트 미리보기 — 흰 종이 위 모노스페이스, 줄바꿈 보존 + 가로 넘침 줄바꿈. */
 .dl-pv-text {
   flex: 1 1 auto; margin: 0; width: 100%; box-sizing: border-box;
