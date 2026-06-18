@@ -56,13 +56,14 @@ async function _render() {
       `GPS가 있는 사진(주로 아이폰)을 가져오면 자동으로 장소별로 모여요.<br>` +
       `<small>(설정 → 위치 ON)</small></div>`);
 
-  // 타일 있는데 더 정리 중이면 헤더에 진행 칩.
-  const progressChip = (pending > 0 && places.length)
-    ? `<span style="margin-left:10px;font-size:13px;opacity:.6">· 정리 중 ${pending}곳…</span>` : "";
+  // 🔴 2026-06-18 상단 '📍 장소' 헤더 행 _제거_ (사용자: 공간 차지·안 예쁨 — 사이드바에 이미 메뉴명 있음).
+  //   정리 중(지오코딩)일 때만 작은 진행 줄을 그리드 위에 살짝(평소엔 아무것도 없이 그리드만).
+  const progressLine = (pending > 0 && places.length)
+    ? `<div style="padding:2px 4px 12px;font-size:13px;opacity:.6">📍 장소 정리 중 ${pending}곳…</div>` : "";
 
   _container.innerHTML = `
     <div class="sb-view">
-      <div class="sb-head"><h2 class="sb-title">📍 장소</h2>${progressChip}</div>
+      ${progressLine}
       <div class="sb-grid">${cards || empty}</div>
     </div>`;
 
