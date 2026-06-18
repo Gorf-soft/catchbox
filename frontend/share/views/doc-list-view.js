@@ -760,9 +760,8 @@ export const docListView = {
     _container = container;
     _state = state;
     _items = []; _page = 1; _hasMore = true; _loading = false; _chip = "all"; _q = "";
-    _render();                 // 빈 셸 즉시(컨테이너 클리어 → 그리드 잔상 제거)
-    // 🔴 2026-06-18 문서는 _전부_ 로드(인피니트 스크롤 X — 사용자: "문서는 비용 저렴, 무한스크롤 불필요").
-    //   칩(한글/워드…)·검색이 _전체_ 대상으로 즉시 동작(옛 버그: 스크롤 끝까지 안 내리면 칩 결과 빈깡통).
+    // 🔴 2026-06-18 로드 동안은 라우터 스피너 유지(빈 셸 '문서가 없어요' 깜빡임 방지). 로드 후 1회 렌더.
+    //   문서는 _전부_ 로드(인피니트 스크롤 X) — 칩·검색이 전체 대상으로 즉시 동작.
     await _ensureAllLoaded();
     if (myGen !== _gen) return;   // 그 사이 재마운트/언마운트 → stale 폐기(빈화면 방지)
     // 🔴 칸5-S-4: 전역 0개면 히어로(온보딩)로 — 음악/문서도 dead-end 방지. 분류만 비면 기존 메시지.
@@ -777,7 +776,8 @@ export const docListView = {
       }
     }
     if (myGen !== _gen) return;
-    _renderList();             // 전체 로드 후 리스트만 갱신(셸·검색 포커스 유지)
+    _render();                 // 🔴 전체 로드 후 _툴바 포함_ 재렌더 — PDF 합치기/압축 버튼은
+                               //   _items 의 PDF 개수로 노출되므로(로드 전엔 0개) 여기서 다시 그려야 보임.
   },
   unmount() {
     _gen++;                    // 🔴 in-flight mount 폐기(빈화면 방지)
