@@ -500,6 +500,14 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 }
 .dl-pv-close:hover, .dl-pv-dl:hover { background: var(--rail-hover-bg); }
 .dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
+/* 🆕 2026-06-18 텍스트 미리보기 — 흰 종이 위 모노스페이스, 줄바꿈 보존 + 가로 넘침 줄바꿈. */
+.dl-pv-text {
+  flex: 1 1 auto; margin: 0; width: 100%; box-sizing: border-box;
+  overflow: auto; background: #fff; color: #1a1a1a;
+  padding: 22px 26px; font-size: 13.5px; line-height: 1.7;
+  font-family: "Cascadia Code", "Consolas", "D2Coding", ui-monospace, monospace;
+  white-space: pre-wrap; word-break: break-word; tab-size: 4;
+}
 /* 🆕 한글(HWP) 미리보기 — 페이지별 SVG 를 회색 배경에 흰 페이지 카드로 세로 스크롤. */
 .dl-pv-hwp {
   flex: 1 1 auto; overflow: auto; background: #5f5f66;

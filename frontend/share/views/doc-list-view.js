@@ -301,7 +301,10 @@ async function _activate(item, type) {
   if (type === "audio") { _toggleAudio(item); return; }
   // PDF·텍스트 = 브라우저가 직접 열 수 있음 → _인앱 미리보기_ (무거운 외부앱 회피, 게스트도 됨).
   const e = _ext(item.filename);
-  if (e === "pdf" || TEXT_EXTS.has(e)) { _openPreview(item); return; }
+  // 🔴 2026-06-18: 텍스트는 iframe(미디어 stream)로 열면 빈 화면(다운로드 디스포지션/한글 인코딩)
+  //   → 직접 fetch 해서 <pre> 로 렌더(UTF-8 실패 시 euc-kr 폴백). PDF 만 iframe(크로미움 내장 뷰어).
+  if (TEXT_EXTS.has(e)) { _openTextPreview(item); return; }
+  if (e === "pdf") { _openPreview(item); return; }
   // 🆕 한글(HWP/HWPX) = rhwp WASM 으로 _인앱 미리보기_ (한글 안 깔려도 봄 — 한국시장 차별화).
   if (e === "hwp" || e === "hwpx") { _openHwpPreview(item); return; }
   // 한글/오피스/압축 = 브라우저 못 엶 → 로컬: 기본앱 / 게스트: 다운로드
@@ -367,6 +370,49 @@ function _openPreview(item) {
 function _closePreview() {
   if (_onPvKey) { window.removeEventListener("keydown", _onPvKey); _onPvKey = null; }
   document.getElementById("dl-pv")?.remove();
+}
+
+// 🔴 2026-06-18: 텍스트 인앱 미리보기 — iframe 대신 직접 fetch → <pre> 렌더. 한글 txt 가 cp949/euc-kr
+//   인 경우가 많아 UTF-8 디코드 실패 시 euc-kr 로 폴백(둘 다 Chromium 내장). 빈 화면/모지바케 방지.
+async function _openTextPreview(item) {
+  _closePreview();
+  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);
+  const ov = document.createElement("div");
+  ov.className = "dl-pv";
+  ov.id = "dl-pv";
+  ov.innerHTML = `
+    <div class="dl-pv-bar">
+      <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
+      <span class="dl-pv-name">${_esc(item.filename)}</span>
+      <button class="dl-pv-dl" type="button" aria-label="다운로드">⬇</button>
+    </div>
+    <pre class="dl-pv-text">불러오는 중…</pre>`;
+  document.body.appendChild(ov);
+  const pre = ov.querySelector(".dl-pv-text");
+  ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
+  ov.querySelector(".dl-pv-dl").addEventListener("click", async () => {
+    if (apiClient.downloadToDownloads) {
+      try { const r = await apiClient.downloadToDownloads(item.id); _toast(r && r.ok ? `다운로드 폴더에 저장됨 · ${r.name}` : "다운로드 실패"); }
+      catch (_) { _toast("다운로드 실패"); }
+    }
+  });
+  ov.addEventListener("click", (e) => { if (e.target === ov) _closePreview(); });
+  _onPvKey = (e) => { if (e.key === "Escape") _closePreview(); };
+  window.addEventListener("keydown", _onPvKey);
+  try {
+    const resp = await fetch(url, { cache: "no-store" });
+    const buf = await resp.arrayBuffer();
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+    catch (_) {
+      try { text = new TextDecoder("euc-kr").decode(buf); }
+      catch (_2) { text = new TextDecoder("utf-8").decode(buf); }   // 최후: 깨져도 표시
+    }
+    if (pre) pre.textContent = text || "(빈 파일)";
+  } catch (err) {
+    console.warn("[doclist] text preview failed", err);
+    if (pre) pre.textContent = "(열 수 없습니다 — 이동/삭제됐을 수 있어요)";
+  }
 }
 
 // 🆕 한글(HWP/HWPX) 인앱 미리보기 — rhwp WASM(뷰어 전용)으로 페이지별 SVG 렌더.
