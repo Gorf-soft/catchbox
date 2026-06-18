@@ -345,8 +345,10 @@ def _transcode_to_h264(ffmpeg: str, src: Path, dst: Path) -> bool:
         return False
 
 
-def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float) -> bool:
+def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float, low_priority: bool = True) -> bool:
     """단일 프레임 sprite (WebP Q85, 640px 가로).
+    🔴 2026-06-18 low_priority: 배경 prewarm=True(양보). _보고 있는_ on-demand 포스터는 False(NORMAL)로
+       불러 백그라운드와 무관하게 _즉시_ 생성(영상 페이지 타임아웃 해결).
 
     Fix 2026-05-29 (ChatGPT Codex 발견 — video-sprite 500 의 진짜 원인):
       1. tmp 파일명: xxx.webp.tmp → xxx.{uuid}.tmp.webp
@@ -380,7 +382,7 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float) -> bool:
         #   _creation_flags() 만 써 NORMAL 우선순위로 12개가 떠 PC 프리즈. 클립은 이미 low_priority 였음.)
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
-            timeout=15, creationflags=_creation_flags(low_priority=True),
+            timeout=15, creationflags=_creation_flags(low_priority=low_priority),
         )
         if proc.returncode != 0:
             # Fix #4: 실패 시 stderr 로그 (진단 가능)

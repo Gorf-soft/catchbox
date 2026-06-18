@@ -167,15 +167,15 @@ def _worker_count(hub_index=None) -> int:
                         known_ssd = True
             except Exception:
                 pass
-        # 🔴 2026-06-18 워커수 _복구_ (사용자 재진단): "12워커 이미지 굽기는 안 버벅임. 범인은
-        #   중간에 끼어든 ffmpeg(영상 포스터)였다." → 이미지 PIL 은 BELOW_NORMAL·12워커여도 쾌적.
-        #   영상 ffmpeg 를 _이미지 단계 뒤로 완전 분리_(which=vthumb) + 세마포어=1 로 떼어내서
-        #   버벅임의 진짜 원인을 제거했으므로 이미지 병렬도를 되살린다. (옛 4-감축은 오진이었음.)
+        # 🔴 2026-06-18 "젠틀한 상시 백그라운드" — 워커 _적게_ 유지(12→4). 12워커는 below-normal 이어도
+        #   동시 JPEG 디코드의 _메모리 대역폭 thrash_ 로 UI(WebView2/FastAPI)가 끊김(실측). CPU/대역폭에
+        #   여유를 남겨 _늘 매끄럽게_ + idle-gate 없이 _쭉 완주_. 체감 속도는 on-demand(보는 것)가 좌우하지
+        #   백그라운드 총시간이 아님. cpu//4 라 저사양도 자동 축소(8코어=2, 4코어=1).
         if spinning:
-            return 2                            # 스피닝 HDD = 동시읽기 thrash 방지(SSD 무관)
+            return 2                            # 스피닝 HDD = 동시읽기 thrash 방지
         if known_ssd:
-            return max(2, min(cpu - 2, 12))     # SSD: CPU 적극 활용(16코어=12), BELOW_NORMAL 로 양보
-        return 4                                # 불명 = 보수적이되 과하지 않게
+            return max(2, min(cpu // 4, 4))     # SSD: 16코어=4, 여유 충분 → UI 안 끊김
+        return max(2, min(cpu // 4, 3))         # 불명 = 더 보수적
     except Exception:
         return 4
 
@@ -363,15 +363,10 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 time.sleep(1.0)
             if stop_check and stop_check():
                 break
-            # 🔴 2026-06-18 idle-gate 는 _영상 ffmpeg(vthumb 포스터)_ 패스에만 적용.
-            #   이미지 썸네일(thumb/preview)은 BELOW_NORMAL·풀워커라 PC 안 버벅임(사용자 검증) →
-            #   게이트 없이 _끝까지 쭉_ 완료. (옛 전체 게이트 = 메인기능[썸네일]이 유휴 의존해 안 끝나고
-            #   중간에 멈춘 것처럼 보이던 원인.) ffmpeg 만 사용 중 양보.
-            if which == "vthumb":
-                while idle_check and not idle_check():
-                    if (stop_check and stop_check()) or (restart_check and restart_check()):
-                        break
-                    time.sleep(0.8)
+            # 🔴 2026-06-18 idle-gate _완전 제거_ ("젠틀한 상시 백그라운드"): 워커 4개·below-normal 이라
+            #   상시 돌려도 UI 안 끊김 → 유휴 의존 없이 _쭉 완주_. (옛 게이트 = 멈춤·"안 끝남"·복잡성 원인.)
+            #   사용 중 양보는 _저동시성+저우선순위_ 가 담당. 전송 중 대기(arrival_check)는 위에서 유지.
+            #   idle_check 인자는 호환 위해 남기되 미사용.
             if (stop_check and stop_check()) or (restart_check and restart_check()):
                 break
             # 백프레셔: in-flight ≤ N 유지

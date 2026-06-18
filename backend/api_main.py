@@ -798,7 +798,7 @@ async def main_chat_thumb(request: Request, path: str = Query("")):
         key = hashlib.sha1(str(src).encode("utf-8", "ignore")).hexdigest()[:16]
         poster = cache_dir / f"chat_{key}.poster.webp"
         if not poster.is_file():
-            built = await asyncio.to_thread(_build_sprite, ffmpeg, src, poster, 1.0)
+            built = await asyncio.to_thread(_build_sprite, ffmpeg, src, poster, 1.0, False)  # on-demand=NORMAL
             if not built or not poster.is_file():
                 return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
         return _serve_thumb_file(poster)
@@ -841,8 +841,10 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
             # 🔴 포스터 시점 = 클립 시작과 동일(_clip_seek_sec) → 라이브포토 정렬.
             #   3초 이하 짧은 영상도 클립(0초)과 포스터가 같은 프레임 (2026-06-10).
             #   to_thread — ffmpeg subprocess 가 이벤트 루프 막지 않게.
+            # 🔴 2026-06-18 on-demand(사용자가 보는 영상) = NORMAL 우선순위 → 백그라운드 prewarm 과
+            #   무관하게 즉시 생성(영상 페이지 타임아웃 해결). low_priority=False.
             built = await asyncio.to_thread(
-                _build_sprite, ffmpeg, abs_path, poster, _clip_seek_sec(it.get("duration")))
+                _build_sprite, ffmpeg, abs_path, poster, _clip_seek_sec(it.get("duration")), False)
             if built and poster.is_file():
                 return _serve_thumb_file(poster)
             return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
