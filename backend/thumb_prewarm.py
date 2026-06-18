@@ -91,7 +91,8 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
     finally:
         try:
             from backend import bg_progress
-            bg_progress.clear("preview" if which == "preview" else "thumb")    # 모든 종료 경로에서 진행률 정리
+            _pk = {"preview": "preview", "vthumb": "vthumb"}.get(which, "thumb")
+            bg_progress.clear(_pk)    # 모든 종료 경로에서 진행률 정리(패스별 키)
         except Exception:
             pass
         _THUMB_PREWARM_LOCK.release()
@@ -166,16 +167,17 @@ def _worker_count(hub_index=None) -> int:
                         known_ssd = True
             except Exception:
                 pass
-        # 🔴 2026-06-18 (사용자: "12워커=못쓸지경, PC 먹통"): _속도보다 PC 양보 우선_ 으로 전면 감축.
-        #   옛 SSD 12워커는 16코어 CPU 65%·메모리 1.8GB(동시 대형 디코드)로 앱 자체가 버벅였음.
-        #   워커 자체도 아래 _lower_this_thread()로 BELOW_NORMAL → UI/서버 스레드에 양보.
+        # 🔴 2026-06-18 워커수 _복구_ (사용자 재진단): "12워커 이미지 굽기는 안 버벅임. 범인은
+        #   중간에 끼어든 ffmpeg(영상 포스터)였다." → 이미지 PIL 은 BELOW_NORMAL·12워커여도 쾌적.
+        #   영상 ffmpeg 를 _이미지 단계 뒤로 완전 분리_(which=vthumb) + 세마포어=1 로 떼어내서
+        #   버벅임의 진짜 원인을 제거했으므로 이미지 병렬도를 되살린다. (옛 4-감축은 오진이었음.)
         if spinning:
-            return 2                            # 스피닝 HDD = thrash 방지 + 양보
+            return 2                            # 스피닝 HDD = 동시읽기 thrash 방지(SSD 무관)
         if known_ssd:
-            return max(2, min(cpu // 4, 4))     # SSD: 16코어=4 (옛 12 → 4, PC 양보)
-        return 2                                # 불명 = 보수적
+            return max(2, min(cpu - 2, 12))     # SSD: CPU 적극 활용(16코어=12), BELOW_NORMAL 로 양보
+        return 4                                # 불명 = 보수적이되 과하지 않게
     except Exception:
-        return 2
+        return 4
 
 
 def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idle_check=None,
@@ -183,7 +185,8 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     cache_dir = Path(data_dir) / "hub_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     from backend.api_share import _generate_thumb_and_preview, _thumb_webp_path
-    pkey = "preview" if which == "preview" else "thumb"   # 진행률 키(패스별 분리)
+    # 진행률 키(패스별 분리) — thumb=사진 작은썸 / preview=사진 2048 / vthumb=영상 포스터(ffmpeg)
+    pkey = {"preview": "preview", "vthumb": "vthumb"}.get(which, "thumb")
 
     try:
         # 🔴 최근(added desc) 우선 = 가장 많이 쓰는 메뉴의 첫 화면부터 캐시.
@@ -193,6 +196,14 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     except Exception:
         logger.debug("[thumb] prewarm query failed", exc_info=True)
         return 0
+
+    # 🔴 2026-06-18 이미지 작업과 영상 ffmpeg _완전 분리_ (사용자: "ffmpeg 가 이미지 굽기 중간에
+    #   끼어들어 버벅임. 영상 클립/포스터는 이미지 다 만든 _뒤_ 에 해라.").
+    #   which=vthumb → 영상만(포스터, ffmpeg). which=thumb/preview → 사진만(PIL, 12워커 쾌적).
+    if which == "vthumb":
+        rows = [it for it in rows if it.get("type") == "video"]
+    else:
+        rows = [it for it in rows if it.get("type") != "video"]
 
     # 🔴 2026-06-16: 외장하드 _분리_ 된 드라이브 항목은 원본을 못 읽어 어차피 못 구움 →
     #   작업목록·총량에서 제외(진행 위젯 "0/9636 stuck" 방지). 재연결 시 다시 포함돼 굽는다.

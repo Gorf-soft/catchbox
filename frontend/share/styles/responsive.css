@@ -42,4 +42,11 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* 🔴 2026-06-18: 로딩/굽기 스피너는 _장식이 아니라 기능적 진행 표시_ → reduced-motion 에서도
+     계속 돌아야 함. (Windows '애니메이션 효과' OFF 인 PC 에서 위 규칙이 스피너를 0.01ms 한 바퀴
+     돌리고 멈춰버린 게 "스피너가 안 돈다"의 진짜 원인.) 회전 로더만 예외로 되살린다. */
+  .cbx-nav-spin { animation: cbx-nav-spin-rot 0.6s linear infinite !important; }
+  .cbx-bgwork-spin, .cbx-dn-spin {
+    animation-duration: .8s !important; animation-iteration-count: infinite !important;
+  }
 }

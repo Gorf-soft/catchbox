@@ -2340,9 +2340,12 @@ async def main_rescan(request: Request):
                 threading.Thread(target=_geo, name="hub-geocode-rescan", daemon=True).start()
                 # 🔴 `if added` 게이트 없음(재연결 시 added 판정 안 걸려 D: prewarm 멈추던 버그). _needs 가
                 #   이미 캐시된 건 건너뛰니 항상 돌려도 다 구웠으면 빠른 no-op → 재연결/추가 후 남은 것만.
-                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="thumb")    # ④ 작은 썸네일 전체
-                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="preview")  # ⑤ 2048 프리뷰 전체
-                run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑥ 영상 5초 클립
+                # 🔴 2026-06-18 이미지 먼저 _전부_ → 영상 ffmpeg 는 맨 뒤(사용자: ffmpeg 가 이미지 굽기
+                #   중간에 끼어들어 버벅임). ④사진 작은썸 → ⑤사진 2048 → ⑥영상 포스터(ffmpeg) → ⑦영상 클립.
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="thumb")    # ④ 사진 작은 썸네일 전체
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="preview")  # ⑤ 사진 2048 프리뷰 전체
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="vthumb")   # ⑥ 영상 포스터(ffmpeg, 사진 다 굽고)
+                run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑦ 영상 5초 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
         # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
@@ -2384,9 +2387,11 @@ async def main_index_status(request: Request):
     except Exception:
         prog = {}
     thumb = prog.get("thumb")
+    vthumb = prog.get("vthumb")   # 🆕 영상 포스터(ffmpeg) — 사진 다 굽고 시작하는 별도 단계
     preview = prog.get("preview")
 
     # 파이프라인(실행 순서) — working = 지금 처리할 일이 남았는가.
+    #   🔴 2026-06-18: 이미지(thumb/preview=사진) 다 굽고 → 영상 ffmpeg(vthumb 포스터 → preview 클립).
     stages = [
         {"id": "photo",   "label": "사진 정보 정리",       "hint": "촬영일·위치를 읽는 중",
          "working": photo_pending > 0, "count": photo_pending, "unit": "장"},
@@ -2394,9 +2399,12 @@ async def main_index_status(request: Request):
          "working": av_pending > 0, "count": av_pending, "unit": "개"},
         {"id": "place",   "label": "장소 정리",            "hint": "GPS 사진의 지명을 찾는 중 (가벼움, EXIF 직후)",
          "working": place_pending > 0, "count": place_pending, "unit": "곳"},
-        {"id": "thumb",   "label": "미리보기 만들기",       "hint": "처음 한 번만 — 구워두면 외장하드 빼도 빨라요 (남은 것만 이어서)",
+        {"id": "thumb",   "label": "사진 미리보기 만들기",   "hint": "처음 한 번만 — 구워두면 외장하드 빼도 빨라요 (남은 것만 이어서)",
          "working": thumb is not None,
          "current": (thumb or {}).get("current"), "total": (thumb or {}).get("total")},
+        {"id": "vthumb",  "label": "영상 미리보기 만들기",   "hint": "영상 위에 올리면 첫 장면이 바로 뜨게 (사진 다 만든 뒤)",
+         "working": vthumb is not None,
+         "current": (vthumb or {}).get("current"), "total": (vthumb or {}).get("total")},
         {"id": "preview", "label": "영상 미리보기 굽기",    "hint": "목록에서 영상 위에 올리면 바로 미리보기되게",
          "working": preview is not None,
          "current": (preview or {}).get("current"), "total": (preview or {}).get("total")},

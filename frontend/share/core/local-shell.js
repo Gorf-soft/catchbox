@@ -579,14 +579,16 @@ async function _navSpinTick() {
   (d.stages || []).forEach(s => { stLive[s.id] = !!s.live; });
   const live = (id) => !!stLive[id];
   // 카테고리 ← 단계 매핑 (av=영상+음악 / thumb=사진·영상 공용 prewarm / preview=영상 클립굽기).
+  // 🔴 키 = 메뉴 nav id(DOM data-spin-id). 백엔드 stage 와 이름 다른 것 주의:
+  //   메뉴 "places"(복수) ↔ stage "place"(단수) / 영상 = vthumb(영상 포스터)+preview(클립).
   const cat = {
-    photo: live("photo") || live("thumb"),
-    video: live("av") || live("preview") || live("thumb"),
+    photo: live("photo") || live("thumb"),                  // thumb = 사진 작은 썸(영상 분리됨)
+    video: live("av") || live("vthumb") || live("preview"), // vthumb=영상 포스터, preview=영상 클립
     audio: live("av"),
-    place: live("place"),   // 🆕 장소 정리(역지오코딩) 중 → 장소 메뉴 스피너
-    doc: false,             // 문서는 굽기 없음
+    places: live("place"),   // 🆕 장소 정리(역지오코딩) 중 → 장소 메뉴 스피너
+    doc: false,              // 문서는 굽기 없음
   };
-  for (const id of ["photo", "video", "audio", "place", "doc"]) {
+  for (const id of ["photo", "video", "audio", "places", "doc"]) {
     const el = document.querySelector(`.cbx-nav-spin[data-spin-id="${id}"]`);
     if (el) el.hidden = !cat[id];
   }
@@ -746,8 +748,9 @@ function _navItem({ id, ico, label, soon }) {
   btn.title = label;
   // 사진/영상/음악/문서 = 저장공간 데이터 기준 수량 배지(우측). _refreshStorageWidget 가 채움.
   const countable = ["photo", "video", "audio", "doc"].includes(id);
-  // 🔴 2026-06-18: 굽기 스피너는 place(장소 정리)도 표시 — countable 은 아니지만 정리중 신호 필요.
-  const spinnable = countable || id === "place";
+  // 🔴 2026-06-18: 굽기 스피너는 places(장소 정리)도 표시 — countable 은 아니지만 정리중 신호 필요.
+  //   (메뉴 id 는 "places" 복수 — 백엔드 stage "place" 와 다름. tick 에서 매핑.)
+  const spinnable = countable || id === "places";
   // 🔴 2026-06-12: '나에게 보내기'(chat) 우측 ⧉ 새창 버튼 — 채팅을 미니창으로 빼고 본체는 트레이로.
   const popout = (id === "chat");
   btn.innerHTML =

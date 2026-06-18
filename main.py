@@ -1667,7 +1667,9 @@ def create_app():
                                              stop_check=_stop)
                     except Exception:
                         logger.debug("[geocode] backfill error", exc_info=True)
-                    try:   # ④ 그리드 썸네일/프리뷰 prewarm — 가장 오래 걸리는 작업 → 가벼운 것들 다 뒤로.
+                    try:   # ④ 사진 썸네일 prewarm — _이미지만_(PIL, 12워커 쾌적). 🔴 2026-06-18: 영상
+                        #   포스터/클립 ffmpeg 를 _뒤로_ 완전히 빼서, 부팅 직후 이미지 굽기에 ffmpeg 가
+                        #   끼어들어 버벅이던 것 제거(사용자: "이미지 12워커는 잘되는데 ffmpeg 가 범인").
                         from backend.thumb_prewarm import run_thumb_prewarm
                         from backend.api_mobile_chat import arrival_in_progress
                         run_thumb_prewarm(
@@ -1675,10 +1677,23 @@ def create_app():
                             stop_check=_stop,
                             arrival_check=lambda: arrival_in_progress(app_state),
                             idle_check=_idle,
+                            which="thumb",
                         )
                     except Exception:
                         logger.debug("[thumb] prewarm error", exc_info=True)
-                    try:   # ⑤ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
+                    try:   # ⑤ 영상 포스터 prewarm(ffmpeg, 세마포어=1) — _사진 다 구운 뒤_ 시작.
+                        from backend.thumb_prewarm import run_thumb_prewarm as _rtp
+                        from backend.api_mobile_chat import arrival_in_progress as _aip
+                        _rtp(
+                            hi, app_state.data_dir,
+                            stop_check=_stop,
+                            arrival_check=lambda: _aip(app_state),
+                            idle_check=_idle,
+                            which="vthumb",
+                        )
+                    except Exception:
+                        logger.debug("[vthumb] poster prewarm error", exc_info=True)
+                    try:   # ⑥ HEVC 480p 5초 클립 — hover 캐시 히트용 (가장 무거움 → 맨 뒤)
                         from backend.exif_backfill import run_preview_pregen
                         from backend.api_mobile_chat import arrival_in_progress
                         run_preview_pregen(
