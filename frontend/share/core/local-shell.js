@@ -573,17 +573,20 @@ async function _navSpinTick() {
   let d = null;
   try { d = await apiClient.getIndexStatus(); } catch (_) {}
   d = d || {};
-  const stStatus = {};
-  (d.stages || []).forEach(s => { stStatus[s.id] = s.status; });
-  const active = (id) => stStatus[id] === "active";   // 지금 처리 중인 단계
-  // 카테고리 ← 단계 매핑 (av=영상+음악 / thumb=사진·영상 공용 prewarm / preview=영상 클립).
+  // 🔴 2026-06-18: 각 단계의 _live_(지금 실제로 일하는 중) 플래그로 판정. status('active')는 첫
+  //   working 단계만 켜져서 preview(ffmpeg)가 photo 와 동시에 돌아도 안 떴음 → live 로 각각 켬.
+  const stLive = {};
+  (d.stages || []).forEach(s => { stLive[s.id] = !!s.live; });
+  const live = (id) => !!stLive[id];
+  // 카테고리 ← 단계 매핑 (av=영상+음악 / thumb=사진·영상 공용 prewarm / preview=영상 클립굽기).
   const cat = {
-    photo: (d.photo_pending > 0) || active("photo") || active("place") || active("thumb"),
-    video: (d.av_pending > 0) || active("av") || active("preview") || active("thumb"),
-    audio: (d.av_pending > 0) || active("av"),
-    doc: false,   // 문서는 굽기 없음
+    photo: live("photo") || live("thumb"),
+    video: live("av") || live("preview") || live("thumb"),
+    audio: live("av"),
+    place: live("place"),   // 🆕 장소 정리(역지오코딩) 중 → 장소 메뉴 스피너
+    doc: false,             // 문서는 굽기 없음
   };
-  for (const id of ["photo", "video", "audio", "doc"]) {
+  for (const id of ["photo", "video", "audio", "place", "doc"]) {
     const el = document.querySelector(`.cbx-nav-spin[data-spin-id="${id}"]`);
     if (el) el.hidden = !cat[id];
   }
@@ -594,6 +597,29 @@ function _startNavSpin() {
   _navSpinTimer = setInterval(_navSpinTick, 2000);   // 로컬 COUNT 쿼리라 가벼움
 }
 try { window.cbxStartNavSpin = () => _startNavSpin(); } catch (_) {}
+
+// 🔴 2026-06-18: hub 활동 하트비트 — 사용자가 _허브를 만지는 동안_(스크롤/휠/포인터/키) 굽기(ffmpeg/
+//   prewarm)를 멈추게 한다. 격자 스크롤 시 썸네일이 이미 캐시면 thumb 엔드포인트를 안 거쳐(=fetch 0)
+//   백엔드가 '사용중'인 걸 몰랐음 → 풀스크린만 멈추고 스크롤은 안 멈추던 버그. 이 ping 으로 보장.
+//   throttle 1.2s (서버 idle 임계 5s 보다 짧아 연속 사용 중엔 항상 idle 아님 = 굽기 멈춤).
+let _lastActivePing = 0;
+function _pingActive() {
+  let now = 0;
+  try { now = performance.now(); } catch (_) { now = 0; }
+  if (now - _lastActivePing < 1200) return;
+  _lastActivePing = now;
+  try { fetch("/api/main/ping-active", { cache: "no-store", keepalive: true }).catch(() => {}); } catch (_) {}
+}
+let _activeBound = false;
+function _bindActivityHeartbeat() {
+  if (_activeBound) return;
+  _activeBound = true;
+  // capture:true → 격자 내부 스크롤 컨테이너의 스크롤까지 잡음(버블 안 해도).
+  ["scroll", "wheel", "pointerdown", "keydown", "pointermove"].forEach(ev => {
+    try { document.addEventListener(ev, _pingActive, { capture: true, passive: true }); } catch (_) {}
+  });
+}
+try { window.cbxPingActive = () => _pingActive(); } catch (_) {}
 
 // 🔴 채팅(iframe) HEVC 영상 → 부모 허브가 mpv 풀스크린 뷰어로 재생(WebView2 HEVC 불가 대응). 2026-06-07
 //   단일 item 만 넘김(params.items) → _gridState 안 건드림. 닫으면 채팅으로 복귀.
@@ -720,13 +746,15 @@ function _navItem({ id, ico, label, soon }) {
   btn.title = label;
   // 사진/영상/음악/문서 = 저장공간 데이터 기준 수량 배지(우측). _refreshStorageWidget 가 채움.
   const countable = ["photo", "video", "audio", "doc"].includes(id);
+  // 🔴 2026-06-18: 굽기 스피너는 place(장소 정리)도 표시 — countable 은 아니지만 정리중 신호 필요.
+  const spinnable = countable || id === "place";
   // 🔴 2026-06-12: '나에게 보내기'(chat) 우측 ⧉ 새창 버튼 — 채팅을 미니창으로 빼고 본체는 트레이로.
   const popout = (id === "chat");
   btn.innerHTML =
     `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>` +
     // 🆕 2026-06-18: 굽기(EXIF/prewarm) 동작 중 스피너 — 끝나면 사라짐(=쾌적 신호). 사용자 활동 중엔
     //   굽기가 멈추므로 스피너도 숨김 → 체험할 땐 늘 '완료' 상태로 보임.
-    (countable ? `<span class="cbx-nav-spin" data-spin-id="${id}" hidden></span>` : "") +
+    (spinnable ? `<span class="cbx-nav-spin" data-spin-id="${id}" hidden></span>` : "") +
     (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "") +
     (popout ? `<span class="cbx-nav-popout" role="button" tabindex="-1" aria-label="새 창으로 빼기" title="새 창으로 — 채팅만 띄우고 본체는 트레이로">⧉</span>` : "");
   if (popout) {
@@ -929,6 +957,7 @@ export function installLocalShell() {
   document.body.appendChild(aside);
   _refreshStorageWidget();   // 여유공간 비동기 로드
   _startNavSpin();           // 🆕 메뉴명 옆 굽기 스피너 폴링 시작
+  _bindActivityHeartbeat();  // 🔴 hub 만지는 동안(스크롤/포인터) 굽기 양보 핸드셰이크
 
   // ── 이벤트 ──
   collapseBtn.addEventListener("click", () => {

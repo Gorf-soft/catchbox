@@ -130,22 +130,27 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 }
 .cbx-nav-item:hover .cbx-nav-ico,
 .cbx-nav-item.is-active .cbx-nav-ico { opacity: 1; }
-.cbx-nav-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* 🔴 2026-06-18: 스피너가 메뉴명 _바로 옆_ 에 붙도록 label 을 flex:0 으로 내림(늘어나지 않음).
+   대신 수량 배지(count)가 margin-left:auto 로 우측 정렬을 가져감. */
+.cbx-nav-label { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 /* 메뉴명 옆 수량 배지 — 우측 정렬, 작고 무채색(content-first 규칙). tabular-nums 로 정렬 안정 */
 .cbx-nav-count {
-  flex: 0 0 auto; margin-left: 8px;
+  flex: 0 0 auto; margin-left: auto; padding-left: 8px;
   font-size: 12px; font-weight: 500; letter-spacing: 0;
   color: var(--rail-sub); opacity: .75;
   font-variant-numeric: tabular-nums;
 }
-/* 🆕 2026-06-18 메뉴명 옆 굽기 스피너 — 동작 중 표시, 끝나면 사라짐(=쾌적). 블루베리 액센트. */
+/* 🆕 2026-06-18 메뉴명 _바로 옆_ 굽기 스피너 — 동작 중 표시, 끝나면 사라짐(=쾌적).
+   🔴 회전이 또렷하게 보이도록 13px·반호(top+right)·고대비·will-change. */
 .cbx-nav-spin {
-  flex: 0 0 auto; width: 12px; height: 12px; margin-left: 8px;
-  border: 2px solid rgba(150, 150, 165, 0.28); border-top-color: #5558D9;
-  border-radius: 50%; animation: cbx-nav-spin-rot 0.7s linear infinite;
+  flex: 0 0 auto; width: 13px; height: 13px; margin-left: 7px;
+  border: 2px solid rgba(140, 140, 165, 0.16);
+  border-top-color: #7C80FF; border-right-color: #7C80FF;
+  border-radius: 50%; will-change: transform;
+  animation: cbx-nav-spin-rot 0.6s linear infinite;
 }
 .cbx-nav-spin[hidden] { display: none; }
-@keyframes cbx-nav-spin-rot { to { transform: rotate(360deg); } }
+@keyframes cbx-nav-spin-rot { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .cbx-nav-item:hover .cbx-nav-count { opacity: .9; }
 .cbx-nav-item.is-active .cbx-nav-count { color: var(--rail-active-text); opacity: .6; }
 

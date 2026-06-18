@@ -2403,6 +2403,10 @@ async def main_index_status(request: Request):
     ]
     active_idx = next((i for i, s in enumerate(stages) if s["working"]), None)
     for i, s in enumerate(stages):
+        # 🔴 2026-06-18: live = 이 단계가 _지금 실제로_ 일하는 중인가(독립). status 는 파이프라인상
+        #   '첫 working 단계'만 active 로 직렬화하므로, photo 가 active 인 동안 preview(ffmpeg)가
+        #   동시에 돌아도 queued 로 묶여 영상 스피너가 안 떴음. live 로 각 단계를 따로 켤 수 있게 노출.
+        s["live"] = bool(s["working"])
         if active_idx is None:
             s["status"] = "done"
         elif i == active_idx:
@@ -2422,6 +2426,18 @@ async def main_index_status(request: Request):
         "photo_pending": photo_pending,
         "av_pending": av_pending,
     }
+
+
+@router.get("/main/ping-active")
+async def main_ping_active(request: Request):
+    """🔴 2026-06-18: hub 활동 하트비트. 프론트가 스크롤/포인터/키 입력 시 호출 →
+    _mark_ui_activity → idle-gate 가 굽기(ffmpeg/prewarm)를 즉시 양보. 캐시된 썸네일은
+    thumb 엔드포인트를 안 거치므로(스크롤해도 fetch 0) 이 핸드셰이크로 '사용중=멈춤'을 보장."""
+    try:
+        _mark_ui_activity(request.app.state.app_state)
+    except Exception:
+        pass
+    return {"ok": True}
 
 
 @router.post("/main/add-source")

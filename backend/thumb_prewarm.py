@@ -23,9 +23,10 @@ logger = logging.getLogger("catchbox.thumb")
 
 # 단일 실행 — 부팅/rescan/도착 후 여러 번 호출돼도 _하나만_ 돌게.
 _THUMB_PREWARM_LOCK = threading.Lock()
-# 🔴 2026-06-18 영상 포스터 ffmpeg 동시성 캡(≤2) — 12 워커여도 영상 ffmpeg 은 2개만(PC 양보).
-#   이미지 PIL 썸네일은 풀워커 유지(빠름). 클립 인코딩은 run_preview_pregen 에서 별도 직렬(=1).
-_VIDEO_FFMPEG_SEM = threading.Semaphore(2)
+# 🔴 2026-06-18 영상 포스터 ffmpeg 동시성 캡(=1) — 워커 여러 개여도 영상 ffmpeg 은 _딱 1개_.
+#   2개는 느린 노트북에서 PC 가 불남(사용자 실측). 각 ffmpeg 은 짧은 subprocess 라 끝나면 메모리 즉시 반환.
+#   이미지 PIL 썸네일은 풀워커 유지(빠름). 클립 인코딩도 run_preview_pregen 에서 별도 직렬(=1).
+_VIDEO_FFMPEG_SEM = threading.Semaphore(1)
 
 # 🔴 2026-06-18 굽기 워커 스레드를 _BELOW_NORMAL_ 로 (1회/스레드) — PIL 디코드/인코딩이 UI·FastAPI
 #   서버 스레드(NORMAL)에 CPU 를 양보 → 굽는 중에도 앱·PC 가 안 버벅임. (Windows SetThreadPriority)
