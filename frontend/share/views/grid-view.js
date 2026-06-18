@@ -1269,21 +1269,30 @@ async function _mountLocal(container, state, params = {}) {
     const gridEl = container.querySelector(".gv-grid");
     _scroller = _scrollerOf(gridEl);
     _buildSkeletonSections(container, list);
-    // 🔴 2026-06-17 story(하이라이트) 모드 = 상단에 '← 전체' + 제목 바. 뒤로 = story 해제 후 전체 그리드.
-    //   (사이드바 사진/영상 클릭도 setLocalFilter 로 story 자동 해제 — 별도 처리 불필요.)
+    // 🔴 2026-06-17 story(하이라이트)/장소 모드 = 상단에 '← 전체' + 제목 바. 뒤로 = 원래 화면으로.
+    //   (사이드바 사진/영상 클릭도 setLocalFilter 로 자동 해제 — 별도 처리 불필요.)
+    //   🔴 2026-06-18 장소도 동일 패턴: '← 전체 (장소이름)' + 뒤로 가면 장소 타일로 복귀(일반 하이라이트 박스처럼).
     const _storyF = (getLocalFilter() || {}).story;
-    if (_storyF) {
+    const _placeF = (getLocalFilter() || {}).place;
+    if (_storyF || _placeF) {
+      const _barTitle = _storyF ? (_storyF.title || "추억") : _placeF;
+      const _backToPlaces = !!_placeF && !_storyF;
       const root = container.querySelector(".gv-root");
       if (root && !root.querySelector(".gv-story-bar")) {
         const bar = document.createElement("div");
         bar.className = "gv-story-bar";
         bar.style.cssText = "display:flex;align-items:center;gap:12px;padding:12px 18px 4px;";
-        bar.innerHTML = `<button type="button" class="gv-story-back" style="background:rgba(127,127,127,.16);border:none;border-radius:18px;padding:7px 14px;font-size:14px;cursor:pointer;color:inherit;">← 전체</button><span style="font-size:20px;font-weight:700;">${_esc(_storyF.title || "추억")}</span>`;
+        bar.innerHTML = `<button type="button" class="gv-story-back" style="background:rgba(127,127,127,.16);border:none;border-radius:18px;padding:7px 14px;font-size:14px;cursor:pointer;color:inherit;">← 전체</button><span style="font-size:20px;font-weight:700;">${_esc(_barTitle)}</span>`;
         root.insertBefore(bar, gridEl);
         bar.querySelector(".gv-story-back").addEventListener("click", async () => {
-          setLocalFilter({ type: "media", view: "taken" });   // story 해제 = 전체로
           const { viewRouter } = await import("../core/view-router.js");
-          viewRouter.switch("grid");
+          if (_backToPlaces) {
+            setLocalFilter({ type: "media", view: "taken" });   // 장소 필터 해제
+            viewRouter.switch("places");                        // 장소 타일로 복귀
+          } else {
+            setLocalFilter({ type: "media", view: "taken" });   // story 해제 = 전체로
+            viewRouter.switch("grid");
+          }
         });
       }
     }
@@ -1296,7 +1305,8 @@ async function _mountLocal(container, state, params = {}) {
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
     //   자리 잡힘), 없으면 1회 fetch→캐시→렌더(첫 진입만 비동기). 메뉴 열 때마다 재fetch X.
     //   🔴 2026-06-13: 영상 메뉴는 사진 회상 카드 제외(어색) — 사진 메뉴에서만.
-    if (_groupMode() === "taken" && (getLocalFilter() || {}).type !== "video" && !(getLocalFilter() || {}).story) {
+    if (_groupMode() === "taken" && (getLocalFilter() || {}).type !== "video"
+        && !(getLocalFilter() || {}).story && !(getLocalFilter() || {}).place) {   // 🔴 2026-06-18 장소 필터 시 하이라이트 숨김(전역 카드라 장소와 무관)
       if (_highlightsCache !== null && _memoriesCache !== null) {
         _renderHighlights(container, _highlightsCache);
         if (_memoriesCache.length) _renderMemories(container, _memoriesCache);

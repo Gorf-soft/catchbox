@@ -748,16 +748,12 @@ function _navItem({ id, ico, label, soon }) {
   btn.title = label;
   // 사진/영상/음악/문서 = 저장공간 데이터 기준 수량 배지(우측). _refreshStorageWidget 가 채움.
   const countable = ["photo", "video", "audio", "doc"].includes(id);
-  // 🔴 2026-06-18: 굽기 스피너는 places(장소 정리)도 표시 — countable 은 아니지만 정리중 신호 필요.
-  //   (메뉴 id 는 "places" 복수 — 백엔드 stage "place" 와 다름. tick 에서 매핑.)
-  const spinnable = countable || id === "places";
   // 🔴 2026-06-12: '나에게 보내기'(chat) 우측 ⧉ 새창 버튼 — 채팅을 미니창으로 빼고 본체는 트레이로.
   const popout = (id === "chat");
   btn.innerHTML =
     `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>` +
-    // 🆕 2026-06-18: 굽기(EXIF/prewarm) 동작 중 스피너 — 끝나면 사라짐(=쾌적 신호). 사용자 활동 중엔
-    //   굽기가 멈추므로 스피너도 숨김 → 체험할 땐 늘 '완료' 상태로 보임.
-    (spinnable ? `<span class="cbx-nav-spin" data-spin-id="${id}" hidden></span>` : "") +
+    // 🔴 2026-06-18: 메뉴명 옆 굽기 스피너 _제거_ (사용자: 이제 빠른데 스피너가 오히려 '느리다' 인식.
+    //   영상이 맨 뒤라 20분+ 도는 스피너가 역효과). 백그라운드 굽기는 조용히 — 어차피 보는 건 즉시.
     (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "") +
     (popout ? `<span class="cbx-nav-popout" role="button" tabindex="-1" aria-label="새 창으로 빼기" title="새 창으로 — 채팅만 띄우고 본체는 트레이로">⧉</span>` : "");
   if (popout) {
@@ -959,8 +955,8 @@ export function installLocalShell() {
   aside.append(brand, nav, spacer, bottom);
   document.body.appendChild(aside);
   _refreshStorageWidget();   // 여유공간 비동기 로드
-  _startNavSpin();           // 🆕 메뉴명 옆 굽기 스피너 폴링 시작
-  _bindActivityHeartbeat();  // 🔴 hub 만지는 동안(스크롤/포인터) 굽기 양보 핸드셰이크
+  // 🔴 2026-06-18 메뉴 스피너 폴링 _제거_ (사용자: 빠른데 스피너가 '느리다' 인식 → 역효과).
+  _bindActivityHeartbeat();  // hub 만지는 동안(스크롤/포인터) — EXIF 영상패스 양보 핸드셰이크
 
   // ── 이벤트 ──
   collapseBtn.addEventListener("click", () => {
