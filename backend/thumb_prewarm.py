@@ -324,6 +324,8 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     N = _worker_count(hub_index)
     made = 0
     checked = 0
+    # 🔴 2026-06-18 가시성: 시작/진행/완료 로그 (EXIF 처럼) — 콘솔에서 진척·완료 확인 가능.
+    logger.info("[thumb] %s prewarm start: %d to make / %d total (workers=%d)", which, len(rows), _universe, N)
     pool = _cf.ThreadPoolExecutor(max_workers=N)
     inflight = set()
 
@@ -343,6 +345,9 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 checked += 1
                 if checked % 25 == 0:
                     bg_progress.update(pkey, _already + checked, _universe)   # 수렴: 이미+이번
+                if checked % 200 == 0:
+                    logger.info("[thumb] %s progress: %d/%d (made=%d, workers=%d)",
+                                which, _already + checked, _universe, made, N)
 
     try:
         for it in rows:
@@ -358,13 +363,15 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 time.sleep(1.0)
             if stop_check and stop_check():
                 break
-            # 🔴 2026-06-18 idle-gate _부활_ (사용자: "사용자 사용중엔 굽기 멈춰, 유휴일 때만"):
-            #   활동 중(idle_check()=False)이면 _새 제출 중단·대기_ → 사용자가 만지면 prewarm 멈춤 =
-            #   _항상 빠른 체험_. 손 떼고 유휴 되면 재개(백그라운드 굽기). in-flight 는 마저 끝남(꼬리 ≤N).
-            while idle_check and not idle_check():
-                if (stop_check and stop_check()) or (restart_check and restart_check()):
-                    break
-                time.sleep(0.8)
+            # 🔴 2026-06-18 idle-gate 는 _영상 ffmpeg(vthumb 포스터)_ 패스에만 적용.
+            #   이미지 썸네일(thumb/preview)은 BELOW_NORMAL·풀워커라 PC 안 버벅임(사용자 검증) →
+            #   게이트 없이 _끝까지 쭉_ 완료. (옛 전체 게이트 = 메인기능[썸네일]이 유휴 의존해 안 끝나고
+            #   중간에 멈춘 것처럼 보이던 원인.) ffmpeg 만 사용 중 양보.
+            if which == "vthumb":
+                while idle_check and not idle_check():
+                    if (stop_check and stop_check()) or (restart_check and restart_check()):
+                        break
+                    time.sleep(0.8)
             if (stop_check and stop_check()) or (restart_check and restart_check()):
                 break
             # 백프레셔: in-flight ≤ N 유지
