@@ -44,6 +44,32 @@ export async function extractPages(buffer, pageNumbers) {
   return out.save();
 }
 
+// 한 PDF 의 모든 페이지를 회전(90/180/270°). 반환 Uint8Array.
+export async function rotatePdf(buffer, degrees) {
+  const { PDFDocument, degrees: deg } = await _loadPdfLib();
+  const doc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+  const d = ((Number(degrees) || 0) % 360 + 360) % 360;
+  doc.getPages().forEach((pg) => {
+    const cur = pg.getRotation().angle || 0;
+    pg.setRotation(deg((cur + d) % 360));
+  });
+  return doc.save();
+}
+
+// "1-3,5,8-10" 같은 범위 문자열 → 1-base 페이지 번호 배열(중복 제거·정렬·범위 클램프).
+export function parsePageRanges(str, maxPage) {
+  const out = new Set();
+  for (const tok of String(str || "").split(/[,\s]+/)) {
+    if (!tok) continue;
+    const m = /^(\d+)(?:-(\d+))?$/.exec(tok.trim());
+    if (!m) continue;
+    let a = parseInt(m[1], 10), b = m[2] ? parseInt(m[2], 10) : a;
+    if (a > b) [a, b] = [b, a];
+    for (let i = a; i <= b; i++) if (i >= 1 && i <= maxPage) out.add(i);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
 // ── PDF 압축 (래스터화) ──────────────────────────────────────────
 //   pdf.js 로 각 페이지를 캔버스에 렌더 → 낮은 화질 JPEG 재인코딩 → pdf-lib 로 PDF 재조립.
 //   🔴 글자가 _그림_ 이 됨(선택/검색 불가). 스캔본·사진 많은 PDF(=실제로 큰 것)에 효과적.

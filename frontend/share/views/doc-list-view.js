@@ -215,11 +215,10 @@ function _render() {
       </select>
       <button class="dl-sort-dir" type="button" aria-label="정렬 방향" title="${dirTitle}">${_sortDir === "desc" ? "↓" : "↑"}</button>
     </div>`;
-  // 🆕 2026-06-18 PDF 도구 버튼 — 합치기(2개+)·압축(1개+). 검색량 최대 클러스터.
+  // 🆕 2026-06-18 PDF 도구 = _드롭다운 1버튼_(헤더에 버튼 무한정 못 넣음 — 사용자 결정).
+  //   합치기/압축/나누기/회전을 메뉴에 모음. 검색량 최대 클러스터(합치기 76k·편집 24k·변환 15k·분할 5k).
   const pdfCount = audioMode ? 0 : _items.filter(it => _ext(it.filename) === "pdf").length;
-  const pdfTool =
-    (pdfCount >= 2 ? `<button class="dl-pdftool" type="button" title="PDF 여러 개를 하나로 합치기">🔗 PDF 합치기</button>` : "") +
-    (pdfCount >= 1 ? `<button class="dl-pdftool dl-pdfzip" type="button" title="PDF 용량 줄이기 (스캔본·사진 PDF에 효과적)">🗜 PDF 압축</button>` : "");
+  const pdfTool = pdfCount >= 1 ? `<button class="dl-pdftool" data-pdf-menu type="button" title="PDF 합치기·압축·나누기·회전">📄 PDF 도구 ▾</button>` : "";
   _container.innerHTML = `
     <div class="dl-view">
       <div class="dl-toolbar">
@@ -273,10 +272,8 @@ function _bindShell() {
     dirBtn.title = _sortDir === "desc" ? "내림차순" : "오름차순";
     _renderList();
   });
-  const pdfBtn = _container.querySelector(".dl-pdftool:not(.dl-pdfzip)");
-  if (pdfBtn) pdfBtn.addEventListener("click", _openPdfMerge);
-  const pdfZipBtn = _container.querySelector(".dl-pdfzip");
-  if (pdfZipBtn) pdfZipBtn.addEventListener("click", _openPdfCompress);
+  const pdfBtn = _container.querySelector("[data-pdf-menu]");
+  if (pdfBtn) pdfBtn.addEventListener("click", (e) => { e.stopPropagation(); _openPdfMenu(pdfBtn); });
   const search = _container.querySelector(".dl-search");
   if (search) search.addEventListener("input", (e) => {
     _q = e.target.value;   // 전체가 이미 로드돼 있으므로 즉석 필터만.
@@ -366,15 +363,25 @@ function _openPreview(item) {
   const ov = document.createElement("div");
   ov.className = "dl-pv";
   ov.id = "dl-pv";
+  // 🆕 2026-06-18 PDF 풀스크린 헤더에 도구 버튼 직접(더보기 없이) — 압축/나누기/회전. 보고 있는 PDF 대상.
   ov.innerHTML = `
     <div class="dl-pv-bar">
       <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
       <span class="dl-pv-name">${_esc(item.filename)}</span>
+      <button class="dl-pv-tool" type="button" data-tool="compress" title="용량 줄이기">🗜 압축</button>
+      <button class="dl-pv-tool" type="button" data-tool="split" title="페이지 빼내기">✂️ 나누기</button>
+      <button class="dl-pv-tool" type="button" data-tool="rotate" title="회전">🔄 회전</button>
       <button class="dl-pv-dl" type="button" aria-label="다운로드">⬇</button>
     </div>
     <iframe class="dl-pv-frame" src="${_esc(url)}" title="${_esc(item.filename)}"></iframe>`;
   document.body.appendChild(ov);
   ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
+  ov.querySelectorAll(".dl-pv-tool").forEach(b => b.addEventListener("click", () => {
+    const t = b.dataset.tool;
+    if (t === "compress") _openPdfCompress(item.id);
+    else if (t === "split") _openPdfSplit(item.id);
+    else if (t === "rotate") _openPdfRotate(item.id);
+  }));
   ov.querySelector(".dl-pv-dl").addEventListener("click", async () => {
     if (apiClient.downloadToDownloads) {
       try { const r = await apiClient.downloadToDownloads(item.id); _toast(r && r.ok ? `다운로드 폴더에 저장됨 · ${r.name}` : "다운로드 실패"); }
@@ -641,9 +648,9 @@ async function _reloadDocs() {
 let _zipSel = null;       // 선택한 PDF id (단일)
 let _zipQ = "mid";        // low | mid | high
 
-function _openPdfCompress() {
+function _openPdfCompress(presetId) {
   document.getElementById("dl-pdf")?.remove();
-  _zipSel = null; _zipQ = "mid";
+  _zipSel = presetId ? String(presetId) : null; _zipQ = "mid";
   const ov = document.createElement("div");
   ov.className = "dl-pdf"; ov.id = "dl-pdf";
   ov.innerHTML = `
@@ -741,6 +748,170 @@ async function _doCompress() {
     console.warn("[doclist] pdf compress failed", err);
     go.disabled = false; go.textContent = "압축하기";
     _toast("압축 실패 — PDF가 손상됐거나 암호가 걸렸을 수 있어요");
+  }
+}
+
+// 🆕 PDF 도구 드롭다운 — 헤더 버튼 아래 메뉴(합치기/압축/나누기/회전).
+function _openPdfMenu(anchorEl) {
+  document.getElementById("dl-pdfmenu")?.remove();
+  const pdfN = _pdfItems().length;
+  const menu = document.createElement("div");
+  menu.id = "dl-pdfmenu";
+  menu.className = "fs-more-menu";
+  menu.innerHTML =
+    (pdfN >= 2 ? `<button class="fs-more-item" type="button" data-t="merge">🔗&nbsp; PDF 합치기</button>` : "") +
+    `<button class="fs-more-item" type="button" data-t="compress">🗜&nbsp; PDF 압축 (용량 줄이기)</button>` +
+    `<button class="fs-more-item" type="button" data-t="split">✂️&nbsp; PDF 나누기 (페이지 추출)</button>` +
+    `<button class="fs-more-item" type="button" data-t="rotate">🔄&nbsp; PDF 회전</button>`;
+  document.body.appendChild(menu);
+  const r = anchorEl.getBoundingClientRect();
+  menu.style.position = "fixed";
+  menu.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 200)}px`;
+  menu.style.left = `${Math.max(8, r.left)}px`;
+  const open = { merge: _openPdfMerge, compress: _openPdfCompress, split: _openPdfSplit, rotate: _openPdfRotate };
+  menu.querySelectorAll(".fs-more-item").forEach(b => b.addEventListener("click", () => {
+    menu.remove(); (open[b.dataset.t] || (() => {}))();
+  }));
+  setTimeout(() => {
+    const close = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", close, true); } };
+    document.addEventListener("mousedown", close, true);
+  }, 0);
+}
+
+// 🆕 PDF 나누기 — 단일 PDF + 페이지 범위 추출(extractPages). 결과는 원본 폴더 저장.
+async function _openPdfSplit(presetId) {
+  document.getElementById("dl-pdf")?.remove();
+  let sel = presetId ? String(presetId) : null, range = "";
+  const ov = document.createElement("div");
+  ov.className = "dl-pdf"; ov.id = "dl-pdf";
+  ov.innerHTML = `
+    <div class="dl-pdf-card">
+      <div class="dl-pdf-head"><span class="dl-pdf-title">✂️ PDF 나누기</span><button class="dl-pdf-x" type="button">✕</button></div>
+      <div class="dl-pdf-sub">PDF를 고르고 <b>빼낼 페이지</b>를 적으세요. 예: <b>1-3, 5, 8-10</b></div>
+      <div class="dl-pdf-list"></div>
+      <div class="dl-pdf-q">페이지 <input class="dl-pdf-range" type="text" placeholder="예: 1-3, 5" value=""></div>
+      <div class="dl-pdf-foot"><span class="dl-pdf-count">PDF를 고르세요</span><button class="dl-pdf-go" type="button" disabled>나누기</button></div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pdf-x").addEventListener("click", () => ov.remove());
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  const rangeEl = ov.querySelector(".dl-pdf-range");
+  const refresh = () => {
+    const listEl = ov.querySelector(".dl-pdf-list");
+    listEl.innerHTML = _pdfItems().map(it => `
+      <div class="dl-pdf-row${String(it.id) === String(sel) ? " on" : ""}" data-id="${it.id}">
+        <span class="dl-pdf-ord">${String(it.id) === String(sel) ? "●" : "○"}</span>
+        <span class="dl-pdf-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
+        <span class="dl-pdf-size">${_fmtBytes(it.size)}</span>
+      </div>`).join("") || `<div class="dl-pdf-empty">PDF가 없어요.</div>`;
+    listEl.querySelectorAll(".dl-pdf-row").forEach(row => row.addEventListener("click", () => {
+      sel = (String(sel) === row.dataset.id) ? null : row.dataset.id; refresh();
+    }));
+    const it = _items.find(x => String(x.id) === String(sel));
+    ov.querySelector(".dl-pdf-count").textContent = it ? it.filename : "PDF를 고르세요";
+    ov.querySelector(".dl-pdf-go").disabled = !(sel && rangeEl.value.trim());
+  };
+  rangeEl.addEventListener("input", refresh);
+  ov.querySelector(".dl-pdf-go").addEventListener("click", () => _doSplit(sel, rangeEl.value));
+  refresh();
+}
+
+async function _doSplit(id, rangeStr) {
+  const go = document.querySelector("#dl-pdf .dl-pdf-go");
+  const it = _items.find(x => String(x.id) === String(id));
+  if (!go || !it) return;
+  go.disabled = true; go.textContent = "나누는 중…";
+  try {
+    const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), it.path);
+    const buf = await (await fetch(url, { cache: "no-store" })).arrayBuffer();
+    const { extractPages, parsePageRanges, pdfPageCount } = await import("../vendor/pdflib/pdf-tools.js");
+    const max = await pdfPageCount(buf);
+    const pages = parsePageRanges(rangeStr, max);
+    if (!pages.length) { go.disabled = false; go.textContent = "나누기"; _toast(`1~${max} 사이 페이지를 적어주세요`); return; }
+    const out = await extractPages(buf, pages);
+    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const fd = new FormData();
+    fd.append("file", new Blob([out], { type: "application/pdf" }), `${baseName}_p${pages[0]}-${pages[pages.length - 1]}.pdf`);
+    fd.append("filename", `${baseName}_${pages.length}쪽.pdf`);
+    fd.append("near_id", String(it.id));
+    const j = await (await fetch("/api/main/save-upload", { method: "POST", body: fd })).json();
+    document.getElementById("dl-pdf")?.remove();
+    _toast(j && j.ok ? `${pages.length}쪽 빼냈어요 · ${j.name}` : "나누기 실패");
+    if (j && j.ok) _reloadDocs();
+  } catch (err) {
+    console.warn("[doclist] pdf split failed", err);
+    go.disabled = false; go.textContent = "나누기";
+    _toast("나누기 실패 — PDF가 손상됐을 수 있어요");
+  }
+}
+
+// 🆕 PDF 회전 — 단일 PDF 전체 페이지 회전. 결과는 원본 폴더 저장.
+async function _openPdfRotate(presetId) {
+  document.getElementById("dl-pdf")?.remove();
+  let sel = presetId ? String(presetId) : null, deg = 90;
+  const ov = document.createElement("div");
+  ov.className = "dl-pdf"; ov.id = "dl-pdf";
+  ov.innerHTML = `
+    <div class="dl-pdf-card">
+      <div class="dl-pdf-head"><span class="dl-pdf-title">🔄 PDF 회전</span><button class="dl-pdf-x" type="button">✕</button></div>
+      <div class="dl-pdf-sub">PDF를 고르고 회전 각도를 선택하세요(모든 페이지).</div>
+      <div class="dl-pdf-list"></div>
+      <div class="dl-pdf-q">방향
+        <button class="dl-q on" data-d="90" type="button">↻ 90°</button>
+        <button class="dl-q" data-d="180" type="button">180°</button>
+        <button class="dl-q" data-d="270" type="button">↺ 270°</button>
+      </div>
+      <div class="dl-pdf-foot"><span class="dl-pdf-count">PDF를 고르세요</span><button class="dl-pdf-go" type="button" disabled>회전</button></div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pdf-x").addEventListener("click", () => ov.remove());
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  ov.querySelectorAll(".dl-q").forEach(b => b.addEventListener("click", () => {
+    deg = parseInt(b.dataset.d, 10);
+    ov.querySelectorAll(".dl-q").forEach(x => x.classList.toggle("on", x === b));
+  }));
+  const refresh = () => {
+    const listEl = ov.querySelector(".dl-pdf-list");
+    listEl.innerHTML = _pdfItems().map(it => `
+      <div class="dl-pdf-row${String(it.id) === String(sel) ? " on" : ""}" data-id="${it.id}">
+        <span class="dl-pdf-ord">${String(it.id) === String(sel) ? "●" : "○"}</span>
+        <span class="dl-pdf-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
+        <span class="dl-pdf-size">${_fmtBytes(it.size)}</span>
+      </div>`).join("") || `<div class="dl-pdf-empty">PDF가 없어요.</div>`;
+    listEl.querySelectorAll(".dl-pdf-row").forEach(row => row.addEventListener("click", () => {
+      sel = (String(sel) === row.dataset.id) ? null : row.dataset.id; refresh();
+    }));
+    const it = _items.find(x => String(x.id) === String(sel));
+    ov.querySelector(".dl-pdf-count").textContent = it ? it.filename : "PDF를 고르세요";
+    ov.querySelector(".dl-pdf-go").disabled = !sel;
+  };
+  ov.querySelector(".dl-pdf-go").addEventListener("click", () => _doRotate(sel, deg));
+  refresh();
+}
+
+async function _doRotate(id, deg) {
+  const go = document.querySelector("#dl-pdf .dl-pdf-go");
+  const it = _items.find(x => String(x.id) === String(id));
+  if (!go || !it) return;
+  go.disabled = true; go.textContent = "회전 중…";
+  try {
+    const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), it.path);
+    const buf = await (await fetch(url, { cache: "no-store" })).arrayBuffer();
+    const { rotatePdf } = await import("../vendor/pdflib/pdf-tools.js");
+    const out = await rotatePdf(buf, deg);
+    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const fd = new FormData();
+    fd.append("file", new Blob([out], { type: "application/pdf" }), `${baseName}_회전.pdf`);
+    fd.append("filename", `${baseName}_회전.pdf`);
+    fd.append("near_id", String(it.id));
+    const j = await (await fetch("/api/main/save-upload", { method: "POST", body: fd })).json();
+    document.getElementById("dl-pdf")?.remove();
+    _toast(j && j.ok ? `${deg}° 회전했어요 · ${j.name}` : "회전 실패");
+    if (j && j.ok) _reloadDocs();
+  } catch (err) {
+    console.warn("[doclist] pdf rotate failed", err);
+    go.disabled = false; go.textContent = "회전";
+    _toast("회전 실패 — PDF가 손상됐을 수 있어요");
   }
 }
 

@@ -411,6 +411,13 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   color: var(--rail-text); border-radius: 8px; cursor: pointer; font-size: 13px;
 }
 .dl-q.on { background: #5558D9; color: #fff; border-color: #5558D9; }
+/* 나누기 페이지 범위 입력 */
+.dl-pdf-range {
+  flex: 1 1 auto; margin-left: 8px; padding: 6px 11px; border-radius: 8px;
+  border: 1px solid var(--rail-border); background: var(--rail-hover-bg);
+  color: var(--rail-text); font-size: 13px; min-width: 0;
+}
+.dl-pdf-range:focus { outline: none; border-color: #5558D9; }
 /* PDF 합치기/압축 모달 */
 .dl-pdf {
   position: fixed; inset: 0; z-index: 1300; background: rgba(0,0,0,0.55);
@@ -579,6 +586,14 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   transition: background .12s ease;
 }
 .dl-pv-close:hover, .dl-pv-dl:hover { background: var(--rail-hover-bg); }
+/* 🆕 2026-06-18 PDF 풀스크린 헤더 도구 버튼(압축/나누기/회전) — 텍스트+아이콘, 칩 형태. */
+.dl-pv-tool {
+  flex: 0 0 auto; height: 32px; padding: 0 11px; border: 1px solid var(--rail-border);
+  background: transparent; color: var(--rail-text); cursor: pointer;
+  border-radius: 8px; font-size: 12.5px; font-weight: 600; margin-left: 6px;
+  transition: background .12s ease;
+}
+.dl-pv-tool:hover { background: var(--rail-hover-bg); }
 .dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
 /* 🔴 2026-06-18 문서 미리보기 = _드래그 선택·복사 허용_ (사용자: "그림처럼 보기만 말고 복사까지").
    허브 전역/WebView2 기본이 막을 수 있어 미리보기 콘텐츠엔 명시적으로 text 선택 강제. */
