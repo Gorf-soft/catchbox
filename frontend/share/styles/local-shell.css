@@ -395,7 +395,23 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   background: #5558D9; color: #fff; transition: background .14s ease;
 }
 .dl-pdftool:hover { background: #6A6DE6; }
-/* PDF 합치기 모달 */
+/* 압축 버튼 = 보조(아웃라인) — 합치기(솔리드)와 구분. */
+.dl-pdftool.dl-pdfzip {
+  background: transparent; color: var(--rail-text);
+  border: 1px solid var(--rail-border);
+}
+.dl-pdftool.dl-pdfzip:hover { background: var(--rail-hover-bg); }
+/* 압축 화질 선택 */
+.dl-pdf-q {
+  display: flex; align-items: center; gap: 6px; padding: 10px 18px 2px;
+  font-size: 13px; color: var(--rail-sub);
+}
+.dl-q {
+  padding: 6px 14px; border: 1px solid var(--rail-border); background: transparent;
+  color: var(--rail-text); border-radius: 8px; cursor: pointer; font-size: 13px;
+}
+.dl-q.on { background: #5558D9; color: #fff; border-color: #5558D9; }
+/* PDF 합치기/압축 모달 */
 .dl-pdf {
   position: fixed; inset: 0; z-index: 1300; background: rgba(0,0,0,0.55);
   display: flex; align-items: center; justify-content: center;

@@ -204,9 +204,11 @@ function _render() {
       </select>
       <button class="dl-sort-dir" type="button" aria-label="정렬 방향" title="${dirTitle}">${_sortDir === "desc" ? "↓" : "↑"}</button>
     </div>`;
-  // 🆕 2026-06-18 PDF 합치기 도구 버튼 — 라이브러리에 PDF 가 2개 이상일 때만 노출(검색량 최대어).
+  // 🆕 2026-06-18 PDF 도구 버튼 — 합치기(2개+)·압축(1개+). 검색량 최대 클러스터.
   const pdfCount = audioMode ? 0 : _items.filter(it => _ext(it.filename) === "pdf").length;
-  const pdfTool = pdfCount >= 2 ? `<button class="dl-pdftool" type="button" title="PDF 여러 개를 하나로 합치기">🔗 PDF 합치기</button>` : "";
+  const pdfTool =
+    (pdfCount >= 2 ? `<button class="dl-pdftool" type="button" title="PDF 여러 개를 하나로 합치기">🔗 PDF 합치기</button>` : "") +
+    (pdfCount >= 1 ? `<button class="dl-pdftool dl-pdfzip" type="button" title="PDF 용량 줄이기 (스캔본·사진 PDF에 효과적)">🗜 PDF 압축</button>` : "");
   _container.innerHTML = `
     <div class="dl-view">
       <div class="dl-toolbar">
@@ -260,8 +262,10 @@ function _bindShell() {
     dirBtn.title = _sortDir === "desc" ? "내림차순" : "오름차순";
     _renderList();
   });
-  const pdfBtn = _container.querySelector(".dl-pdftool");
+  const pdfBtn = _container.querySelector(".dl-pdftool:not(.dl-pdfzip)");
   if (pdfBtn) pdfBtn.addEventListener("click", _openPdfMerge);
+  const pdfZipBtn = _container.querySelector(".dl-pdfzip");
+  if (pdfZipBtn) pdfZipBtn.addEventListener("click", _openPdfCompress);
   const search = _container.querySelector(".dl-search");
   if (search) search.addEventListener("input", (e) => {
     _q = e.target.value;   // 전체가 이미 로드돼 있으므로 즉석 필터만.
@@ -606,6 +610,111 @@ async function _doMerge() {
     console.warn("[doclist] pdf merge failed", err);
     go.disabled = false; go.textContent = "합치기";
     _toast("합치기 실패 — PDF가 손상됐을 수 있어요");
+  }
+}
+
+// 🆕 2026-06-18 PDF 압축 — pdf.js 렌더 → JPEG 재인코딩 → pdf-lib 재조립(래스터화·로컬).
+let _zipSel = null;       // 선택한 PDF id (단일)
+let _zipQ = "mid";        // low | mid | high
+
+function _openPdfCompress() {
+  document.getElementById("dl-pdf")?.remove();
+  _zipSel = null; _zipQ = "mid";
+  const ov = document.createElement("div");
+  ov.className = "dl-pdf"; ov.id = "dl-pdf";
+  ov.innerHTML = `
+    <div class="dl-pdf-card">
+      <div class="dl-pdf-head">
+        <span class="dl-pdf-title">🗜 PDF 압축</span>
+        <button class="dl-pdf-x" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="dl-pdf-sub">용량 줄일 PDF를 고르세요. <b>스캔본·사진 PDF에 효과적</b>이에요.<br>
+        ⚠️ 압축하면 글자가 그림으로 바뀌어 선택·검색은 안 돼요.</div>
+      <div class="dl-pdf-list"></div>
+      <div class="dl-pdf-q">
+        화질
+        <button class="dl-q" data-q="low" type="button">작게</button>
+        <button class="dl-q on" data-q="mid" type="button">중간</button>
+        <button class="dl-q" data-q="high" type="button">선명</button>
+      </div>
+      <div class="dl-pdf-foot">
+        <span class="dl-pdf-count">PDF를 고르세요</span>
+        <button class="dl-pdf-go" type="button" disabled>압축하기</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pdf-x").addEventListener("click", () => ov.remove());
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  ov.querySelectorAll(".dl-q").forEach(b => b.addEventListener("click", () => {
+    _zipQ = b.dataset.q;
+    ov.querySelectorAll(".dl-q").forEach(x => x.classList.toggle("on", x.dataset.q === _zipQ));
+  }));
+  ov.querySelector(".dl-pdf-go").addEventListener("click", _doCompress);
+  _renderZipList();
+}
+
+function _renderZipList() {
+  const listEl = document.querySelector("#dl-pdf .dl-pdf-list");
+  if (!listEl) return;
+  const pdfs = _pdfItems();
+  listEl.innerHTML = pdfs.map(it => `
+      <div class="dl-pdf-row${String(it.id) === String(_zipSel) ? " on" : ""}" data-id="${it.id}">
+        <span class="dl-pdf-ord">${String(it.id) === String(_zipSel) ? "●" : "○"}</span>
+        <span class="dl-pdf-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
+        <span class="dl-pdf-size">${_fmtBytes(it.size)}</span>
+      </div>`).join("") || `<div class="dl-pdf-empty">PDF가 없어요.</div>`;
+  listEl.querySelectorAll(".dl-pdf-row").forEach(row => {
+    row.addEventListener("click", () => {
+      _zipSel = (String(_zipSel) === row.dataset.id) ? null : row.dataset.id;   // 단일 토글
+      _renderZipList();
+    });
+  });
+  const sel = _items.find(x => String(x.id) === String(_zipSel));
+  const cnt = document.querySelector("#dl-pdf .dl-pdf-count");
+  if (cnt) cnt.textContent = sel ? `${sel.filename}` : "PDF를 고르세요";
+  const go = document.querySelector("#dl-pdf .dl-pdf-go");
+  if (go) go.disabled = !_zipSel;
+}
+
+async function _doCompress() {
+  const go = document.querySelector("#dl-pdf .dl-pdf-go");
+  const it = _items.find(x => String(x.id) === String(_zipSel));
+  if (!go || !it) return;
+  go.disabled = true; go.textContent = "압축 중…";
+  try {
+    const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), it.path);
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error("fetch " + resp.status);
+    const buf = await resp.arrayBuffer();
+    const origSize = buf.byteLength;
+    const { compressPdf, COMPRESS_PRESETS } = await import("../vendor/pdflib/pdf-tools.js");
+    const preset = COMPRESS_PRESETS[_zipQ] || COMPRESS_PRESETS.mid;
+    const out = await compressPdf(buf, {
+      scale: preset.scale, quality: preset.quality,
+      onProgress: (i, n) => { if (go) go.textContent = `압축 중… ${i}/${n}`; },
+    });
+    const newSize = out.byteLength;
+    // 효과 없음(글자 PDF) — 오히려 커지면 원본 유지 안내.
+    if (newSize >= origSize * 0.95) {
+      document.getElementById("dl-pdf")?.remove();
+      _toast(`별로 안 줄어요 (${_fmtBytes(origSize)}→${_fmtBytes(newSize)}) — 글자 위주 PDF라 효과가 적어요`);
+      return;
+    }
+    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const fd = new FormData();
+    fd.append("file", new Blob([out], { type: "application/pdf" }), baseName + "_압축.pdf");
+    fd.append("filename", baseName + "_압축.pdf");
+    const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
+    const j = await r.json();
+    document.getElementById("dl-pdf")?.remove();
+    const pct = Math.round((1 - newSize / origSize) * 100);
+    _toast(j && j.ok
+      ? `압축 완료 · ${_fmtBytes(origSize)} → ${_fmtBytes(newSize)} (${pct}%↓) · 다운로드 폴더`
+      : "압축 실패");
+  } catch (err) {
+    console.warn("[doclist] pdf compress failed", err);
+    go.disabled = false; go.textContent = "압축하기";
+    _toast("압축 실패 — PDF가 손상됐거나 암호가 걸렸을 수 있어요");
   }
 }
 
