@@ -619,8 +619,11 @@ async function _doMerge() {
     //   🔴 near_id=1번 PDF → 그 _원본 폴더_ 에 저장 → 감시폴더라 바로 문서 목록에 뜸(NEW 배지).
     const fd = new FormData();
     const blob = new Blob([out], { type: "application/pdf" });
-    fd.append("file", blob, "합본.pdf");
-    fd.append("filename", "합본.pdf");
+    // 🔴 2026-06-18: 결과명 = _1번 PDF 원본이름_catchbox.pdf (옛 '합본.pdf' 는 여러 개면 구분 불가).
+    const firstIt = _items.find(x => String(x.id) === String(_mergeOrder[0]));
+    const outName = ((firstIt && firstIt.filename) || "문서.pdf").replace(/\.pdf$/i, "") + "_catchbox.pdf";
+    fd.append("file", blob, outName);
+    fd.append("filename", outName);
     fd.append("near_id", String(_mergeOrder[0]));
     const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
     const j = await r.json();
@@ -731,10 +734,10 @@ async function _doCompress() {
       _toast(`별로 안 줄어요 (${_fmtBytes(origSize)}→${_fmtBytes(newSize)}) — 글자 위주 PDF라 효과가 적어요`);
       return;
     }
-    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "") + "_catchbox.pdf";
     const fd = new FormData();
-    fd.append("file", new Blob([out], { type: "application/pdf" }), baseName + "_압축.pdf");
-    fd.append("filename", baseName + "_압축.pdf");
+    fd.append("file", new Blob([out], { type: "application/pdf" }), baseName);
+    fd.append("filename", baseName);
     fd.append("near_id", String(it.id));   // 🔴 원본 PDF 폴더에 저장 → 바로 문서 목록에 뜸(NEW)
     const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
     const j = await r.json();
@@ -829,10 +832,10 @@ async function _doSplit(id, rangeStr) {
     const pages = parsePageRanges(rangeStr, max);
     if (!pages.length) { go.disabled = false; go.textContent = "나누기"; _toast(`1~${max} 사이 페이지를 적어주세요`); return; }
     const out = await extractPages(buf, pages);
-    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const outName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "") + "_catchbox.pdf";
     const fd = new FormData();
-    fd.append("file", new Blob([out], { type: "application/pdf" }), `${baseName}_p${pages[0]}-${pages[pages.length - 1]}.pdf`);
-    fd.append("filename", `${baseName}_${pages.length}쪽.pdf`);
+    fd.append("file", new Blob([out], { type: "application/pdf" }), outName);
+    fd.append("filename", outName);
     fd.append("near_id", String(it.id));
     const j = await (await fetch("/api/main/save-upload", { method: "POST", body: fd })).json();
     document.getElementById("dl-pdf")?.remove();
@@ -899,10 +902,10 @@ async function _doRotate(id, deg) {
     const buf = await (await fetch(url, { cache: "no-store" })).arrayBuffer();
     const { rotatePdf } = await import("../vendor/pdflib/pdf-tools.js");
     const out = await rotatePdf(buf, deg);
-    const baseName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const outName = (it.filename || "문서.pdf").replace(/\.pdf$/i, "") + "_catchbox.pdf";
     const fd = new FormData();
-    fd.append("file", new Blob([out], { type: "application/pdf" }), `${baseName}_회전.pdf`);
-    fd.append("filename", `${baseName}_회전.pdf`);
+    fd.append("file", new Blob([out], { type: "application/pdf" }), outName);
+    fd.append("filename", outName);
     fd.append("near_id", String(it.id));
     const j = await (await fetch("/api/main/save-upload", { method: "POST", body: fd })).json();
     document.getElementById("dl-pdf")?.remove();
