@@ -27,6 +27,21 @@ _THUMB_PREWARM_LOCK = threading.Lock()
 #   이미지 PIL 썸네일은 풀워커 유지(빠름). 클립 인코딩은 run_preview_pregen 에서 별도 직렬(=1).
 _VIDEO_FFMPEG_SEM = threading.Semaphore(2)
 
+# 🔴 2026-06-18 굽기 워커 스레드를 _BELOW_NORMAL_ 로 (1회/스레드) — PIL 디코드/인코딩이 UI·FastAPI
+#   서버 스레드(NORMAL)에 CPU 를 양보 → 굽는 중에도 앱·PC 가 안 버벅임. (Windows SetThreadPriority)
+import ctypes as _ctypes
+import threading as _threading_tls
+_tls = _threading_tls.local()
+def _lower_this_thread():
+    if getattr(_tls, "lowered", False):
+        return
+    _tls.lowered = True
+    try:
+        k = _ctypes.windll.kernel32
+        k.SetThreadPriority(k.GetCurrentThread(), -1)   # THREAD_PRIORITY_BELOW_NORMAL = -1
+    except Exception:
+        pass
+
 
 def _connected_drive_roots(hub_index) -> set:
     """현재 _연결된_ 소스 드라이브 루트 집합(대문자, 예 {'C:\\','D:\\'}). 새 외장하드 감지용."""
@@ -150,11 +165,14 @@ def _worker_count(hub_index=None) -> int:
                         known_ssd = True
             except Exception:
                 pass
+        # 🔴 2026-06-18 (사용자: "12워커=못쓸지경, PC 먹통"): _속도보다 PC 양보 우선_ 으로 전면 감축.
+        #   옛 SSD 12워커는 16코어 CPU 65%·메모리 1.8GB(동시 대형 디코드)로 앱 자체가 버벅였음.
+        #   워커 자체도 아래 _lower_this_thread()로 BELOW_NORMAL → UI/서버 스레드에 양보.
         if spinning:
-            return max(2, min(cpu - 2, 4))     # 스피닝 HDD 있음 → 보수적(thrash 방지)
+            return 2                            # 스피닝 HDD = thrash 방지 + 양보
         if known_ssd:
-            return max(4, min(cpu - 2, 12))    # 전부 SSD → CPU 적극 활용(16코어=12워커, ~3배)
-        return max(2, min(cpu - 2, 4))         # 불명 → 옛 보수값(안전)
+            return max(2, min(cpu // 4, 4))     # SSD: 16코어=4 (옛 12 → 4, PC 양보)
+        return 2                                # 불명 = 보수적
     except Exception:
         return 2
 
@@ -263,6 +281,7 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     def _gen(it):
         """워커 스레드 — 한 항목 굽기. 반환 1=생성, 0=스킵/실패, -1=원본 도달불가(총량서 제외).
         (PIL/ffmpeg 가 GIL 풀어 멀티코어 효과)"""
+        _lower_this_thread()   # 🔴 이 워커 스레드 = BELOW_NORMAL (UI/서버 양보)
         try:
             abs_path = Path(it["path"])
             if not abs_path.is_file():
