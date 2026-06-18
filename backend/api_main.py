@@ -1795,6 +1795,44 @@ async def main_download(request: Request, id: int = Body(..., embed=True)):
     return {"ok": True, "name": dst.name, "path": str(dst)}
 
 
+@router.post("/main/save-upload")
+async def main_save_upload(request: Request):
+    """🔴 2026-06-18: 클라이언트가 _생성_ 한 바이트(PDF 합치기/분할 결과 등)를 Downloads 로 저장.
+    multipart(file + filename). 동명은 ' (n)'. PC 주인 전용(게스트 도달 불가)."""
+    try:
+        form = await request.form()
+        up = form.get("file")
+        fname = (form.get("filename") or getattr(up, "filename", None) or "catchbox.bin")
+        if up is None:
+            return JSONResponse({"ok": False, "error": "no_file"}, status_code=400)
+        data = await up.read()
+    except Exception as e:
+        logger.warning("[main] save-upload read failed: %s", e)
+        return JSONResponse({"ok": False, "error": "read_failed"}, status_code=400)
+    # 파일명 위생(경로 분리·금지문자 제거) — 사용자 입력 신뢰 안 함.
+    import re as _re
+    fname = _re.sub(r'[\\/:*?"<>|]', "_", str(fname)).strip() or "catchbox.bin"
+    fname = Path(fname).name
+    downloads = Path.home() / "Downloads"
+    try:
+        downloads.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        downloads = Path.home()
+    dst = downloads / fname
+    if dst.exists():
+        stem, suf = dst.stem, dst.suffix
+        n = 1
+        while (downloads / f"{stem} ({n}){suf}").exists():
+            n += 1
+        dst = downloads / f"{stem} ({n}){suf}"
+    try:
+        await asyncio.to_thread(dst.write_bytes, data)
+    except Exception as e:
+        logger.warning("[main] save-upload write failed: %s", e)
+        return JSONResponse({"ok": False, "error": "write_failed"}, status_code=500)
+    return {"ok": True, "name": dst.name, "path": str(dst)}
+
+
 @router.post("/main/bulk-download")
 async def main_bulk_download(
     request: Request,

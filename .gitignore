@@ -61,3 +61,4 @@ mpv/
 frontend/share/vendor/rhwp/rhwp_bg.wasm
 frontend/share/vendor/docx/mammoth.browser.min.js
 frontend/share/vendor/xlsx/xlsx.full.min.js
+frontend/share/vendor/pdflib/pdf-lib.min.js

@@ -204,11 +204,15 @@ function _render() {
       </select>
       <button class="dl-sort-dir" type="button" aria-label="정렬 방향" title="${dirTitle}">${_sortDir === "desc" ? "↓" : "↑"}</button>
     </div>`;
+  // 🆕 2026-06-18 PDF 합치기 도구 버튼 — 라이브러리에 PDF 가 2개 이상일 때만 노출(검색량 최대어).
+  const pdfCount = audioMode ? 0 : _items.filter(it => _ext(it.filename) === "pdf").length;
+  const pdfTool = pdfCount >= 2 ? `<button class="dl-pdftool" type="button" title="PDF 여러 개를 하나로 합치기">🔗 PDF 합치기</button>` : "";
   _container.innerHTML = `
     <div class="dl-view">
       <div class="dl-toolbar">
         ${chips || "<span></span>"}
         ${search}
+        ${pdfTool}
         ${sortCtl}
       </div>
       <div class="dl-list"></div>
@@ -256,6 +260,8 @@ function _bindShell() {
     dirBtn.title = _sortDir === "desc" ? "내림차순" : "오름차순";
     _renderList();
   });
+  const pdfBtn = _container.querySelector(".dl-pdftool");
+  if (pdfBtn) pdfBtn.addEventListener("click", _openPdfMerge);
   const search = _container.querySelector(".dl-search");
   if (search) search.addEventListener("input", (e) => {
     _q = e.target.value;   // 전체가 이미 로드돼 있으므로 즉석 필터만.
@@ -499,6 +505,110 @@ async function _openOfficePreview(item, kind) {
   }
 }
 
+// 🆕 2026-06-18 PDF 합치기 — pdf-lib(로컬). 선택 순서대로 합본 → Downloads 저장. (검색량 최대어 76k)
+let _mergeOrder = [];   // 선택된 PDF id (선택/정렬 순서)
+function _pdfItems() { return _sorted(_items.filter(it => _ext(it.filename) === "pdf")); }
+
+function _openPdfMerge() {
+  document.getElementById("dl-pdf")?.remove();
+  _mergeOrder = [];
+  const ov = document.createElement("div");
+  ov.className = "dl-pdf"; ov.id = "dl-pdf";
+  ov.innerHTML = `
+    <div class="dl-pdf-card">
+      <div class="dl-pdf-head">
+        <span class="dl-pdf-title">🔗 PDF 합치기</span>
+        <button class="dl-pdf-x" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="dl-pdf-sub">합칠 PDF를 <b>순서대로</b> 클릭하세요. 위/아래로 순서를 바꿀 수 있어요.</div>
+      <div class="dl-pdf-list"></div>
+      <div class="dl-pdf-foot">
+        <span class="dl-pdf-count">0개 선택</span>
+        <button class="dl-pdf-go" type="button" disabled>합치기</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pdf-x").addEventListener("click", () => ov.remove());
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  ov.querySelector(".dl-pdf-go").addEventListener("click", _doMerge);
+  _renderMergeList();
+}
+
+function _renderMergeList() {
+  const listEl = document.querySelector("#dl-pdf .dl-pdf-list");
+  if (!listEl) return;
+  const pdfs = _pdfItems();
+  listEl.innerHTML = pdfs.map(it => {
+    const pos = _mergeOrder.indexOf(String(it.id));
+    const on = pos >= 0;
+    return `
+      <div class="dl-pdf-row${on ? " on" : ""}" data-id="${it.id}">
+        <span class="dl-pdf-ord">${on ? (pos + 1) : ""}</span>
+        <span class="dl-pdf-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
+        <span class="dl-pdf-size">${_fmtBytes(it.size)}</span>
+        <span class="dl-pdf-mv">
+          <button class="dl-pdf-up" data-act="up" title="위로"${on && pos > 0 ? "" : " disabled"}>↑</button>
+          <button class="dl-pdf-dn" data-act="dn" title="아래로"${on && pos >= 0 && pos < _mergeOrder.length - 1 ? "" : " disabled"}>↓</button>
+        </span>
+      </div>`;
+  }).join("") || `<div class="dl-pdf-empty">PDF가 없어요.</div>`;
+  // 행 클릭 = 선택 토글 / ↑↓ = 순서 변경
+  listEl.querySelectorAll(".dl-pdf-row").forEach(row => {
+    const id = row.dataset.id;
+    row.addEventListener("click", (e) => {
+      const act = e.target.dataset.act;
+      if (act === "up" || act === "dn") {
+        e.stopPropagation();
+        const i = _mergeOrder.indexOf(id);
+        if (i < 0) return;
+        const j = act === "up" ? i - 1 : i + 1;
+        if (j < 0 || j >= _mergeOrder.length) return;
+        [_mergeOrder[i], _mergeOrder[j]] = [_mergeOrder[j], _mergeOrder[i]];
+      } else {
+        const i = _mergeOrder.indexOf(id);
+        if (i >= 0) _mergeOrder.splice(i, 1); else _mergeOrder.push(id);
+      }
+      _renderMergeList();
+    });
+  });
+  const cnt = document.querySelector("#dl-pdf .dl-pdf-count");
+  if (cnt) cnt.textContent = `${_mergeOrder.length}개 선택`;
+  const go = document.querySelector("#dl-pdf .dl-pdf-go");
+  if (go) go.disabled = _mergeOrder.length < 2;
+}
+
+async function _doMerge() {
+  const go = document.querySelector("#dl-pdf .dl-pdf-go");
+  if (!go || _mergeOrder.length < 2) return;
+  go.disabled = true; go.textContent = "합치는 중…";
+  try {
+    const buffers = [];
+    for (const id of _mergeOrder) {
+      const it = _items.find(x => String(x.id) === String(id));
+      if (!it) continue;
+      const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), it.path);
+      const resp = await fetch(url, { cache: "no-store" });
+      if (!resp.ok) throw new Error("fetch " + resp.status);
+      buffers.push(await resp.arrayBuffer());
+    }
+    const { mergePdfs } = await import("../vendor/pdflib/pdf-tools.js");
+    const out = await mergePdfs(buffers);
+    // 저장: 백엔드 save-upload(WebView2 가 <a download> 무시하므로 PC 백엔드가 직접 씀).
+    const fd = new FormData();
+    const blob = new Blob([out], { type: "application/pdf" });
+    fd.append("file", blob, "합본.pdf");
+    fd.append("filename", "합본.pdf");
+    const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
+    const j = await r.json();
+    document.getElementById("dl-pdf")?.remove();
+    _toast(j && j.ok ? `합쳤어요 · ${j.name} (다운로드 폴더)` : "합치기 실패");
+  } catch (err) {
+    console.warn("[doclist] pdf merge failed", err);
+    go.disabled = false; go.textContent = "합치기";
+    _toast("합치기 실패 — PDF가 손상됐을 수 있어요");
+  }
+}
+
 // ⋯ 더보기: 다운로드 / 원본 위치 열기
 function _openMore(item, anchorEl) {
   document.getElementById("dl-more-menu")?.remove();
@@ -567,6 +677,7 @@ export const docListView = {
     _playingId = null;
     _closePreview();
     document.getElementById("dl-more-menu")?.remove();
+    document.getElementById("dl-pdf")?.remove();
     if (_container) { _container.innerHTML = ""; _container = null; }
     _state = null; _items = [];
   },
