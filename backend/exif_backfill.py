@@ -1352,6 +1352,12 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
                 if pregen_stopped():
                     break
                 time.sleep(1.0)
+            # 🔴 2026-06-18 idle-gate _부활_ (사용자: 클립 ffmpeg 가 PC 먹통) — 활동 중이면 대기,
+            #   유휴일 때만 클립 인코딩. 사용자가 만지면 멈춤 = 항상 빠른 체험.
+            while idle_check and not idle_check():
+                if pregen_stopped():
+                    break
+                time.sleep(0.8)
             if pregen_stopped():
                 break
             # 백프레셔: in-flight ≤ N

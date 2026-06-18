@@ -564,6 +564,37 @@ try { window.cbxConfirm = (opts) => _confirmDialog(opts || {}); } catch (_) {}
 // 사이드바 수량 배지·여유공간 갱신 (음악 삭제 등 인덱스 변경 후).
 try { window.cbxRefreshStorage = () => _refreshStorageWidget(); } catch (_) {}
 
+// 🆕 2026-06-18 메뉴명 옆 굽기 스피너 — EXIF/prewarm 동작 중 표시, 끝나면 사라짐(=쾌적 신호).
+//   🔴 사용자 활동 중(최근 2.5s)엔 굽기가 멈추므로 스피너도 숨김 → "체험할 땐 늘 빠른(완료) 상태".
+let _navSpinTimer = null;
+let _lastActive = 0;
+function _markActive() { _lastActive = Date.now(); }
+async function _navSpinTick() {
+  let st = null;
+  try { st = await apiClient.getIndexStatus(); } catch (_) {}
+  const stages = (st && st.stages) || [];
+  const on = (id) => { const s = stages.find(x => x.id === id); return !!(s && s.working); };
+  // 카테고리 ← 단계 매핑 (av=영상+음악 합쳐짐 / thumb=사진+영상 공용 / preview=영상클립).
+  const cat = {
+    photo: on("photo") || on("place") || on("thumb"),
+    video: on("av") || on("preview") || on("thumb"),
+    audio: on("av"),
+    doc: false,   // 문서는 굽기 없음
+  };
+  const busyUser = (Date.now() - _lastActive) < 2500;   // 사용자 활동 중 = 굽기 멈춤 → 숨김
+  for (const id of ["photo", "video", "audio", "doc"]) {
+    const el = document.querySelector(`.cbx-nav-spin[data-spin-id="${id}"]`);
+    if (el) el.hidden = busyUser ? true : !cat[id];
+  }
+}
+function _startNavSpin() {
+  if (_navSpinTimer) return;
+  ["pointerdown", "wheel", "keydown"].forEach(e => window.addEventListener(e, _markActive, { passive: true }));
+  _navSpinTick();
+  _navSpinTimer = setInterval(_navSpinTick, 2500);   // 로컬 COUNT 쿼리라 가벼움
+}
+try { window.cbxStartNavSpin = () => _startNavSpin(); } catch (_) {}
+
 // 🔴 채팅(iframe) HEVC 영상 → 부모 허브가 mpv 풀스크린 뷰어로 재생(WebView2 HEVC 불가 대응). 2026-06-07
 //   단일 item 만 넘김(params.items) → _gridState 안 건드림. 닫으면 채팅으로 복귀.
 try {
@@ -693,6 +724,9 @@ function _navItem({ id, ico, label, soon }) {
   const popout = (id === "chat");
   btn.innerHTML =
     `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>` +
+    // 🆕 2026-06-18: 굽기(EXIF/prewarm) 동작 중 스피너 — 끝나면 사라짐(=쾌적 신호). 사용자 활동 중엔
+    //   굽기가 멈추므로 스피너도 숨김 → 체험할 땐 늘 '완료' 상태로 보임.
+    (countable ? `<span class="cbx-nav-spin" data-spin-id="${id}" hidden></span>` : "") +
     (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "") +
     (popout ? `<span class="cbx-nav-popout" role="button" tabindex="-1" aria-label="새 창으로 빼기" title="새 창으로 — 채팅만 띄우고 본체는 트레이로">⧉</span>` : "");
   if (popout) {
@@ -894,6 +928,7 @@ export function installLocalShell() {
   aside.append(brand, nav, spacer, bottom);
   document.body.appendChild(aside);
   _refreshStorageWidget();   // 여유공간 비동기 로드
+  _startNavSpin();           // 🆕 메뉴명 옆 굽기 스피너 폴링 시작
 
   // ── 이벤트 ──
   collapseBtn.addEventListener("click", () => {

@@ -346,10 +346,15 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 time.sleep(1.0)
             if stop_check and stop_check():
                 break
-            # 🔴 2026-06-17: 활동 중 멈춤(idle-gate) _완전 제거_ (사용자 결정) — 항상 풀 N 워커로 굽기.
-            #   SSD+16코어라 풀스피드여도 유튜브·하드·감상 멀쩡(사용자 실측, CPU 80%). 소극적 idle-gate가
-            #   속도만 깎고 이득 없어 폐기. (idle_check 인자는 호환 위해 남기되 미사용. 전송 중 대기는 위에서
-            #   유지 — 그땐 사용자가 폰 업로드를 기다리는 중이라 그건 양보해야 함.)
+            # 🔴 2026-06-18 idle-gate _부활_ (사용자: "사용자 사용중엔 굽기 멈춰, 유휴일 때만"):
+            #   활동 중(idle_check()=False)이면 _새 제출 중단·대기_ → 사용자가 만지면 prewarm 멈춤 =
+            #   _항상 빠른 체험_. 손 떼고 유휴 되면 재개(백그라운드 굽기). in-flight 는 마저 끝남(꼬리 ≤N).
+            while idle_check and not idle_check():
+                if (stop_check and stop_check()) or (restart_check and restart_check()):
+                    break
+                time.sleep(0.8)
+            if (stop_check and stop_check()) or (restart_check and restart_check()):
+                break
             # 백프레셔: in-flight ≤ N 유지
             while len(inflight) >= N:
                 done, inflight = _cf.wait(inflight, return_when=_cf.FIRST_COMPLETED)

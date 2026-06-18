@@ -783,8 +783,16 @@ function _layoutOpts(containerWidth) {
   };
 }
 // 스켈레톤 항목/사진객체 → justifiedLayout 입력(없으면 4:3).
+// 🔴 2026-06-18 (사용자): 가로로 긴 이미지(파노라마·와이드 캡쳐)가 한 줄을 꽉 채워 늘어지는 것 방지.
+//   격자 셀 _비율만_ 클램프(이미지는 object-fit:cover 로 채워 가운데만 보임) → 풀스크린에선 원본 비율.
+const _GRID_MAX_AR = 2.4;   // 가로:세로 최대 2.4:1 (그 이상은 캡)
+const _GRID_MIN_AR = 0.5;   // 세로:가로 최대 1:2 (그 이상 세로면 캡)
 function _dimsOf(p) {
-  return (p && p.width && p.height) ? { width: p.width, height: p.height } : { aspectRatio: 4 / 3 };
+  if (!(p && p.width && p.height)) return { aspectRatio: 4 / 3 };
+  const ar = p.width / p.height;
+  if (ar > _GRID_MAX_AR) return { width: _GRID_MAX_AR, height: 1 };
+  if (ar < _GRID_MIN_AR) return { width: _GRID_MIN_AR, height: 1 };
+  return { width: p.width, height: p.height };
 }
 
 // ── justified-layout 적용 ─────────────────────────────────────
