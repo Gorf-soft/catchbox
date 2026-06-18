@@ -116,7 +116,7 @@ def _place_key(lat, lon):
 class HubIndex:
     """v1 로컬 허브 메타 인덱스. Thread-safe (단일 Lock + per-op connection)."""
 
-    SCHEMA_VERSION = 20
+    SCHEMA_VERSION = 21
 
     def __init__(self, data_dir):
         """data_dir = 앱의 data/ 디렉토리 (state.data_dir 와 동일 규칙).
@@ -174,6 +174,7 @@ class HubIndex:
                     is_hidden   INTEGER NOT NULL DEFAULT 0,    -- 🗑 삭제함 (숨김, 파일 불변)
                     hidden_at   INTEGER,                  -- 숨긴 시각 → 30일 뒤 인덱스에서만 제거
                     exif_scanned INTEGER NOT NULL DEFAULT 0,  -- EXIF 1회 처리 마커 (재읽기 방지, DB 캐시)
+                    scan_attempts INTEGER NOT NULL DEFAULT 0,  -- width=NULL 재시도 횟수(영구실패 무한재큐 방지, v21)
                     gps_lat     REAL,                     -- EXIF GPS 위도 (장소 기능 Phase2 용 미리 확보)
                     gps_lon     REAL,                     -- EXIF GPS 경도
                     cam_make    TEXT,                     -- 촬영장비 제조사 (예: Apple/samsung)
@@ -497,6 +498,14 @@ class HubIndex:
                 logger.info("hub_index v20: reset %s gif/webp/png for is_animated re-scan", n)
             except Exception as e:
                 logger.debug("hub_index migrate v20 reset skip: %s", e)
+        if from_version < 21:
+            # 2026-06-18: width=NULL 사진 재시도 _횟수_ 영속 카운터. 매 부팅 requeue 가 _영구 실패_
+            #   사진(손상·비이미지)을 무한히 되돌려 exif backfill 이 매번 폭주하던 버그(progress 18,750)
+            #   방지 — 몇 번 시도 후 포기(마킹 유지). 일시적 실패(복사중·OneDrive)는 그 횟수 내 회복.
+            try:
+                c.execute("ALTER TABLE items ADD COLUMN scan_attempts INTEGER NOT NULL DEFAULT 0")
+            except Exception as e:
+                logger.debug("hub_index migrate v21 add scan_attempts skip: %s", e)
         return
 
     # ── 출처(소스) ───────────────────────────────────────────
@@ -913,15 +922,21 @@ class HubIndex:
             ).fetchone()
             return int(row["n"]) if row else 0
 
+    _REQUEUE_MAX_ATTEMPTS = 3   # 🔴 2026-06-18: 영구 실패 사진은 3회까지만 재시도 후 포기.
+
     def requeue_failed_image_scans(self) -> int:
         """🔴 2026-06-17: EXIF 가 _못 읽어_(width NULL) exif_scanned=1 로 굳은 _사진_ 을 재큐(=0).
         일시적 실패(OneDrive 미동기화·대용량 GIF 복사 중 스캔 등)가 영구 고착돼 움짤 배지·치수·썸네일이
         영영 안 붙던 버그(giphy.gif 사건). 부팅 시 1회 호출 → 백필이 다시 시도(이제 읽히면 성공).
-        손상 파일은 백필의 바운드 재시도가 캡 후 다시 마킹(무한루프 방지). 반환 = 재큐된 행 수."""
+        🔴 2026-06-18 _bound_: scan_attempts < 3 인 것만 재큐 + 재큐 시 카운터++. 영구 실패(손상·비이미지)
+        사진을 _매 부팅 무한 재큐_ → backfill progress 폭주(18,750)·매 실행 반복하던 버그 차단.
+        반환 = 재큐된 행 수."""
         with self._conn() as c:
             cur = c.execute(
-                "UPDATE items SET exif_scanned = 0 "
-                "WHERE type = 'photo' AND COALESCE(exif_scanned, 0) = 1 AND width IS NULL"
+                "UPDATE items SET exif_scanned = 0, scan_attempts = COALESCE(scan_attempts,0) + 1 "
+                "WHERE type = 'photo' AND COALESCE(exif_scanned, 0) = 1 AND width IS NULL "
+                "AND COALESCE(scan_attempts, 0) < ?",
+                (self._REQUEUE_MAX_ATTEMPTS,),
             )
             return cur.rowcount if cur.rowcount is not None else 0
 

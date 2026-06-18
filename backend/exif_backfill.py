@@ -1128,23 +1128,12 @@ def _exif_parallel(hub_index, stop_check, batch, batch_pause, types) -> int:
                 m = extract_audio_meta(Path(it["path"]))
             else:
                 m = extract_meta(Path(it["path"]))
-            # 🔴 2026-06-17: 사진을 _못 읽었으면_(width None) 마킹 _보류_ 하고 재시도. 영구 마킹하면
-            #   움짤 배지·치수·썸네일이 영영 안 붙음(13MB giphy.gif 가 _복사 중_ 스캔돼 못 읽힌 사건).
-            #   ① OneDrive 미동기화/부재 = 무조건 보류(접근이 하이드레이션 유발 → 다음에 성공).
-            #   ② 로컬에 있는데 못 읽음(복사 중 등 _일시적_) = 캡까지 보류 재시도(배치 0.4s 간격이 복사
-            #      완료 시간 확보). 캡 초과 = 손상으로 간주, 마킹(무한루프 방지).
-            if t not in ("video", "audio") and m.get("width") is None:
-                _p = Path(it["path"])
-                if _file_offline_or_missing(_p):
-                    return   # ① 미동기화/부재 — 보류
-                if _p.is_file():
-                    _n = _IMG_READ_RETRY.get(it["id"], 0) + 1
-                    _IMG_READ_RETRY[it["id"]] = _n
-                    if _n <= _IMG_READ_RETRY_CAP:
-                        return   # ② 일시적 실패 추정 — 재시도
-                    # 캡 초과 → 손상 간주, 아래서 마킹
+            # 🔴 2026-06-18: width=None(못 읽음)이어도 _이번 런에선 무조건 1회 마킹_.
+            #   옛 '마킹 보류 후 재시도'는 같은 항목이 매 배치 재조회돼 _런 내 무한/폭주_(특히 OneDrive
+            #   오프라인 파일은 CAP 도 없어 무한 루프 → progress 18,750·"멈추지 않고 증가")의 원인이었음.
+            #   일시적 실패(복사중·OneDrive 미동기)는 부팅마다 requeue_failed_image_scans 가 _최대 3회_
+            #   재시도(width NULL + scan_attempts<3, bound) → 그 안에 회복. 영구 실패는 3회 후 포기.
             hub_index.set_exif(it["id"], **m)
-            _IMG_READ_RETRY.pop(it["id"], None)   # 성공/마킹 → 카운터 정리
         except Exception:
             try:
                 hub_index.set_exif(it["id"])   # 실패해도 마커 → 무한 재시도 방지
