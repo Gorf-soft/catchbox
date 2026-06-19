@@ -137,6 +137,32 @@ document.addEventListener("click", (e) => {
   _onSecCheck(btn);
 }, true);
 
+// 🔵 2026-06-19 공유박스 전체 다운로드 — /api/box/{key}/zip.
+//   🔴 HTTP(직결 IP)에서 zip 을 <a href> 로 받으면 크롬이 '안전하지 않은 다운로드' 차단 →
+//   mobile.js 채팅 zip 과 동일하게 fetch→blob→createObjectURL 로 받아 회피(blob=안전 컨텍스트).
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest(".gv-dlall");
+  if (!b || b.classList.contains("busy")) return;
+  e.preventDefault();
+  const m = location.pathname.match(/\/box\/([^/?#]+)/);
+  if (!m) return;
+  b.classList.add("busy");
+  const _t = b.textContent; b.textContent = "압축 준비 중…";
+  const reset = () => { b.classList.remove("busy"); b.textContent = _t; };
+  const fname = (document.querySelector(".gv-folder")?.textContent || "catchbox").trim() || "catchbox";
+  fetch("/api/box/" + m[1] + "/zip", { cache: "no-store" })
+    .then(r => { if (!r.ok) throw new Error("zip " + r.status); return r.blob(); })
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = fname + ".zip";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      reset();
+    })
+    .catch(() => { reset(); alert("다운로드 실패 — 다시 시도해 주세요"); });
+}, true);
+
 // 1x1 투명 GIF — unmount 시 <img> 를 이걸로 덮어써 디코딩 비트맵 즉시 해제(src="" 는 페이지
 //   URL 로 해석돼 헛 요청이 나가므로 데이터 URI 사용). 메뉴 전환 메모리 회수의 핵심 레버.
 const _BLANK_PX = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -342,6 +368,7 @@ function _renderHeader(state) {
       <h1 class="gv-folder">${_esc(folderName)}</h1>
       ${dateRange ? `<div class="gv-date">${_esc(dateRange)}</div>` : ''}
       <a class="gv-badge" href="https://catchbox.co.kr" target="_blank" rel="noopener">⊕ 캐치박스로 공유됨</a>
+      ${document.body.classList.contains("cbx-box") ? `<button class="gv-dlall" type="button">⬇ 전체 다운로드</button>` : ''}
       ${allowUpload ? `<button class="gv-upload" type="button">📤 사진·파일 올리기</button>` : ''}
       ${subs.length > 0 ? `
         <div class="gv-subfolders-chip">

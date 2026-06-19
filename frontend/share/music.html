@@ -4,11 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatchBox 음악</title>
+<script>
+  /* 🌞 허브 테마(localStorage cbx_hub_theme)를 _첫 페인트 전_ 적용 + 허브에서 토글 시 실시간 동기화(storage 이벤트). */
+  (function () {
+    function apply() {
+      try { document.documentElement.dataset.theme = (localStorage.getItem("cbx_hub_theme") === "light") ? "light" : "dark"; } catch (e) {}
+    }
+    apply();
+    window.addEventListener("storage", function (e) { if (e.key === "cbx_hub_theme") apply(); });
+  })();
+</script>
 <style>
   /* 스포티파이식 near-black 다크 존 · 액센트=캐치박스 블루베리 #5558D9 */
   :root { --bg:#121212; --panel:#181818; --surface:#1f1f1f; --line:rgba(255,255,255,0.08);
     --txt:#ffffff; --sub:#b3b3b3; --accent:#5558D9; --accent-hover:#6a6de6;
     --shadow-heavy:0 8px 24px rgba(0,0,0,0.5); }
+  /* 🌞 2026-06-19 라이트 모드 — 허브 테마(localStorage cbx_hub_theme)를 따라감. */
+  html[data-theme="light"] {
+    --bg:#ffffff; --panel:#f4f5f6; --surface:#eef0f2; --line:rgba(0,0,0,0.09);
+    --txt:#1a1a1a; --sub:#6b6b6b; --shadow-heavy:0 8px 24px rgba(0,0,0,0.16); }
+  html[data-theme="light"] .np-art,
+  html[data-theme="light"] .sheet-item img,
+  html[data-theme="light"] .song-art { background:#e2e4e7; }
+  html[data-theme="light"] .sheet { background:#ffffff; }
+  html[data-theme="light"] .volpop { background:#f4f5f6; }
+  html[data-theme="light"] .sheet-head,
+  html[data-theme="light"] .sheet-x:hover,
+  html[data-theme="light"] .sheet-item-name,
+  html[data-theme="light"] .grp-head { color:#1a1a1a; }
+  html[data-theme="light"] .grp-head { box-shadow:inset 0 -1px 0 rgba(0,0,0,0.08); }
+  html[data-theme="light"] .sheet-item:hover,
+  html[data-theme="light"] .song:hover { background:rgba(0,0,0,.05); }
+  html[data-theme="light"] ::-webkit-scrollbar-thumb { background:rgba(0,0,0,.22); }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--txt);
     font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; user-select:none; }
@@ -278,7 +305,12 @@ function markPlaying() {
     if (on) playingRow = r;
   });
   if (playingRow) {
-    try { playingRow.scrollIntoView({ block:"center", behavior:"smooth" }); } catch(e) {}
+    // 🔵 2026-06-19 재생 곡의 _그룹(앨범) 헤더_ 를 맨 위로 → sticky 헤더(컨트롤 아래 라인)가
+    //   _스크롤 위치의 엉뚱한 앨범_ 대신 _재생 중 앨범_ 을 보여줌. (center 스크롤 시 직전 앨범
+    //   헤더가 top:0 에 붙어 잘못 표시되던 버그 fix.)
+    let h = playingRow.previousElementSibling;
+    while (h && !(h.classList && h.classList.contains("grp-head"))) h = h.previousElementSibling;
+    try { (h || playingRow).scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e) {}
   }
 }
 

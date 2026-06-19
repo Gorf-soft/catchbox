@@ -100,6 +100,9 @@ def build():
         ROOT_DIR / "assets" / "chat-steps",
         # 🎨 2026-06-19: 파일유형 카테고리 아이콘 (.ico) — 탐색기 기본앱 구별 (shell_integration).
         ROOT_DIR / "assets" / "filetype_icons",
+        # 📄 2026-06-19: 설정 '약관·개인정보' 팝업이 읽는 정식 문구 (설치파일과 동일 원본).
+        ROOT_DIR / "installer" / "terms.txt",
+        ROOT_DIR / "installer" / "privacy.txt",
         ICON_PATH,
         # 🔴 2026-06-02: 영상 썸네일/변환 — Phase D 라이브 기능 (ffmpeg.exe 필수).
         ROOT_DIR / "ffmpeg" / "bin" / "ffmpeg.exe",
@@ -163,6 +166,9 @@ def build():
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
         # 🎨 2026-06-19: 파일유형 카테고리 아이콘 → 번들 루트 filetype_icons/ (shell_integration _icons_dir).
         f"--add-data={ROOT_DIR / 'assets' / 'filetype_icons'};filetype_icons",
+        # 📄 2026-06-19: 약관/개인정보 원본 → 번들 루트 legal/ (api_main /main/legal 이 읽음).
+        f"--add-data={ROOT_DIR / 'installer' / 'terms.txt'};legal",
+        f"--add-data={ROOT_DIR / 'installer' / 'privacy.txt'};legal",
         # 🔴 2026-06-11: '나에게 보내기' 우측 패널 3단계 안내 이미지 (/assets/chat-steps/*).
         f"--add-data={ROOT_DIR / 'assets' / 'chat-steps'};assets/chat-steps",
         # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite/포스터.

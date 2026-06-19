@@ -114,6 +114,17 @@ function _injectBoxCss() {
     body.cbx-box .gv-upload:hover { filter: brightness(1.08); }
     body.cbx-box .gv-upload:active { filter: brightness(0.94); }
     body.cbx-box .gv-upload:disabled { opacity: .6; cursor: default; }
+    /* 🔵 2026-06-19 전체 다운로드(ZIP) — 올리기와 같은 pill 톤, 같은 줄 정렬. */
+    body.cbx-box .gv-dlall {
+      display: inline-block; vertical-align: middle; margin: 0 4px 14px;
+      padding: 4px 14px; border: 0; border-radius: 999px;
+      font-size: 11px; font-weight: 700; cursor: pointer; color: #0F172A;
+      background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #A78BFA 100%);
+      transition: filter .12s ease;
+    }
+    body.cbx-box .gv-dlall:hover { filter: brightness(1.08); }
+    body.cbx-box .gv-dlall:active { filter: brightness(0.94); }
+    body.cbx-box .gv-dlall.busy { opacity: .65; cursor: default; }
 
     /* 칸5-D: 게스트 비번 화면 (다크) */
     .cbx-pw-screen { min-height: 70vh; display: flex; align-items: center; justify-content: center; padding: 24px; }

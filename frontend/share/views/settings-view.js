@@ -14,6 +14,85 @@ import { apiClient } from "../core/api-client.js";
 let _c = null;
 let _extStatus = null;   // 외부공유 status 캐시 (포트포워딩 안내 값 채우기용)
 
+// 📄 2026-06-19 오픈소스 고지 — 재배포(빌드)에 포함된 OSS. MIT/BSD/Apache=저작권 고지 필수,
+//   ffmpeg/mpv/libheif=LGPL(소스 공개 의무)이라 출처 명시. rhwp(MIT, Edward Kim)는 출처 요청.
+const _OSS_LIST = [
+  ["화면 · 문서 도구", [
+    ["highlight.js", "BSD-3-Clause", "© Ivan Sagalaev"],
+    ["highlightjs-line-numbers.js", "MIT", "© Yauheni Pakala"],
+    ["pdf-lib", "MIT", "© Andrew Dillon"],
+    ["PDF.js", "Apache-2.0", "© Mozilla Foundation"],
+    ["mammoth.js", "BSD-2-Clause", "© Michael Williamson"],
+    ["SheetJS (xlsx)", "Apache-2.0", "© SheetJS LLC"],
+    ["@rhwp/core", "MIT", "© Edward Kim · npm @rhwp/core"],
+    ["Pretendard", "SIL OFL 1.1", "© Kil Hyung-jin"],
+    ["justified-layout", "MIT", "© Flickr / SmugMug"],
+  ]],
+  ["코어", [
+    ["FastAPI", "MIT", "© Sebastián Ramírez"],
+    ["Starlette", "BSD-3-Clause", "© Encode OSS"],
+    ["Uvicorn", "BSD-3-Clause", "© Encode OSS"],
+    ["pywebview", "BSD-3-Clause", "© Roman Sirokov"],
+    ["Pillow", "HPND (MIT-CMU)", "© Jeffrey A. Clark & contributors"],
+    ["pillow-heif", "BSD-3-Clause", "© Alexander Piskun"],
+    ["pystray", "LGPL-3.0", "© Moses Palmér"],
+    ["qrcode", "BSD", "© Lincoln Loop"],
+  ]],
+  ["미디어 (LGPL · 소스 공개)", [
+    ["FFmpeg", "LGPL-2.1+", "소스: ffmpeg.org"],
+    ["mpv / libmpv", "LGPL-2.1+", "소스: mpv.io"],
+    ["libheif", "LGPL-3.0", "소스: github.com/strukturag/libheif"],
+  ]],
+];
+
+function _ossHtml() {
+  return _OSS_LIST.map(([grp, items]) =>
+    `<div class="cbx-oss-grp">${_esc(grp)}</div>` +
+    items.map(([n, lic, who]) =>
+      `<div class="cbx-oss-row"><span class="cbx-oss-n">${_esc(n)}</span>` +
+      `<span class="cbx-oss-lic">${_esc(lic)}</span>` +
+      `<span class="cbx-oss-who">${_esc(who)}</span></div>`).join("")
+  ).join("") +
+  `<p class="cbx-oss-foot">각 라이선스 전문은 해당 프로젝트 저장소에서 확인할 수 있습니다. ` +
+  `LGPL 구성요소(FFmpeg·mpv·libheif)의 소스는 위 출처에서 받을 수 있습니다.</p>`;
+}
+
+// 정보 팝업 (오픈소스 / 약관 공용) — 스크롤 가능한 인앱 모달. 따로 페이지 X. 본문 요소 반환.
+function _openInfoModal(title, bodyHtml) {
+  document.getElementById("cbx-info-modal")?.remove();
+  const ov = document.createElement("div");
+  ov.className = "cbx-info-modal";
+  ov.id = "cbx-info-modal";
+  ov.innerHTML =
+    `<div class="cbx-info-card" role="dialog" aria-modal="true">` +
+    `<div class="cbx-info-bar"><span class="cbx-info-title">${_esc(title)}</span>` +
+    `<button class="cbx-info-x" type="button" aria-label="닫기">✕</button></div>` +
+    `<div class="cbx-info-body">${bodyHtml}</div></div>`;
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  ov.querySelector(".cbx-info-x").addEventListener("click", close);
+  ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+  document.addEventListener("keydown", onKey);
+  return ov.querySelector(".cbx-info-body");
+}
+
+// 약관/개인정보 = 설치파일과 동일 원본(installer/*.txt)을 /api/main/legal 로 받아 표시.
+async function _openLegalModal(title, doc) {
+  const body = _openInfoModal(title, `<div class="cbx-oss-foot">불러오는 중…</div>`);
+  try {
+    const r = await fetch(`/api/main/legal?doc=${encodeURIComponent(doc)}`, { cache: "no-store" });
+    const j = await r.json();
+    if (body) {
+      body.innerHTML = (j && j.ok && j.text)
+        ? `<pre class="cbx-legal">${_esc(j.text)}</pre>`
+        : `<div class="cbx-oss-foot">문서를 불러올 수 없어요.</div>`;
+    }
+  } catch (_) {
+    if (body) body.innerHTML = `<div class="cbx-oss-foot">문서를 불러올 수 없어요.</div>`;
+  }
+}
+
 // 포트포워딩 안내 한 줄 (값 + 복사 버튼). sb-ext-* 스타일 재사용.
 function _pfRow(label, val) {
   return `<div class="sb-ext-pfrow"><span class="sb-ext-pflab">${_esc(label)}</span>` +
@@ -182,6 +261,34 @@ async function _render() {
           </div>
         </div>
       </section>
+
+      <section class="cbx-set-sec">
+        <h3 class="cbx-set-sec-title">📄 약관 · 오픈소스</h3>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">서비스 이용약관</div>
+            <div class="cbx-set-desc">캐치박스 이용 조건 안내</div>
+          </div>
+          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" id="set-terms" type="button">보기</button></div>
+        </div>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">개인정보처리방침</div>
+            <div class="cbx-set-desc">개인정보 수집·이용 안내</div>
+          </div>
+          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" id="set-privacy" type="button">보기</button></div>
+        </div>
+        <div class="cbx-set-row">
+          <div class="cbx-set-main">
+            <div class="cbx-set-label">오픈소스 라이선스</div>
+            <div class="cbx-set-desc">캐치박스가 사용하는 오픈소스 고지</div>
+          </div>
+          <div class="cbx-set-acts"><button class="cbx-set-btn ghost" id="set-oss" type="button">보기</button></div>
+        </div>
+        <div class="cbx-set-row" style="border:0;padding-top:4px">
+          <div class="cbx-set-desc" style="font-size:11.5px">© 2026 hanmacro · CatchBox</div>
+        </div>
+      </section>
     </div>`;
   _bind();
 }
@@ -316,6 +423,14 @@ function _bind() {
   // 공식 카페
   const cafe = _c.querySelector("#set-cafe");
   if (cafe) cafe.addEventListener("click", () => { try { window.open(CAFE_URL, "_blank"); } catch (e) {} });
+
+  // 📄 약관 · 오픈소스 — 인앱 팝업 (따로 페이지 X)
+  const terms = _c.querySelector("#set-terms");
+  if (terms) terms.addEventListener("click", () => _openLegalModal("서비스 이용약관", "terms"));
+  const privacy = _c.querySelector("#set-privacy");
+  if (privacy) privacy.addEventListener("click", () => _openLegalModal("개인정보처리방침", "privacy"));
+  const oss = _c.querySelector("#set-oss");
+  if (oss) oss.addEventListener("click", () => _openInfoModal("오픈소스 라이선스", _ossHtml()));
 
   // 업데이트 확인 — GitHub 최신 릴리즈 대조 (/api/check-update → /api/do-update)
   const chk = _c.querySelector("#set-check-update");

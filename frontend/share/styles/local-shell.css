@@ -230,6 +230,11 @@ body.cbx-local ::-webkit-scrollbar-track { background: #000; }
 body.cbx-local ::-webkit-scrollbar-thumb { background: #2c2c30; border-radius: 6px; border: 2px solid #000; }
 body.cbx-local ::-webkit-scrollbar-thumb:hover { background: #3c3c42; }
 body.cbx-local ::-webkit-scrollbar-corner { background: #000; }
+/* 🌞 2026-06-19 라이트 모드 스크롤바 — 다크의 검정(track #000·thumb border #000)이 라이트에서 튐. */
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-track { background: transparent; }
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(0,0,0,.24); border-color: transparent; }
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,.36); }
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-corner { background: transparent; }
 body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
 /* 🔵 2026-06-07: 채팅 2단 — 좌측 대화(iframe) + 우측 상시 연결 패널(cv-rail). */
 #cbx-chat-host.show { display: flex; }
@@ -527,6 +532,42 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 .dl-chip.on[data-chip="zip"]   { background: #A16207; }
 .dl-chip.on[data-chip="txt"]   { background: #64748B; }
 .dl-chip.on[data-chip="etc"]   { background: #64748B; }
+
+/* 📄 2026-06-19 정보 팝업(오픈소스·약관) — 인앱 모달(스크롤), 따로 페이지 X. */
+.cbx-info-modal {
+  position: fixed; inset: 0; z-index: 3500; background: rgba(0,0,0,0.55);
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.cbx-info-card {
+  width: 100%; max-width: 560px; max-height: 80vh; display: flex; flex-direction: column;
+  background: var(--rail-bg); color: var(--rail-text);
+  border: 1px solid var(--rail-border); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 16px 48px rgba(0,0,0,0.45);
+}
+.cbx-info-bar {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px; border-bottom: 1px solid var(--rail-border);
+}
+.cbx-info-title { font-size: 15px; font-weight: 600; }
+.cbx-info-x {
+  border: 0; background: transparent; color: var(--rail-sub); cursor: pointer;
+  font-size: 16px; width: 30px; height: 30px; border-radius: 8px;
+}
+.cbx-info-x:hover { background: var(--rail-hover-bg); }
+.cbx-info-body { flex: 1 1 auto; overflow: auto; padding: 16px 18px; font-size: 13px; line-height: 1.6; }
+.cbx-oss-grp { font-size: 12px; font-weight: 600; color: var(--rail-sub); margin: 14px 0 6px; }
+.cbx-oss-grp:first-child { margin-top: 0; }
+.cbx-oss-row { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; flex-wrap: wrap; }
+.cbx-oss-n { flex: 0 0 auto; font-weight: 500; }
+.cbx-oss-lic { flex: 0 0 auto; font-size: 11px; color: #5558D9; }
+.cbx-oss-who { flex: 1 1 auto; font-size: 11.5px; color: var(--rail-sub); }
+.cbx-oss-foot { margin-top: 16px; font-size: 11.5px; color: var(--rail-sub); line-height: 1.5; }
+.cbx-terms { margin: 6px 0 0; padding-left: 20px; }
+.cbx-terms li { margin-bottom: 9px; }
+.cbx-legal {
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+  font-family: inherit; font-size: 12.5px; line-height: 1.65; color: var(--rail-text);
+}
 
 /* 리스트 — Linear 행 + 편안한 hover(블루베리 소프트 틴트) */
 .dl-list { display: flex; flex-direction: column; }
@@ -1506,6 +1547,34 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
 .ml-main::-webkit-scrollbar-thumb, .ml-tracks::-webkit-scrollbar-thumb, .ml-sd::-webkit-scrollbar-thumb { background:rgba(255,255,255,.18); border-radius:8px; border:3px solid transparent; background-clip:content-box; }
 .ml-chip { position:fixed; right:20px; bottom:20px; background:var(--ml-accent,#5558D9); color:#fff; padding:11px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.5); z-index:900; transition:background .15s, transform .15s; }
 .ml-chip:hover { background:var(--ml-accent-hover,#6a6de6); transform:translateY(-1px); }
+
+/* 🌞 2026-06-19 음악 라이브러리 라이트 모드 — 다크존(.ml-)이 자체 변수·하드코딩이라 별도 오버라이드. */
+body[data-hub-theme="light"] .ml-view {
+  background:#ffffff; color:#1a1a1a;
+  --rail-sub:#6b6b6b; --ml-surface:#eef0f2; --ml-card:#f4f5f6;
+}
+body[data-hub-theme="light"] .ml-head { border-bottom-color:rgba(0,0,0,.09); }
+body[data-hub-theme="light"] .ml-search { color:#1a1a1a; }
+body[data-hub-theme="light"] .ml-search:focus { box-shadow:inset 0 0 0 1px #b9b9c8; }
+body[data-hub-theme="light"] .ml-tab { background:rgba(0,0,0,.05); }
+body[data-hub-theme="light"] .ml-tab:hover { background:rgba(0,0,0,.09); color:#1a1a1a; }
+body[data-hub-theme="light"] .ml-card:hover { background:#eaecef; }
+body[data-hub-theme="light"] .ml-card.sel { background:#e3e4f7; }
+body[data-hub-theme="light"] .ml-cover,
+body[data-hub-theme="light"] .ml-song-art,
+body[data-hub-theme="light"] .ml-sd-art,
+body[data-hub-theme="light"] .ml-t-art { background:#e2e4e7; }
+body[data-hub-theme="light"] .ml-song:hover,
+body[data-hub-theme="light"] .ml-t:hover { background:rgba(0,0,0,.05); }
+body[data-hub-theme="light"] .ml-song.sel { background:rgba(85,88,217,.12); }
+body[data-hub-theme="light"] .ml-detail { background:#f6f7f8; border-left-color:rgba(0,0,0,.09); }
+body[data-hub-theme="light"] .ml-sd-meta { border-top-color:rgba(0,0,0,.09); }
+body[data-hub-theme="light"] .ml-shuffle { border-color:rgba(0,0,0,.2); color:#1a1a1a; }
+body[data-hub-theme="light"] .ml-shuffle:hover { background:rgba(0,0,0,.05); border-color:rgba(0,0,0,.35); }
+body[data-hub-theme="light"] .ml-d-close:hover { color:#1a1a1a; }
+body[data-hub-theme="light"] .ml-main::-webkit-scrollbar-thumb,
+body[data-hub-theme="light"] .ml-tracks::-webkit-scrollbar-thumb,
+body[data-hub-theme="light"] .ml-sd::-webkit-scrollbar-thumb { background:rgba(0,0,0,.22); }
 
 /* 🗑 앨범/곡 ⋯ 메뉴(삭제함으로 보내기) — 평소 숨김, hover 시에만 노출(현재 UI 무변) */
 .ml-card { position:relative; }

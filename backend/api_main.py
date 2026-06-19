@@ -2779,6 +2779,26 @@ async def main_remove_source(request: Request, id: int = Body(..., embed=True)):
     return {"ok": True, "removed": int(removed)}
 
 
+@router.get("/main/legal")
+async def main_legal(doc: str = Query("terms")):
+    """📄 2026-06-19 설정 팝업용 — 설치파일과 _동일 원본_(installer/terms.txt·privacy.txt) 반환.
+    dev=installer/, frozen=번들 legal/. 직접 작성 금지(단일 원본)."""
+    import sys as _sys
+    name = "privacy.txt" if doc == "privacy" else "terms.txt"
+    if getattr(_sys, "frozen", False):
+        base = Path(getattr(_sys, "_MEIPASS", ".")) / "legal"
+    else:
+        base = Path(__file__).resolve().parent.parent / "installer"
+    p = base / name
+    if not p.is_file():
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    try:
+        text = p.read_text(encoding="utf-8-sig")   # BOM 제거
+    except Exception:
+        text = p.read_text(encoding="utf-8", errors="replace")
+    return {"ok": True, "text": text}
+
+
 @router.post("/main/open")
 async def main_open(request: Request, id: int = Body(..., embed=True)):
     """파일을 윈도우 기본앱으로 열기 (out-link). PC 주인 전용.
@@ -3469,3 +3489,71 @@ async def box_stream(request: Request, key: str, id: int = Query(...), download:
     if not it:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     return await _serve_stream(request, it, download)
+
+
+@router.get("/box/{key}/zip")
+async def box_zip(request: Request, key: str):
+    """🔵 2026-06-19 게스트 박스 전체 다운로드 — 박스 항목 전부를 ZIP 스트림으로.
+    무압축(STORED, 미디어는 이미 압축됨) + 청크 스트림 → 큰 박스도 메모리 적게. 읽기전용."""
+    import zipfile
+    from urllib.parse import quote
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if _box_locked(request, s):
+        return JSONResponse({"ok": False, "error": "needs_password"}, status_code=401)
+    items = idx.query_items_by_ids(idx.get_share_item_ids(s["id"]))
+    files = []
+    used = set()
+    for it in items:
+        raw = it.get("path")
+        if not raw:
+            continue
+        fp = Path(raw)
+        if not fp.is_file():
+            continue
+        name = it.get("filename") or fp.name
+        if name in used:   # 같은 파일명 → " (2)" 로 구분
+            stem, dot, ext = name.rpartition(".")
+            i = 2
+            while True:
+                cand = (f"{stem} ({i}).{ext}" if dot else f"{name} ({i})")
+                if cand not in used:
+                    name = cand
+                    break
+                i += 1
+        used.add(name)
+        files.append((fp, name))
+    if not files:
+        return JSONResponse({"ok": False, "error": "empty"}, status_code=404)
+
+    class _Sink:
+        def __init__(self): self.buf = bytearray()
+        def write(self, b): self.buf += b; return len(b)
+        def flush(self): pass
+
+    def _gen():
+        sink = _Sink()
+        zf = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED, allowZip64=True)
+        for fp, name in files:
+            try:
+                with zf.open(name, "w") as dest, open(fp, "rb") as src:
+                    while True:
+                        chunk = src.read(1 << 20)
+                        if not chunk:
+                            break
+                        dest.write(chunk)
+                        if sink.buf:
+                            yield bytes(sink.buf); del sink.buf[:]
+            except Exception:
+                logger.debug("[box-zip] skip %s", fp, exc_info=True)
+            if sink.buf:
+                yield bytes(sink.buf); del sink.buf[:]
+        zf.close()
+        if sink.buf:
+            yield bytes(sink.buf); del sink.buf[:]
+
+    zip_name = safe_box_folder(s.get("name")) + ".zip"
+    cd = "attachment; filename=\"catchbox.zip\"; filename*=UTF-8''" + quote(zip_name)
+    return StreamingResponse(_gen(), media_type="application/zip",
+                             headers={"Content-Disposition": cd})
