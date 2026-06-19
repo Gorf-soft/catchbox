@@ -591,11 +591,40 @@ try {
         type: item.type,
         filename: item.filename || "",
       };
+      // 🔵 2026-06-19 새 파일을 열 때 _기존 문서 오버레이 닫기_ — 안 그러면 새 풀스크린/문서가
+      //   문서 뒤에 가려짐(사용자 보고). 오버레이 없으면 no-op.
+      try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
       if (it.type === "photo" || it.type === "video") {
-        viewRouter.switch("fullscreen", { items: [it], startIdx: 0, returnView: "grid" });
+        // 🔵 2026-06-19 풀스크린은 _뷰 전환_ 이라, standby 새 창의 _초기 grid 마운트_ 와 레이스 →
+        //   grid 가 덮어 '첫화면만' 뜨던 버그. 풀스크린(.fs-root)이 뜰 때까지 짧게 재시도(self-heal).
+        const _go = () => { try { viewRouter.switch("fullscreen", { items: [it], startIdx: 0, returnView: "grid" }); } catch (_) {} };
+        _go();
+        let _t = 0;
+        const _tick = () => {
+          if (document.querySelector(".fs-root")) return;   // 풀스크린 떴음 → 끝
+          if (_t++ > 8) return;
+          _go();
+          setTimeout(_tick, 250);
+        };
+        setTimeout(_tick, 250);
         return;
       }
-      // 문서·음악·기타 = doc-list-view 의 통합 _activate (오버레이/인라인). 모듈은 지연 로드.
+      if (it.type === "audio") {
+        // 🔵 2026-06-19 음악 = _음악 플레이어 창_ 에서 재생 (grid 인라인 재생 폐기 — 사용자 요청).
+        //   musiclib 의 _play 와 동일: audio-playreq(재생) + open_music_window(플레이어 창).
+        try {
+          fetch("/api/main/audio-playreq", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: Number(it.id) }),
+          }).catch(() => {});
+        } catch (_) {}
+        try {
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.open_music_window)
+            window.pywebview.api.open_music_window();
+        } catch (_) {}
+        return;
+      }
+      // 문서·기타 = doc-list-view 의 통합 _activate (오버레이). 뷰 전환 레이스 없음(standby 안전).
       import("../views/doc-list-view.js")
         .then(m => m.docListView && m.docListView.openItem(it, stateStore))
         .catch(e => console.warn("[cbxOpenFile] doc open failed", e));

@@ -48,7 +48,16 @@ let _playingId = null;
 let _onPvKey = null;     // 미리보기 Esc 핸들러
 
 // 브라우저(Chromium)가 직접 열 수 있는 텍스트류 → 인앱 미리보기 (PDF 는 별도 처리)
-const TEXT_EXTS = new Set(["txt", "md", "csv", "log", "json", "xml", "ini", "srt", "vtt", "ass", "yml", "yaml"]);
+// 🎨 2026-06-19 색상강조(highlight.js) 텍스트/코드 뷰어로 여는 확장자 (EditPlus 식).
+//   (csv/tsv 는 위에서 격자로 먼저 분기 → 여기 와도 무해.)
+const TEXT_EXTS = new Set([
+  "txt", "md", "markdown", "log", "ini", "conf", "env", "srt", "vtt", "ass", "csv",
+  "json", "xml", "yml", "yaml", "toml",
+  "html", "htm", "css", "scss", "less", "vue",
+  "js", "mjs", "cjs", "jsx", "ts", "tsx",
+  "py", "rb", "go", "rs", "java", "kt", "c", "h", "cpp", "cc", "cs",
+  "php", "swift", "sh", "bash", "ps1", "bat", "sql", "lua", "r", "pl",
+]);
 
 const PAGE = 200;        // 문서는 보통 적음 → 큰 페이지로 칩 필터 누락 최소화
 
@@ -344,6 +353,9 @@ async function _activate(item, type) {
   if (type === "audio") { _toggleAudio(item); return; }
   // PDF·텍스트 = 브라우저가 직접 열 수 있음 → _인앱 미리보기_ (무거운 외부앱 회피, 게스트도 됨).
   const e = _ext(item.filename);
+  // 🆕 2026-06-19 CSV/TSV = 메모장식 텍스트 말고 _격자(표)_ 로 — SheetJS 가 CSV 도 파싱(엑셀과 동일 뷰).
+  //   (TEXT_EXTS 보다 먼저 분기 — csv 가 텍스트로 빠지지 않게.)
+  if (e === "csv" || e === "tsv") { _openOfficePreview(item, "csv"); return; }
   // 🔴 2026-06-18: 텍스트는 iframe(미디어 stream)로 열면 빈 화면(다운로드 디스포지션/한글 인코딩)
   //   → 직접 fetch 해서 <pre> 로 렌더(UTF-8 실패 시 euc-kr 폴백). PDF 만 iframe(크로미움 내장 뷰어).
   if (TEXT_EXTS.has(e)) { _openTextPreview(item); return; }
@@ -400,6 +412,7 @@ function _openPreview(item) {
     <div class="dl-pv-bar">
       <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
       <span class="dl-pv-name">${_esc(item.filename)}</span>
+      <button class="dl-pv-tool" type="button" data-tool="merge" title="다른 PDF와 합치기">🔗 합치기</button>
       <button class="dl-pv-tool" type="button" data-tool="compress" title="용량 줄이기">🗜 압축</button>
       <button class="dl-pv-tool" type="button" data-tool="split" title="페이지 빼내기">✂️ 나누기</button>
       <button class="dl-pv-tool" type="button" data-tool="rotate" title="회전">🔄 회전</button>
@@ -410,7 +423,8 @@ function _openPreview(item) {
   ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
   ov.querySelectorAll(".dl-pv-tool").forEach(b => b.addEventListener("click", () => {
     const t = b.dataset.tool;
-    if (t === "compress") _openPdfCompress(item.id);
+    if (t === "merge") _openPdfMerge();
+    else if (t === "compress") _openPdfCompress(item.id);
     else if (t === "split") _openPdfSplit(item.id);
     else if (t === "rotate") _openPdfRotate(item.id);
   }));
@@ -428,6 +442,9 @@ function _closePreview() {
   if (_onPvKey) { window.removeEventListener("keydown", _onPvKey); _onPvKey = null; }
   document.getElementById("dl-pv")?.remove();
 }
+// 🔵 2026-06-19 cbxOpenFile(파일연결/더블클릭)이 _다른 파일을 열 때_ 기존 문서 오버레이를
+//   동기로 닫게 전역 노출 (안 그러면 새 풀스크린/문서가 문서 뒤에 가려짐).
+try { window.cbxCloseDocOverlay = _closePreview; } catch (_) {}
 
 // 🔴 2026-06-18: 텍스트 인앱 미리보기 — iframe 대신 직접 fetch → <pre> 렌더. 한글 txt 가 cp949/euc-kr
 //   인 경우가 많아 UTF-8 디코드 실패 시 euc-kr 로 폴백(둘 다 Chromium 내장). 빈 화면/모지바케 방지.
@@ -441,11 +458,11 @@ async function _openTextPreview(item) {
     <div class="dl-pv-bar">
       <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
       <span class="dl-pv-name">${_esc(item.filename)}</span>
-      <button class="dl-pv-dl" type="button" aria-label="다운로드">⬇</button>
+      <button class="dl-pv-dl" type="button" aria-label="원본 다운로드" title="원본 파일 다운로드">⬇</button>
     </div>
-    <pre class="dl-pv-text">불러오는 중…</pre>`;
+    <div class="dl-pv-code-host" id="dl-pv-code"><div class="dl-pv-msg">불러오는 중…</div></div>`;
   document.body.appendChild(ov);
-  const pre = ov.querySelector(".dl-pv-text");
+  const host = ov.querySelector("#dl-pv-code");
   ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
   ov.querySelector(".dl-pv-dl").addEventListener("click", async () => {
     if (apiClient.downloadToDownloads) {
@@ -465,15 +482,53 @@ async function _openTextPreview(item) {
       try { text = new TextDecoder("euc-kr").decode(buf); }
       catch (_2) { text = new TextDecoder("utf-8").decode(buf); }   // 최후: 깨져도 표시
     }
-    if (pre) pre.textContent = text || "(빈 파일)";
+    if (host) {
+      try {
+        // 🎨 2026-06-19 EditPlus/VSCode 식 색상강조 + 줄번호 (highlight.js lazy-load).
+        const { renderCode } = await import("../vendor/hljs/hljs-preview.js");
+        await renderCode(text || "(빈 파일)", _ext(item.filename), host);
+      } catch (e) {
+        console.warn("[doclist] hljs 실패 → 평문 폴백", e);
+        host.innerHTML = "";
+        const pre = document.createElement("pre");
+        pre.className = "dl-code";
+        pre.textContent = text || "(빈 파일)";
+        host.appendChild(pre);
+      }
+    }
   } catch (err) {
     console.warn("[doclist] text preview failed", err);
-    if (pre) pre.textContent = "(열 수 없습니다 — 이동/삭제됐을 수 있어요)";
+    if (host) host.innerHTML = '<div class="dl-pv-msg">열 수 없습니다 — 이동/삭제됐을 수 있어요</div>';
   }
 }
 
 // 🆕 한글(HWP/HWPX) 인앱 미리보기 — rhwp WASM(뷰어 전용)으로 페이지별 SVG 렌더.
 //   _openPreview 와 같은 오버레이(닫기·이름·다운로드) + iframe 대신 SVG 스크롤 영역.
+// 🆕 2026-06-19 HWP/HWPX → PDF 저장 — 화면에 렌더된 SVG 페이지들을 래스터→pdf-lib 로 PDF 생성 후
+//   _원본과 같은 폴더_(near_id)에 저장(감시폴더라 문서 목록에 NEW 로 즉시 뜸). 한글 미설치 PC 도 읽힘.
+async function _saveHwpAsPdf(item, hostId) {
+  const host = document.getElementById(hostId);
+  const svgs = host ? [...host.querySelectorAll("svg")] : [];
+  if (!svgs.length) { _toast("아직 문서를 불러오는 중이에요 — 잠시 후 다시"); return; }
+  _toast("PDF로 변환 중…");
+  try {
+    const { svgElementsToPdf } = await import("../vendor/pdflib/pdf-tools.js");
+    const out = await svgElementsToPdf(svgs);
+    const outName = (item.filename || "문서").replace(/\.hwpx?$/i, "") + ".pdf";
+    const fd = new FormData();
+    fd.append("file", new Blob([out], { type: "application/pdf" }), outName);
+    fd.append("filename", outName);
+    fd.append("near_id", String(item.id));   // 원본 폴더에 저장
+    const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
+    const j = await r.json();
+    _toast(j && j.ok ? `PDF로 저장됨 · ${j.name}` : "변환 실패");
+    if (j && j.ok) _reloadDocs();
+  } catch (e) {
+    console.warn("[doclist] hwp->pdf failed", e);
+    _toast("PDF 변환 실패 — 다시 시도해 주세요");
+  }
+}
+
 async function _openHwpPreview(item) {
   _closePreview();
   const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);  // /stream (원본 바이트)
@@ -484,11 +539,13 @@ async function _openHwpPreview(item) {
     <div class="dl-pv-bar">
       <button class="dl-pv-close" type="button" aria-label="닫기">←</button>
       <span class="dl-pv-name">${_esc(item.filename)}</span>
-      <button class="dl-pv-dl" type="button" aria-label="다운로드">⬇</button>
+      <button class="dl-pv-save" type="button" title="PDF로 저장(한글 없이도 보임)">📄 PDF로 저장</button>
+      <button class="dl-pv-dl" type="button" aria-label="원본 다운로드" title="원본 파일 다운로드">⬇</button>
     </div>
     <div class="dl-pv-hwp" id="dl-pv-hwp"><div class="dl-pv-msg">한글 문서 불러오는 중…</div></div>`;
   document.body.appendChild(ov);
   ov.querySelector(".dl-pv-close").addEventListener("click", _closePreview);
+  ov.querySelector(".dl-pv-save").addEventListener("click", () => _saveHwpAsPdf(item, "dl-pv-hwp"));
   ov.querySelector(".dl-pv-dl").addEventListener("click", async () => {
     if (apiClient.downloadToDownloads) {
       try { const r = await apiClient.downloadToDownloads(item.id); _toast(r && r.ok ? `다운로드 폴더에 저장됨 · ${r.name}` : "다운로드 실패"); }
@@ -517,7 +574,7 @@ async function _openHwpPreview(item) {
 async function _openOfficePreview(item, kind) {
   _closePreview();
   const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);  // /stream 원본 바이트
-  const loading = kind === "xlsx" ? "엑셀 문서 불러오는 중…" : "워드 문서 불러오는 중…";
+  const loading = kind === "csv" ? "표로 불러오는 중…" : kind === "xlsx" ? "엑셀 문서 불러오는 중…" : "워드 문서 불러오는 중…";
   const ov = document.createElement("div");
   ov.className = "dl-pv";
   ov.id = "dl-pv";
@@ -546,9 +603,9 @@ async function _openOfficePreview(item, kind) {
     if (!resp.ok) throw new Error("stream " + resp.status);
     const buf = await resp.arrayBuffer();
     if (!document.getElementById("dl-pv")) return;   // 로딩 중 닫힘 → 중단
-    if (kind === "xlsx") {
+    if (kind === "xlsx" || kind === "csv") {
       const { renderXlsx } = await import("../vendor/xlsx/xlsx-preview.js");
-      await renderXlsx(buf, host);
+      await renderXlsx(buf, host);   // SheetJS 가 CSV 도 자동 파싱 → 동일 격자 뷰
     } else {
       const { renderDocx } = await import("../vendor/docx/docx-preview.js");
       await renderDocx(buf, host);

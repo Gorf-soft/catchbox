@@ -1262,7 +1262,8 @@ def _drain_when_ready(window, tries: int = 30) -> None:
     정의될 때까지 0.15s 간격 폴링 후 드레인(standby 새 창 '첫화면만 뜨던' 버그 fix)."""
     def _poll(n: int = tries):
         try:
-            ready = bool(window.evaluate_js("!!window.cbxOpenFile"))
+            # cbxReady = 초기 뷰 마운트 완료(bootstrap) → 이후 cbxOpenFile 의 fullscreen 전환이 grid에 안 덮임.
+            ready = bool(window.evaluate_js("!!(window.cbxOpenFile && window.cbxReady)"))
         except Exception:
             ready = False
         if ready:
@@ -2581,9 +2582,17 @@ def _make_hub_window():
         _gready.set()
     def _navigate():
         _gready.wait(timeout=10)
-        logger.info(f"[hub] navigating to /main (nav_host={host}, port {port})")
+        # 🔵 2026-06-19 open-file 로 소환된 창은 ?open=1 → bootstrap 이 _초기 격자 마운트 스킵_ →
+        #   '메인 격자 먼저 떴다가 풀스크린' 깜빡임 제거 + 격자 마운트 시간 절약(바로 뷰어).
+        suffix = ""
         try:
-            window.load_url(f"http://{host}:{port}/main")
+            if app_state.open_file_queue:
+                suffix = "?open=1"
+        except Exception:
+            pass
+        logger.info(f"[hub] navigating to /main{suffix} (nav_host={host}, port {port})")
+        try:
+            window.load_url(f"http://{host}:{port}/main{suffix}")
         except Exception as e:
             logger.warning(f"load_url failed: {e}")
     def _on_loaded():
@@ -2710,6 +2719,16 @@ def _tray_stop_music():
         native_player.audio_stop()
     except Exception:
         logger.debug("[music] tray stop failed", exc_info=True)
+
+
+def _tray_music_active() -> bool:
+    """🔵 2026-06-19 음악 재생 중? — 트레이 '음악 정지' 노출 + '열기' 시 음악창 동반 판단."""
+    try:
+        from backend import native_player
+        st = native_player.audio_state()
+        return bool(st.get("ok") and (st.get("duration") or 0) > 0)
+    except Exception:
+        return False
 
 
 def _tray_show_window():
@@ -3651,6 +3670,7 @@ def start():
                 on_open_music=_tray_open_music,               #   음악플레이어: 열기
                 on_toggle_music=_tray_toggle_music,           #   음악플레이어: 재생/정지
                 on_stop_music=_tray_stop_music,               #   음악플레이어: 끄기
+                get_music_active=_tray_music_active,           # 🔵 재생 중? (정지 항목 노출·열기 동반)
                 get_notifications_enabled=lambda: bool(
                     app_state.config.get("notifications_enabled", True)
                 ),

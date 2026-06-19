@@ -441,6 +441,7 @@ class TrayManager:
         on_open_music: Optional[Callable[[], None]] = None,
         on_toggle_music: Optional[Callable[[], None]] = None,
         on_stop_music: Optional[Callable[[], None]] = None,
+        get_music_active: Optional[Callable[[], bool]] = None,   # 🔵 2026-06-19 음악 재생 중?
         # Phase 6-D5 (2026-05-24): on_show_legacy_window 제거 — legacy main window 폐기.
     ):
         self._on_show_window = on_show_window
@@ -452,6 +453,7 @@ class TrayManager:
         self._on_open_music = on_open_music
         self._on_toggle_music = on_toggle_music
         self._on_stop_music = on_stop_music
+        self._get_music_active = get_music_active or (lambda: False)
         self._get_notifications_enabled = get_notifications_enabled or (lambda: True)
         self._get_autostart_enabled = get_autostart_enabled or (lambda: False)
         self._icon_path = icon_path
@@ -556,6 +558,13 @@ class TrayManager:
                     "음악 플레이어",
                     lambda icon, item: manager._action_open_music(),
                 ),
+                # 🔵 2026-06-19 음악 _재생 중일 때만_ 노출 — 창 닫아도 계속 재생되는 음악을
+                #   여기서 바로 끔(못 끄면 삭제하는 사용자 방지).
+                pystray.MenuItem(
+                    "음악 정지",
+                    lambda icon, item: manager._action_stop_music(),
+                    visible=lambda item: bool(manager._get_music_active()),
+                ),
                 pystray.Menu.SEPARATOR,
                 # v4.11.13 hotfix (2026-04-25): checked= 는 **config getter 직접 호출**.
                 #   기존엔 self._xxx_enabled (인스턴스 캐시) 를 읽었는데,
@@ -629,6 +638,10 @@ class TrayManager:
     def _action_show(self, icon=None, item=None):
         try:
             self._on_show_window()
+            # 🔵 2026-06-19 음악 재생 중이면 음악창도 같이 띄움 — 정지 버튼에 접근 가능하게
+            #   (창 닫고 재생만 도는 상태에서 '캐치박스 열기'로 음악창 복귀 → 정지).
+            if self._get_music_active() and self._on_open_music:
+                self._on_open_music()
         except Exception as e:
             logger.warning(f"action_show error: {e}")
 

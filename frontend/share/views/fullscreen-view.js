@@ -1128,6 +1128,14 @@ function _goTo(newIdx) {
     if (_imgEl) _imgEl.hidden = true;
     // 🔴 영상 = libmpv 임베드(HEVC 부드러움, 변환 0). 🖼️ 단 원본 없으면(외장하드 분리) 포스터 스틸 + 아이콘.
     (async () => {
+      // 🔵 2026-06-19 채팅 영상(nativePath = 인덱스에 없는 절대경로) = id 가 null 이라 itemExists(null)
+      //   이 false → offline 클립(없음)으로 새서 검정/X박스 되던 버그. 존재확인 _스킵_ 하고 바로 mpv.
+      if (p.nativePath) {
+        const ok = await _mpvPlay(p);
+        if (_photos[_idx]?.id !== p.id) return;
+        if (!ok) _fsToast("재생할 수 없는 영상입니다");
+        return;
+      }
       // 🔴 방어: 어댑터에 itemExists 없으면(과거 box 버그) undefined 호출=동기 throw → 재생블록 사망.
       const exists = (typeof apiClient.itemExists === "function")
         ? await apiClient.itemExists(p.id).catch(() => true) : true;
@@ -1135,8 +1143,7 @@ function _goTo(newIdx) {
       if (!exists) { _playOfflineClip(p); _setPreviewIcon(true); return; }   // 원본 없음 = 구운 5초 클립 재생(없으면 스틸 폴백) + 아이콘
       const ok = await _mpvPlay(p);
       if (_photos[_idx]?.id !== p.id) return;
-      if (!ok && p.nativePath) _fsToast("재생할 수 없는 영상입니다");
-      else if (!ok) _loadVideoWithStatus(p);
+      if (!ok) _loadVideoWithStatus(p);
     })();
   } else {
     _mpvStop();   // 영상→사진 전환 = mpv 정지

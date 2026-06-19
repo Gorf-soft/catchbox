@@ -276,6 +276,8 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
     client_host = (request.client.host if request.client else "") or ""
     if client_host not in ("127.0.0.1", "::1", "localhost"):
         return JSONResponse({"ok": False, "error": "loopback_only"}, status_code=403)
+    # 🔵 2026-06-19 (사용자 결정) 파일 열기 시 굽기/EXIF 양보 _안 함_. 멈췄다 재개가 불안정하고,
+    #   몇 분이면 굽기 끝나 계속 빨라지므로 얻는 것보다 잃는 게 큼. 굽기는 굽기대로 계속 진행.
     raw = str((payload or {}).get("path") or "").strip().strip('"')
     p = Path(raw) if raw else None
     if not p or not p.is_file():
@@ -2790,8 +2792,20 @@ async def main_open(request: Request, id: int = Body(..., embed=True)):
     if not src.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
     import os
+    # 🔵 2026-06-19 CatchBox 가 이 확장자(pptx 등)의 _기본앱_ 이면 os.startfile 이 자기 자신을
+    #   재실행 → 무한 루프(깜박임). 그 경우 '연결 프로그램' 선택창으로 우회(사용자가 실제 앱 지정).
+    self_default = False
     try:
-        await asyncio.to_thread(os.startfile, str(src))   # Windows 기본앱 (비대기)
+        from backend import shell_integration as _shell
+        self_default = _shell.is_self_default(src.suffix)
+    except Exception:
+        self_default = False
+    try:
+        if self_default:
+            from backend import shell_integration as _shell
+            await asyncio.to_thread(_shell.open_with_dialog, str(src))
+        else:
+            await asyncio.to_thread(os.startfile, str(src))   # Windows 기본앱 (비대기)
     except Exception as e:
         logger.warning("[main] open failed: %s", e)
         return JSONResponse({"ok": False, "error": "open_failed"}, status_code=500)

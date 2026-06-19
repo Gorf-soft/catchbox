@@ -36,7 +36,13 @@ AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg",
 DOC_EXTS = {".txt", ".pdf", ".doc", ".docx", ".hwp", ".hwpx", ".ppt", ".pptx",
             ".xls", ".xlsx", ".csv", ".tsv", ".md", ".markdown",    # +2026-06-18 tsv·markdown
             ".rtf", ".odt", ".ods", ".odp",
-            ".srt", ".vtt", ".ass"}
+            ".srt", ".vtt", ".ass", ".log",
+            # 🎨 2026-06-19 개발/웹 문서 — 인앱 색상강조 뷰어(highlight.js + 줄번호)로 봄.
+            ".html", ".htm", ".css", ".scss", ".less", ".vue",
+            ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
+            ".json", ".xml", ".yml", ".yaml", ".toml", ".ini", ".conf",
+            ".py", ".rb", ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".cc",
+            ".cs", ".php", ".swift", ".sh", ".ps1", ".bat", ".sql", ".lua", ".r", ".pl"}
 # 그 외(.zip .rar .7z 등) = 'other' -> 사이드바에서 문서 메뉴에 흡수 (zip 인앱 뷰어는 Phase 2)
 
 # 스캔에서 건너뛸 시스템 파일/폴더 (사용자 콘텐츠 아님)

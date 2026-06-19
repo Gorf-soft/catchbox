@@ -129,3 +129,60 @@ export async function compressPdf(buffer, { scale = 1.5, quality = 0.62, onProgr
   try { await pdf.cleanup(); } catch (_) {}
   return out.save();
 }
+
+// ── SVG 페이지 → PDF (HWP/HWPX → PDF 변환) ───────────────────────
+//   rhwp 가 페이지별로 렌더한 <svg> 요소들을 흰 배경 캔버스에 래스터(시스템 폰트 사용)→
+//   JPEG → pdf-lib 페이지로 조립. 🔴 글자가 _그림_ 이 됨(선택/검색 X)이지만, 한글 미설치 PC 에서도
+//   동일하게 보이는 PDF 확보(읽기·공유용). scale=화질 배율(2=선명), quality=JPEG 품질.
+export async function svgElementsToPdf(svgEls, { scale = 2, quality = 0.92, onProgress } = {}) {
+  const { PDFDocument } = await _loadPdfLib();
+  const out = await PDFDocument.create();
+  const n = svgEls.length;
+  for (let i = 0; i < n; i++) {
+    const el = svgEls[i];
+    // 크기 결정 — width/height 속성 → viewBox → 렌더 rect 순.
+    let w = parseFloat(el.getAttribute("width")) || 0;
+    let h = parseFloat(el.getAttribute("height")) || 0;
+    if (!w || !h) {
+      const vb = (el.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+      if (vb.length === 4) { w = w || vb[2]; h = h || vb[3]; }
+    }
+    if (!w || !h) { const r = el.getBoundingClientRect(); w = w || r.width; h = h || r.height; }
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+    // 직렬화 + 명시 크기/xmlns 주입(<img> 래스터 안정).
+    const clone = el.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(w));
+    clone.setAttribute("height", String(h));
+    const svgStr = new XMLSerializer().serializeToString(clone);
+    const jpg = await _rasterizeSvg(svgStr, w, h, scale, quality);
+    const img = await out.embedJpg(jpg);
+    const pg = out.addPage([w, h]);
+    pg.drawImage(img, { x: 0, y: 0, width: w, height: h });
+    if (onProgress) onProgress(i + 1, n);
+  }
+  return out.save();
+}
+
+async function _rasterizeSvg(svgStr, w, h, scale, quality) {
+  const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => rej(new Error("svg raster 실패"));
+      im.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);  // JPEG=불투명 흰 배경
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const jblob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
+    const bytes = new Uint8Array(await jblob.arrayBuffer());
+    canvas.width = canvas.height = 0;   // 비트맵 즉시 해제
+    return bytes;
+  } finally { URL.revokeObjectURL(url); }
+}

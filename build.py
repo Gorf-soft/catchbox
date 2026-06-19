@@ -98,6 +98,8 @@ def build():
         ROOT_DIR / "assets" / "alert.wav",
         # 🔴 2026-06-11: '나에게 보내기' 우측 패널 3단계 안내 이미지 (chat-view.js).
         ROOT_DIR / "assets" / "chat-steps",
+        # 🎨 2026-06-19: 파일유형 카테고리 아이콘 (.ico) — 탐색기 기본앱 구별 (shell_integration).
+        ROOT_DIR / "assets" / "filetype_icons",
         ICON_PATH,
         # 🔴 2026-06-02: 영상 썸네일/변환 — Phase D 라이브 기능 (ffmpeg.exe 필수).
         ROOT_DIR / "ffmpeg" / "bin" / "ffmpeg.exe",
@@ -159,6 +161,8 @@ def build():
         # logo-symbol.svg 제거(2026-06-11): SVG는 코드에 인라인됨 → 파일 미사용.
         f"--add-data={ROOT_DIR / 'assets' / 'v2' / 'logo' / 'logo-primary-black.svg'};assets/v2/logo",
         f"--add-data={ROOT_DIR / 'assets' / 'alert.wav'};assets",
+        # 🎨 2026-06-19: 파일유형 카테고리 아이콘 → 번들 루트 filetype_icons/ (shell_integration _icons_dir).
+        f"--add-data={ROOT_DIR / 'assets' / 'filetype_icons'};filetype_icons",
         # 🔴 2026-06-11: '나에게 보내기' 우측 패널 3단계 안내 이미지 (/assets/chat-steps/*).
         f"--add-data={ROOT_DIR / 'assets' / 'chat-steps'};assets/chat-steps",
         # Phase D v6 (2026-05-29): ffmpeg essentials — HEVC 자동 변환 + 영상 sprite/포스터.

@@ -208,7 +208,9 @@ body.cbx-local.cbx-rail-collapsed .cbx-divider { margin: 4px 14px; }
   background: rgba(20, 20, 22, 0.92); color: #fff;
   padding: 10px 16px; border-radius: 10px;
   font-size: 13px; letter-spacing: -0.2px;
-  z-index: 1100; opacity: 0; pointer-events: none;
+  /* 🔵 2026-06-19 토스트를 _최상단_ 으로 — 문서 풀스크린(.dl-pv 1200)·모달(1300)·뷰어(3000)에
+     가려져 'PDF로 저장됨' 안내가 안 보이던 문제 fix. */
+  z-index: 4000; opacity: 0; pointer-events: none;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
   transition: opacity .2s ease, transform .2s ease;
 }
@@ -617,6 +619,14 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   transition: background .12s ease;
 }
 .dl-pv-tool:hover { background: var(--rail-hover-bg); }
+/* 🆕 2026-06-19 'PDF로 저장' = 주요 액션 → 블루베리 채움으로 강조 (HWP→PDF 변환). */
+.dl-pv-save {
+  flex: 0 0 auto; height: 32px; padding: 0 12px; border: 1px solid #5558D9;
+  background: #5558D9; color: #fff; cursor: pointer; border-radius: 8px;
+  font-size: 12.5px; font-weight: 600; margin-left: 6px; white-space: nowrap;
+  transition: filter .12s ease;
+}
+.dl-pv-save:hover { filter: brightness(1.08); }
 .dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
 /* 🔴 2026-06-18 문서 미리보기 = _드래그 선택·복사 허용_ (사용자: "그림처럼 보기만 말고 복사까지").
    허브 전역/WebView2 기본이 막을 수 있어 미리보기 콘텐츠엔 명시적으로 text 선택 강제. */
@@ -645,6 +655,23 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 .dl-pv-msg {
   color: #e8e8e8; font-size: 14px; line-height: 1.6; padding: 60px 20px; text-align: center;
 }
+/* 🎨 2026-06-19 코드/텍스트 색상강조(highlight.js) + 줄번호 — EditPlus/VSCode 식. */
+.dl-pv-code-host { flex: 1 1 auto; overflow: auto; background: #0d1117; min-height: 0; }
+.dl-pv-code-host, .dl-pv-code-host * { -webkit-user-select: text; user-select: text; cursor: auto; }
+.dl-pv-code-host pre.dl-code {
+  margin: 0; font-size: 13px; line-height: 1.55; tab-size: 4;
+  font-family: "Cascadia Code", "Consolas", "D2Coding", ui-monospace, monospace;
+  /* 🔵 2026-06-19 읽기 위치용 깜빡이는 커서 — 밝은 파랑(다크 배경에 잘 보임), 포커스 외곽선 제거. */
+  caret-color: #58a6ff; outline: none;
+}
+.dl-pv-code-host pre.dl-code code.hljs { padding: 16px 18px; background: transparent; }
+.dl-pv-code-host .hljs-ln { border-collapse: collapse; width: 100%; }
+.dl-pv-code-host .hljs-ln-numbers {
+  text-align: right; color: #6e7681; vertical-align: top; white-space: nowrap;
+  padding-right: 14px; border-right: 1px solid #21262d;
+  -webkit-user-select: none; user-select: none;   /* 복사 시 줄번호 제외 */
+}
+.dl-pv-code-host .hljs-ln-code { padding-left: 14px; vertical-align: top; white-space: pre-wrap; word-break: break-word; }
 
 /* 🆕 2026-06-18 오피스(docx/xlsx) 인앱 미리보기 — 회색 배경 위 흰 종이 카드. */
 .dl-pv-office { flex: 1 1 auto; overflow: auto; background: #5f5f66; padding: 20px 16px; }

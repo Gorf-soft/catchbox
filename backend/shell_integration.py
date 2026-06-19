@@ -205,13 +205,63 @@ OPEN_MENU_LABEL = "캐치박스로 열기"   # 우클릭 컨텍스트 메뉴
 OPEN_KEY_NAME = "CatchBoxOpen"       # 우클릭 메뉴 레지스트리 sub-key
 
 
-def _assoc_exts() -> list:
-    """연결할 확장자 = hub_scan 의 이미지/영상/음악/문서 합집합 (단일 진실원)."""
+# 🔵 2026-06-19 CatchBox 인앱 뷰어가 _없는_ 문서 확장자 — 연결프로그램에 등록 안 함.
+#   등록하면 클릭 → 'OS 기본앱 위임'(os.startfile) 인데 CatchBox 가 그 ext 의 사실상 기본앱이면
+#   _자기 자신을 다시 띄워 무한 루프_(pptx 무한로딩·깜박임 사건). OS 가 직접 열게 둠.
+#   (인앱 뷰어 보유: 이미지/영상/음악/pdf/txt·md·csv·tsv/hwp·hwpx/docx/xls·xlsx)
+NON_VIEWABLE_EXTS = {".doc", ".ppt", ".pptx", ".pptm", ".rtf", ".odt", ".ods", ".odp"}
+
+# 🎨 2026-06-19 카테고리별 ProgID — 탐색기 "유형"명 + 색 아이콘으로 파일 종류 구별.
+#   key: (ProgID, 유형 표시명, 아이콘 파일). 아이콘 = assets/filetype_icons (build 시 번들).
+FILE_CATEGORIES = {
+    "image": ("CatchBox.Image", "캐치박스 사진", "cbx_image.ico"),
+    "video": ("CatchBox.Video", "캐치박스 영상", "cbx_video.ico"),
+    "audio": ("CatchBox.Audio", "캐치박스 음악", "cbx_audio.ico"),
+    "pdf":   ("CatchBox.Pdf",   "캐치박스 PDF",  "cbx_pdf.ico"),
+    "hwp":   ("CatchBox.Hwp",   "캐치박스 한글", "cbx_hwp.ico"),
+    "doc":   ("CatchBox.Doc",   "캐치박스 문서", "cbx_doc.ico"),
+    "code":  ("CatchBox.Code",  "캐치박스 코드", "cbx_code.ico"),
+}
+# 코드/웹/설정 = '코드' 카테고리 (나머지 DOC_EXTS 는 '문서').
+CODE_EXTS = {".html", ".htm", ".css", ".scss", ".less", ".vue", ".js", ".mjs", ".cjs",
+             ".jsx", ".ts", ".tsx", ".json", ".xml", ".yml", ".yaml", ".toml", ".ini",
+             ".conf", ".py", ".rb", ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp",
+             ".cc", ".cs", ".php", ".swift", ".sh", ".ps1", ".bat", ".sql", ".lua", ".r", ".pl"}
+
+
+def _icons_dir():
+    """파일유형 아이콘 폴더 — frozen(빌드)=번들 위치, dev=프로젝트/assets/filetype_icons."""
+    import os as _os
+    from pathlib import Path
+    if getattr(sys, "frozen", False):
+        base = getattr(sys, "_MEIPASS", None) or _os.path.dirname(sys.executable)
+        return Path(base) / "filetype_icons"
+    return Path(__file__).resolve().parent.parent / "assets" / "filetype_icons"
+
+
+def _ext_category(ext: str) -> str:
+    """확장자 → 카테고리 키 (FILE_CATEGORIES)."""
     try:
         from backend.hub_scan import IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, DOC_EXTS
     except ImportError:
         from hub_scan import IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, DOC_EXTS  # type: ignore
-    return sorted(IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | DOC_EXTS)
+    e = ext.lower()
+    if e in IMAGE_EXTS: return "image"
+    if e in VIDEO_EXTS: return "video"
+    if e in AUDIO_EXTS: return "audio"
+    if e == ".pdf": return "pdf"
+    if e in (".hwp", ".hwpx"): return "hwp"
+    if e in CODE_EXTS: return "code"
+    return "doc"
+
+
+def _assoc_exts() -> list:
+    """연결할 확장자 = hub_scan 합집합 _−_ 인앱 뷰어 없는 것(NON_VIEWABLE_EXTS)."""
+    try:
+        from backend.hub_scan import IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, DOC_EXTS
+    except ImportError:
+        from hub_scan import IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, DOC_EXTS  # type: ignore
+    return sorted((IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | DOC_EXTS) - NON_VIEWABLE_EXTS)
 
 
 def register_file_associations() -> bool:
@@ -227,21 +277,32 @@ def register_file_associations() -> bool:
         exe = sys.executable
         icon_spec = f'"{exe}",0'
         classes = r"Software\Classes"
+        icons = _icons_dir()
 
-        # 1) ProgID (앱 정체성) — FriendlyAppName 으로 "연결 프로그램" 목록에 "CatchBox" 표시.
-        progid_path = f"{classes}\\{PROGID}"
-        with _open_create_key(winreg.HKEY_CURRENT_USER, progid_path) as k:
+        # 1) 카테고리별 ProgID — 유형명("캐치박스 사진" 등) + 색 아이콘으로 탐색기에서 구별.
+        for _key, (progid, type_name, icon_file) in FILE_CATEGORIES.items():
+            ppath = f"{classes}\\{progid}"
+            icon_path = icons / icon_file
+            cat_icon = f'"{icon_path}",0' if icon_path.exists() else icon_spec
+            with _open_create_key(winreg.HKEY_CURRENT_USER, ppath) as k:
+                winreg.SetValueEx(k, None, 0, winreg.REG_SZ, type_name)
+                winreg.SetValueEx(k, "FriendlyTypeName", 0, winreg.REG_SZ, type_name)
+                winreg.SetValueEx(k, "FriendlyAppName", 0, winreg.REG_SZ, APP_DISPLAY_NAME)
+            with _open_create_key(winreg.HKEY_CURRENT_USER, f"{ppath}\\DefaultIcon") as k:
+                winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cat_icon)
+            with _open_create_key(winreg.HKEY_CURRENT_USER, f"{ppath}\\shell\\open\\command") as k:
+                winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
+
+        # 1b) 백-호환: 옛 단일 ProgID(CatchBox.View) command 유지 — 예전에 이걸로 기본앱 지정한
+        #     파일이 계속 열리도록(open-with 목록엔 더 안 올림, 아래 2)에서 제거).
+        legacy = f"{classes}\\{PROGID}"
+        with _open_create_key(winreg.HKEY_CURRENT_USER, legacy) as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, PROGID_LABEL)
-            winreg.SetValueEx(k, "FriendlyTypeName", 0, winreg.REG_SZ, PROGID_LABEL)
             winreg.SetValueEx(k, "FriendlyAppName", 0, winreg.REG_SZ, APP_DISPLAY_NAME)
-        with _open_create_key(winreg.HKEY_CURRENT_USER, f"{progid_path}\\DefaultIcon") as k:
-            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, icon_spec)
-        with _open_create_key(winreg.HKEY_CURRENT_USER, f"{progid_path}\\shell\\open\\command") as k:
+        with _open_create_key(winreg.HKEY_CURRENT_USER, f"{legacy}\\shell\\open\\command") as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
 
-        # 1b) 🔵 "연결 프로그램" 목록 표시명 = "CatchBox" (exe 파일명 'CatchBox.exe' 대신).
-        #     Applications\<exe>\FriendlyAppName 이 결정적. 🔴 frozen(빌드)일 때만 —
-        #     dev(pythonw.exe)에 박으면 _다른 파이썬 앱까지_ 오염되므로 skip.
+        # 1c) 🔵 "연결 프로그램" 목록 표시명 = "CatchBox" (exe 파일명 대신). frozen 일 때만.
         if getattr(sys, "frozen", False):
             import os as _os
             exe_base = _os.path.basename(exe)   # CatchBox.exe
@@ -253,14 +314,30 @@ def register_file_associations() -> bool:
             with _open_create_key(winreg.HKEY_CURRENT_USER, f"{app_path}\\shell\\open\\command") as k:
                 winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
 
-        # 2) 확장자별 OpenWithProgids 에 ProgID 추가 → "연결 프로그램" 목록 노출
+        # 2) 확장자별 OpenWithProgids → _카테고리 ProgID_ (+ 옛 CatchBox.View 중복 제거).
         n = 0
         for ext in _assoc_exts():
+            cat_progid = FILE_CATEGORIES[_ext_category(ext)][0]
             owp = f"{classes}\\{ext}\\OpenWithProgids"
             with _open_create_key(winreg.HKEY_CURRENT_USER, owp) as k:
-                winreg.SetValueEx(k, PROGID, 0, winreg.REG_NONE, b"")
+                winreg.SetValueEx(k, cat_progid, 0, winreg.REG_NONE, b"")
+                try: winreg.DeleteValue(k, PROGID)   # 옛 단일 ProgID 제거(중복 'CatchBox' 노출 방지)
+                except OSError: pass
             n += 1
-        logger.info(f"[shell] 파일연결 등록 완료 — {n}개 확장자 ({cmd})")
+        # 2b) 🔵 2026-06-19 이전 빌드가 등록했을 수 있는 _못 보는 확장자_(pptx 등)의 OpenWithProgids
+        #     정리 — 무한 루프 fix. 매 부팅 register 시 실행되어 stale 항목 자가치유.
+        cleaned = 0
+        for ext in NON_VIEWABLE_EXTS:
+            try:
+                owp = f"{classes}\\{ext}\\OpenWithProgids"
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, owp, 0, winreg.KEY_SET_VALUE) as k:
+                    winreg.DeleteValue(k, PROGID)
+                cleaned += 1
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+        logger.info(f"[shell] 파일연결 등록 완료 — {n}개 확장자, stale 정리 {cleaned}개 ({cmd})")
         return True
     except Exception as e:
         logger.exception(f"[shell] register_file_associations 실패: {e}")
@@ -275,17 +352,22 @@ def unregister_file_associations() -> bool:
     import winreg
     try:
         classes = r"Software\Classes"
-        for ext in _assoc_exts():
+        # 제거할 ProgID = 옛 단일 + 카테고리별 전부.
+        all_progids = [PROGID] + [v[0] for v in FILE_CATEGORIES.values()]
+        # _assoc_exts + NON_VIEWABLE(이전 빌드가 등록했을 pptx 등) 모두 정리 — uninstall 완전성.
+        for ext in sorted(set(_assoc_exts()) | NON_VIEWABLE_EXTS):
             owp = f"{classes}\\{ext}\\OpenWithProgids"
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, owp, 0, winreg.KEY_ALL_ACCESS) as k:
-                    try:
-                        winreg.DeleteValue(k, PROGID)
-                    except FileNotFoundError:
-                        pass
+                    for pid in all_progids:
+                        try:
+                            winreg.DeleteValue(k, pid)
+                        except FileNotFoundError:
+                            pass
             except FileNotFoundError:
                 pass
-        _delete_tree(winreg.HKEY_CURRENT_USER, f"{classes}\\{PROGID}")
+        for pid in all_progids:
+            _delete_tree(winreg.HKEY_CURRENT_USER, f"{classes}\\{pid}")
         logger.info("[shell] 파일연결 제거 완료")
         return True
     except Exception as e:
@@ -338,6 +420,7 @@ def install_open_menu() -> bool:
         with _open_create_key(winreg.HKEY_CURRENT_USER, key_path) as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, OPEN_MENU_LABEL)
             winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, icon_spec)
+            winreg.SetValueEx(k, "Position", 0, winreg.REG_SZ, "Top")   # 🔵 우클릭 메뉴 맨 위
         with _open_create_key(winreg.HKEY_CURRENT_USER, f"{key_path}\\command") as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
         logger.info(f"[shell] 우클릭 '캐치박스로 열기' 등록 ({cmd})")
@@ -394,6 +477,25 @@ def ensure_file_assoc_registered() -> None:
         register_all_file_integration()   # OpenWithProgids + 우클릭 '캐치박스로 열기' + 표시명
     except Exception:
         logger.exception("[shell] ensure_file_assoc_registered 실패")
+
+
+def is_self_default(ext: str) -> bool:
+    """이 확장자의 _사용자 기본앱_(UserChoice)이 CatchBox(우리 ProgID)인지.
+    🔵 2026-06-19 True 면 os.startfile 이 _자기 자신_ 을 재실행 → 무한 루프(pptx 사건) →
+    호출부가 os.startfile 대신 '연결 프로그램' 선택창(open_with_dialog)으로 우회해야 함."""
+    if not _IS_WIN:
+        return False
+    import winreg
+    if not ext.startswith("."):
+        ext = "." + ext
+    try:
+        key = (r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts"
+               f"\\{ext.lower()}\\UserChoice")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            pid, _ = winreg.QueryValueEx(k, "ProgId")
+        return str(pid) == PROGID
+    except OSError:
+        return False
 
 
 def open_with_dialog(path: str) -> bool:

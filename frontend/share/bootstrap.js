@@ -151,12 +151,19 @@ async function bootstrap() {
   }
 
   viewRouter.init(vc);
+  // 🔵 2026-06-19 ?open=1 = 파일연결로 소환된 창 → _초기 격자 마운트 스킵_ → cbxOpenFile 이 바로
+  //   풀스크린/뷰어를 엶 ('메인 먼저 떴다가 풀스크린' 깜빡임 제거 + 격자 마운트 시간 절약).
+  //   (사이드바는 그대로라 만약 열기 실패해도 메뉴 클릭으로 복구 가능.)
+  const _pendingOpen = (location.search || "").includes("open=1");
   // 로컬 첫 실행(사진 0장) → 가져오기 온보딩. 그 외 = grid (구글 포토식).
   if (_localEmpty) {
     await viewRouter.switch("import", { empty: true });
-  } else {
+  } else if (!_pendingOpen) {
     await viewRouter.switch(viewRouter.decideInitial({}));
   }
+  // 🔵 초기 뷰 마운트 _완료_ 신호 — open-file 드레인이 이걸 기다려야 cbxOpenFile 의 fullscreen
+  //   전환이 _초기 grid 마운트에 덮이지 않음_. (?open=1 이면 격자 스킵해 더 빨리 셋)
+  try { window.cbxReady = true; } catch (_) {}
 }
 
 bootstrap().catch(e => {
