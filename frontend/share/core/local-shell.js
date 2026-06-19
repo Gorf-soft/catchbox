@@ -59,11 +59,11 @@ const NAV_COLLECT = [
   { id: "fav",      ico: "fav",      label: "즐겨찾기", filter: { favorite: true, type: "media" } },
   { id: "sharebox", ico: "sharebox", label: "공유박스",  view: "sharebox" },
 ];
-// 🔵 2026-06-19 하단 묶음: 추가(폰QR/폴더/드롭) → 나에게 보내기 → 최근 추가
+// 🔵 2026-06-19 하단 묶음: 추가 → 최근 추가 → 나에게 보내기 (사용자 순서)
 const NAV_BOTTOM = [
   { id: "import", ico: "import", label: "추가", view: "import" },
-  { id: "chat",   ico: "chat",   label: "나에게 보내기", view: "chat" },
   { id: "recent", ico: "recent", label: "최근 추가", filter: { type: "media", view: "added" } },
+  { id: "chat",   ico: "chat",   label: "나에게 보내기", view: "chat" },
 ];
 // 하단 한 줄(설정/내박스/삭제함 — 네이버 마이박스식 3버튼, 2026-06-08)
 const BOTTOM_ROW = [
@@ -499,7 +499,7 @@ function _openEmptyChoice() {
 
 // 공용 확인창 — danger=true 면 빨강 확인 버튼. Enter 로 확정 안 함(오발 방지), Esc=취소.
 function _confirmDialog({ title, body, okLabel = "확인", cancelLabel = "취소", danger = false,
-                         onOk, extraLabel = "", onExtra }) {
+                         onOk, extraLabel = "", onExtra, onCancel }) {
   document.getElementById("cbx-confirm-modal")?.remove();
   const m = document.createElement("div");
   m.id = "cbx-confirm-modal";
@@ -515,12 +515,22 @@ function _confirmDialog({ title, body, okLabel = "확인", cancelLabel = "취소
       `</div>` +
     `</div>`;
   document.body.appendChild(m);
-  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
-  function onKey(e) { if (e.key === "Escape") close(); }   // Enter 미바인딩 = 오발 방지
-  m.addEventListener("click", (e) => { if (e.target === m) close(); });
-  m.querySelector(".cbx-sm-cancel").addEventListener("click", close);
-  m.querySelector(".cbx-sm-ok").addEventListener("click", () => { close(); try { onOk && onOk(); } catch (_) {} });
-  if (extraLabel) m.querySelector(".cbx-sm-extra")?.addEventListener("click", () => { close(); try { onExtra && onExtra(); } catch (_) {} });
+  // 🔵 2026-06-19 finish(which): OK/취소/extra 어느 경로든 1회만 닫고 콜백. 취소(닫기/Esc/배경)=onCancel.
+  let _resolved = false;
+  const finish = (which) => {
+    if (_resolved) return; _resolved = true;
+    m.remove(); document.removeEventListener("keydown", onKey, true);
+    try {
+      if (which === "ok") onOk && onOk();
+      else if (which === "extra") onExtra && onExtra();
+      else onCancel && onCancel();
+    } catch (_) {}
+  };
+  function onKey(e) { if (e.key === "Escape") finish("cancel"); }   // Enter 미바인딩 = 오발 방지
+  m.addEventListener("click", (e) => { if (e.target === m) finish("cancel"); });
+  m.querySelector(".cbx-sm-cancel").addEventListener("click", () => finish("cancel"));
+  m.querySelector(".cbx-sm-ok").addEventListener("click", () => finish("ok"));
+  if (extraLabel) m.querySelector(".cbx-sm-extra")?.addEventListener("click", () => finish("extra"));
   document.addEventListener("keydown", onKey, true);
 }
 
@@ -1277,6 +1287,7 @@ export function installLocalShell() {
   let _knownDrives = null;
   let _srcConn = null;                 // {"D:": true/false} — source 드라이브 연결상태(직전 poll)
   let _reconnecting = false;           // 재연결 재스캔 진행 중(중복 방지)
+  let _reconnectPrompt = false;        // 🔵 2026-06-19 재연결 '연결할까요?' 확인창 떠있음(중복 방지)
   const _driveDismissed = new Set();   // 이번 세션 한 번 물어본 드라이브(예/아니오 무관, 재팝업 방지)
   const _escD = (s) => String(s || "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
   async function _pollDrives() {
@@ -1327,20 +1338,37 @@ export function installLocalShell() {
     }
   }
   // 🔌 외장하드 재연결 — 메시지 + 재스캔 + 준비되면 새로고침.
+  // 🔵 2026-06-19 (사용자 요청): 외장하드 _재연결_ 시에도 _항상 "연결할까요?" 확인_.
+  //   외장하드 자주 꽂는 사람이 매번 자동 스캔/작업 도는 게 귀찮을 수 있어 → [연결] 눌러야 진행.
   async function _onSourceReconnect(letter) {
-    if (_reconnecting) return;
-    _reconnecting = true;
-    _driveNotice(`🔌 ${letter} 연결됨 · 사진 준비 중…`, { kind: "on", autohide: 0, spin: true });
-    try { await apiClient.rescan(); } catch (_) {}
-    try { window.cbxInvalidateGridCache?.(); } catch (_) {}
-    try { await _refreshStorageWidget(); } catch (_) {}
-    try { window.cbxRefreshBgWork?.(); } catch (_) {}            // 새 항목 정리작업 → 위젯 갱신
-    // 풀스크린/채팅 중이 아니면 그리드 새로고침(준비된 사진 반영)
-    if (!document.querySelector(".fs-root") && stateStore.get("view") !== "chat") {
-      try { await viewRouter.switch("grid"); } catch (_) {}
-    }
-    _driveNotice(`✅ ${letter} 준비 완료 — 새 사진이 반영됐어요`, { kind: "on", autohide: 4000 });
-    _reconnecting = false;
+    if (_reconnecting || _reconnectPrompt) return;   // 재스캔 중 or 확인창 떠있으면 중복 방지
+    _reconnectPrompt = true;
+    _confirmDialog({
+      title: `🔌 ${_escD(letter)} 연결됨`,
+      body: `<b>${_escD(letter)}</b> 드라이브가 다시 연결됐어요. 사진·영상을 불러올까요?<br>` +
+            `<small>(못 끝낸 정리·미리보기 작업을 이어서 진행해요)</small>`,
+      okLabel: "연결",
+      cancelLabel: "건너뛰기",
+      onCancel: () => {
+        _reconnectPrompt = false;
+        _driveNotice(`🔌 ${letter} 건너뜀 · 캐시로 계속 감상`, { kind: "off", autohide: 4000 });
+      },
+      onOk: async () => {
+        _reconnectPrompt = false;
+        _reconnecting = true;
+        _driveNotice(`🔌 ${letter} 연결됨 · 사진 준비 중…`, { kind: "on", autohide: 0, spin: true });
+        try { await apiClient.rescan(); } catch (_) {}
+        try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+        try { await _refreshStorageWidget(); } catch (_) {}
+        try { window.cbxRefreshBgWork?.(); } catch (_) {}            // 새 항목 정리작업 → 위젯 갱신
+        // 풀스크린/채팅 중이 아니면 그리드 새로고침(준비된 사진 반영)
+        if (!document.querySelector(".fs-root") && stateStore.get("view") !== "chat") {
+          try { await viewRouter.switch("grid"); } catch (_) {}
+        }
+        _driveNotice(`✅ ${letter} 준비 완료 — 새 사진이 반영됐어요`, { kind: "on", autohide: 4000 });
+        _reconnecting = false;
+      },
+    });
   }
   // 연결/해제 알림 — 작업현황 위젯 자리(우하단)에 표시.
   function _driveNotice(msg, opts = {}) {
