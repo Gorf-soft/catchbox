@@ -25,15 +25,19 @@ logger = logging.getLogger("catchbox.hub_scan")
 
 # 확장자 -> 타입 (결정론적. "멍청하고 항상 맞는")
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
-              ".tiff", ".tif", ".heic", ".heif", ".avif"}
+              ".tiff", ".tif", ".heic", ".heif", ".avif",
+              ".jfif", ".jpe", ".ico", ".svg"}                      # +2026-06-18 트렌디/크로미엄 네이티브
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".3gp",
-              ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".vob", ".f4v"}
+              ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".vob", ".f4v",
+              ".m2ts", ".mts", ".ogv", ".divx", ".asf", ".rm", ".rmvb"}   # +2026-06-18 캠코더/리얼미디어(libmpv)
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg",
-              ".opus", ".wma", ".aiff", ".alac"}
+              ".opus", ".wma", ".aiff", ".alac",
+              ".mka", ".mpga", ".mp2", ".ape", ".amr", ".3ga"}      # +2026-06-18 amr/3ga=통화녹음·삼성음성
 DOC_EXTS = {".txt", ".pdf", ".doc", ".docx", ".hwp", ".hwpx", ".ppt", ".pptx",
-            ".xls", ".xlsx", ".csv", ".md", ".rtf", ".odt", ".ods", ".odp",
+            ".xls", ".xlsx", ".csv", ".tsv", ".md", ".markdown",    # +2026-06-18 tsv·markdown
+            ".rtf", ".odt", ".ods", ".odp",
             ".srt", ".vtt", ".ass"}
-# 그 외(.zip .rar .7z 등) = 'other' -> 사이드바에서 문서 메뉴에 흡수
+# 그 외(.zip .rar .7z 등) = 'other' -> 사이드바에서 문서 메뉴에 흡수 (zip 인앱 뷰어는 Phase 2)
 
 # 스캔에서 건너뛸 시스템 파일/폴더 (사용자 콘텐츠 아님)
 _SKIP_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}

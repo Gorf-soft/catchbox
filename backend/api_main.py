@@ -267,6 +267,99 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
     return {"ok": True, "saved": saved}
 
 
+@router.post("/main/open-file")
+async def main_open_file(request: Request, payload: dict = Body(...)):
+    """🔗 2026-06-18 파일연결/드롭(C안) — 등록폴더 _밖_ 파일은 받은파일함에 복사 후 인덱싱,
+    _안_ 이면 그대로. 결국 _인덱싱된 아이템_ 을 반환 → 프론트 window.cbxOpenFile 이 뷰어로 엶.
+    🔒 loopback(127.0.0.1) 만 — 외부 게스트가 임의 path 못 열게."""
+    import shutil
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        return JSONResponse({"ok": False, "error": "loopback_only"}, status_code=403)
+    raw = str((payload or {}).get("path") or "").strip().strip('"')
+    p = Path(raw) if raw else None
+    if not p or not p.is_file():
+        return {"ok": False, "error": "not_a_file"}
+    idx = _get_index(request)
+    norm = str(p)
+
+    def _under(child: Path, parent: str) -> bool:
+        try:
+            Path(child).resolve().relative_to(Path(parent).resolve())
+            return True
+        except Exception:
+            return False
+
+    def _resolve():
+        it = idx.get_item_by_path(norm)
+        if it:
+            return it, False
+        # 등록폴더 밖 → 받은파일함에 _그 파일만_ 복사 후 인덱싱 (폴더 통째 등록 X)
+        try:
+            from backend.mobile_transfer import get_transfer_base
+            inbox = Path(get_transfer_base("default"))
+        except Exception:
+            inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+        inbox.mkdir(parents=True, exist_ok=True)
+        dst = inbox / p.name
+        if dst.exists():
+            try:    # 같은 크기 사본이 이미 있으면 재사용(중복 복사 방지)
+                if dst.stat().st_size == p.stat().st_size:
+                    ex = idx.get_item_by_path(str(dst))
+                    if ex:
+                        return ex, False
+            except Exception:
+                pass
+            stem, suf = dst.stem, dst.suffix
+            n = 1
+            while (inbox / f"{stem} ({n}){suf}").exists():
+                n += 1
+            dst = inbox / f"{stem} ({n}){suf}"
+        shutil.copy2(str(p), str(dst))
+        # 받은파일함 소스 찾기 → _단일 파일만 upsert_ (폴더 전체 walk 회피 = 즉시 열림).
+        from backend.hub_scan import classify_ext, add_and_scan
+        import os as _os, time as _t
+        src_row = None
+        for s in idx.get_sources():
+            try:
+                if str(Path(s["path"]).resolve()) == str(inbox.resolve()) or _under(inbox, s["path"]):
+                    src_row = s
+                    break
+            except Exception:
+                pass
+        if src_row:
+            root_str = str(Path(src_row["path"]))
+            try:
+                rel = _os.path.relpath(str(dst), root_str).replace("\\", "/")
+            except ValueError:
+                rel = dst.name
+            st = dst.stat()
+            ext = dst.suffix.lower()
+            mtime = int(st.st_mtime)
+            now = int(_t.time())
+            item_id = idx.upsert_item(
+                source_id=src_row["id"], path=str(Path(dst)), rel=rel,
+                filename=dst.name, ext=ext, type=classify_ext(ext),
+                size=int(st.st_size), mtime=mtime, taken_at=mtime, added_at=now,
+            )
+            return idx.get_item(item_id), True
+        # 소스 미등록(최초 1회) → 등록+스캔(받은함이 소스 목록에 없을 때만)
+        add_and_scan(idx, str(inbox), label="받은파일함")
+        return idx.get_item_by_path(str(dst)), True
+
+    it, copied = await asyncio.to_thread(_resolve)
+    if not it:
+        return {"ok": False, "error": "index_failed"}
+    item = {
+        "id": it.get("id"),
+        "type": it.get("type"),
+        "path": it.get("path"),
+        "filename": it.get("name") or Path(str(it.get("path") or "")).name,
+    }
+    logger.info("[open-file] %s -> id=%s type=%s copied=%s", norm, item["id"], item["type"], copied)
+    return {"ok": True, "item": item, "copied": copied}
+
+
 # 🔴 2026-06-13 P0-3: idle 게이트. 사용자가 스크롤/탐색 중(썸네일·목록 요청 빈발)이면 무거운
 #   배치(썸네일 prewarm·영상/오디오 EXIF·HEVC 클립)를 양보·일시정지, 손 떼면(idle) 재개.
 #   사진 EXIF(가볍고 정렬에 필수)는 idle 무관 계속. _serve_thumb·skeleton 핸들러가 활동 시각 갱신.

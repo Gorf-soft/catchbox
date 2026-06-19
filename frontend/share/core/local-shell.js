@@ -557,6 +557,32 @@ function _openShareCreate(idsArg, defaultName) {
     else if (e.key === "Escape") close();
   });
 }
+// 🔗 2026-06-18 파일연결/드롭 — 도착한 아이템({id,type,path,filename})을 타입별 뷰어로 엶.
+//   사진/영상=풀스크린, 문서/음악=doc-list-view 오버레이(lazy import). pywebview 드롭 핸들러 +
+//   (Phase 2b) --open IPC 가 이 함수를 evaluate_js 로 호출.
+try {
+  window.cbxOpenFile = (item) => {
+    try {
+      if (!item || item.id == null) return;
+      // 🔴 로컬 모드 규칙(local-adapter): URL 빌더가 _path 자리를 id_ 로 사용(getPhotos 도 path:String(id)).
+      //   백엔드가 실제 파일경로를 주면 ?id=<경로>로 깨지므로 _id 로 정규화_. filename 은 확장자 판별용.
+      const it = {
+        id: String(item.id),
+        path: String(item.id),
+        type: item.type,
+        filename: item.filename || "",
+      };
+      if (it.type === "photo" || it.type === "video") {
+        viewRouter.switch("fullscreen", { items: [it], startIdx: 0, returnView: "grid" });
+        return;
+      }
+      // 문서·음악·기타 = doc-list-view 의 통합 _activate (오버레이/인라인). 모듈은 지연 로드.
+      import("../views/doc-list-view.js")
+        .then(m => m.docListView && m.docListView.openItem(it, stateStore))
+        .catch(e => console.warn("[cbxOpenFile] doc open failed", e));
+    } catch (e) { console.warn("[cbxOpenFile] ", e); }
+  };
+} catch (_) {}
 // 내 박스(폴더 통째 공유)에서 호출 — 폴더의 item id 묶음 + 폴더명.
 try { window.cbxOpenShareCreate = (ids, name) => _openShareCreate(ids, name); } catch (_) {}
 // 🗑 음악 라이브러리 등 다른 뷰가 쓰는 공통 확인창(삭제함으로 보내기 등).

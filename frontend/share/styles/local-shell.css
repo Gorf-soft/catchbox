@@ -354,16 +354,25 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 /* ── 📄 문서 / 🎵 음악 리스트 (클라우드 표준 — 2026-06-02) ── */
 .dl-view {
   min-height: 100vh; background: var(--rail-bg); color: var(--rail-text);
-  padding: 20px clamp(12px, 3vw, 40px) 48px; box-sizing: border-box;
+  /* 🔵 2026-06-19 음악 메뉴(.ml-head 16px 26px)와 본문 시작 위치 일치 */
+  padding: 16px 26px 48px; box-sizing: border-box;
 }
 .dl-toolbar {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
 }
 .dl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 🔵 2026-06-19 오른쪽 도구 묶음(정렬·PDF도구·검색·＋열기) — 음악 헤더 우측 그룹과 동일 정렬.
+   nowrap = 한 블록 유지 → 기본 사이즈 1줄. 창이 좁아지면 .dl-toolbar(wrap)가 이 블록째 칩 아래로 접음. */
+.dl-tools { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; margin-left: auto; }
+.dl-open { border: 0; background: #5558D9; color: #fff; font-weight: 700; font-size: 13px;
+  padding: 9px 18px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  transition: background .15s, transform .15s; }
+.dl-open:hover { background: #6A6DE6; transform: scale(1.03); }
 /* 🆕 2026-06-18 문서 검색창 (음악처럼). 칩과 정렬 사이에서 가운데 공간 차지. */
 .dl-search {
-  flex: 1 1 200px; min-width: 140px; max-width: 440px; box-sizing: border-box;
+  /* 🔵 2026-06-19 비확장(0 grow) + 축소 허용 → 도구 그룹이 기본 1줄에 들어가게. */
+  flex: 0 1 220px; min-width: 120px; box-sizing: border-box;
   height: 34px; padding: 0 12px; font-size: 13.5px;
   background: var(--rail-bg); color: var(--rail-text);
   border: 1px solid var(--rail-border); border-radius: 9px; outline: none;
@@ -375,12 +384,19 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 }
 .dl-search::placeholder { color: var(--rail-sub); }
 .dl-sort { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+/* 🔵 2026-06-19 접힌 표시 = 항상 "정렬". select 텍스트는 투명, .dl-sort-face 라벨을 덮음. */
+.dl-sort-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
 .dl-sort-key {
-  background: transparent; color: var(--rail-text);
+  appearance: none; -webkit-appearance: none;
+  background: transparent; color: transparent;   /* 접힌 선택 텍스트 숨김 */
   border: 1px solid var(--rail-border); border-radius: 8px;
-  padding: 6px 10px; font-size: 13px; cursor: pointer;
+  padding: 6px 10px; font-size: 13px; cursor: pointer; width: 74px;
 }
-.dl-sort-key option { background: var(--rail-bg); color: var(--rail-text); }
+.dl-sort-key option { background: var(--rail-bg); color: var(--rail-text); }  /* 펼친 목록은 보이게 */
+.dl-sort-face {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  gap: 4px; pointer-events: none; color: var(--rail-text); font-size: 13px; white-space: nowrap;
+}
 .dl-sort-dir {
   width: 32px; height: 32px; border: 1px solid var(--rail-border);
   background: transparent; color: var(--rail-text); cursor: pointer;
@@ -843,21 +859,20 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 .iv-folder-links:focus-visible .iv-folder-lead,
 .iv-folder-links:focus-visible .iv-folder-link { text-decoration: underline; }
 
-/* 창 전체 드롭 오버레이 — 🔴 2026-06-05: 점선 박스/문구 폐기 → 클로드 데스크탑 식
-   _네온 글로우 테두리_ 만 (창 가장자리 발광). 내용은 그대로 보이고 테두리만 빛남. */
+/* 창 전체 드롭 오버레이 — 🔵 2026-06-19: 네온(시안/그린) 폐기 → 캐치박스 메인컬러
+   _블루베리(#5558D9)_ 발광 테두리 (창 가장자리 발광). 내용은 그대로 보이고 테두리만 빛남. */
 #cbx-drop-overlay {
   position: fixed; inset: 0; z-index: 3000; display: none;
   background: transparent; pointer-events: none;
-  /* 캐치박스 시그니처 그라데이션 테두리 (폰 연결 QR 과 동일: 스카이→시안→그린) */
-  border: 3px solid transparent;
-  border-image: linear-gradient(135deg, #38BDF8 0%, #22D3EE 50%, #22C55E 100%) 1;
-  /* 안쪽 가장자리 네온 발광 (시안) */
-  box-shadow: inset 0 0 24px 3px rgba(34,211,238,0.50), inset 0 0 60px 10px rgba(34,197,94,0.18);
+  /* 캐치박스 메인컬러 블루베리 #5558D9 솔리드 테두리 */
+  border: 3px solid #5558D9;
+  /* 안쪽 가장자리 블루베리 발광 */
+  box-shadow: inset 0 0 24px 3px rgba(85,88,217,0.50), inset 0 0 60px 10px rgba(85,88,217,0.20);
   animation: cbx-drop-pulse 1.4s ease-in-out infinite;
 }
 @keyframes cbx-drop-pulse {
-  0%, 100% { box-shadow: inset 0 0 18px 2px rgba(34,211,238,0.40), inset 0 0 50px 8px rgba(34,197,94,0.14); }
-  50%      { box-shadow: inset 0 0 32px 6px rgba(34,211,238,0.70), inset 0 0 80px 14px rgba(34,197,94,0.26); }
+  0%, 100% { box-shadow: inset 0 0 18px 2px rgba(85,88,217,0.40), inset 0 0 50px 8px rgba(85,88,217,0.16); }
+  50%      { box-shadow: inset 0 0 32px 6px rgba(85,88,217,0.70), inset 0 0 80px 14px rgba(85,88,217,0.28); }
 }
 /* 드래그 중엔 오버레이가 _전체를 덮어_(투명) 드롭을 최상위 문서가 받게 함 + 테두리 발광. */
 #cbx-drop-overlay.active { display: block; pointer-events: auto; }

@@ -187,6 +187,161 @@ def _current_registered_command() -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
+# 파일 연결 (Open with) — 2026-06-18
+#   "연결 프로그램" 목록에 캐치박스 추가. _기본값은 안 건드림_ (Windows 가 UserChoice 를
+#   해시로 보호 + 무단 기본앱 변경 = 안티바이러스 평판 위험). 사용자가 "연결 프로그램 →
+#   캐치박스" 선택 / 반디집식 SHOpenWithDialog 버튼으로 _직접_ 기본앱 지정.
+#
+#   레지스트리 (모두 HKCU):
+#     Software\Classes\CatchBox.View                     — ProgID (Default=표시명)
+#     Software\Classes\CatchBox.View\DefaultIcon         — exe,0
+#     Software\Classes\CatchBox.View\shell\open\command  — "exe" --open "%1"
+#     Software\Classes\.<ext>\OpenWithProgids\CatchBox.View  — 확장자별 "연결 프로그램" 등록
+# ---------------------------------------------------------------------------
+PROGID = "CatchBox.View"
+PROGID_LABEL = "캐치박스"
+
+
+def _assoc_exts() -> list:
+    """연결할 확장자 = hub_scan 의 이미지/영상/음악/문서 합집합 (단일 진실원)."""
+    try:
+        from backend.hub_scan import IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, DOC_EXTS
+    except ImportError:
+        from hub_scan import IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, DOC_EXTS  # type: ignore
+    return sorted(IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | DOC_EXTS)
+
+
+def register_file_associations() -> bool:
+    """ProgID 등록 + 전 확장자 OpenWithProgids 등록. 멱등."""
+    if not _IS_WIN:
+        return False
+    import winreg
+    try:
+        cmd = _exe_command('--open "%1"')
+        if not cmd:
+            logger.warning("[shell] exe command 구성 실패 — 파일연결 등록 skip")
+            return False
+        exe = sys.executable
+        icon_spec = f'"{exe}",0'
+        classes = r"Software\Classes"
+
+        # 1) ProgID (앱 정체성)
+        progid_path = f"{classes}\\{PROGID}"
+        with _open_create_key(winreg.HKEY_CURRENT_USER, progid_path) as k:
+            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, PROGID_LABEL)
+            winreg.SetValueEx(k, "FriendlyTypeName", 0, winreg.REG_SZ, PROGID_LABEL)
+        with _open_create_key(winreg.HKEY_CURRENT_USER, f"{progid_path}\\DefaultIcon") as k:
+            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, icon_spec)
+        with _open_create_key(winreg.HKEY_CURRENT_USER, f"{progid_path}\\shell\\open\\command") as k:
+            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
+
+        # 2) 확장자별 OpenWithProgids 에 ProgID 추가 → "연결 프로그램" 목록 노출
+        n = 0
+        for ext in _assoc_exts():
+            owp = f"{classes}\\{ext}\\OpenWithProgids"
+            with _open_create_key(winreg.HKEY_CURRENT_USER, owp) as k:
+                winreg.SetValueEx(k, PROGID, 0, winreg.REG_NONE, b"")
+            n += 1
+        logger.info(f"[shell] 파일연결 등록 완료 — {n}개 확장자 ({cmd})")
+        return True
+    except Exception as e:
+        logger.exception(f"[shell] register_file_associations 실패: {e}")
+        return False
+
+
+def unregister_file_associations() -> bool:
+    """파일연결 제거. 멱등 — OpenWithProgids 값 + ProgID 트리 삭제.
+    🔴 사용자가 기본앱으로 지정한 UserChoice 는 우리가 안 건드림(Windows 보호)."""
+    if not _IS_WIN:
+        return False
+    import winreg
+    try:
+        classes = r"Software\Classes"
+        for ext in _assoc_exts():
+            owp = f"{classes}\\{ext}\\OpenWithProgids"
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, owp, 0, winreg.KEY_ALL_ACCESS) as k:
+                    try:
+                        winreg.DeleteValue(k, PROGID)
+                    except FileNotFoundError:
+                        pass
+            except FileNotFoundError:
+                pass
+        _delete_tree(winreg.HKEY_CURRENT_USER, f"{classes}\\{PROGID}")
+        logger.info("[shell] 파일연결 제거 완료")
+        return True
+    except Exception as e:
+        logger.exception(f"[shell] unregister_file_associations 실패: {e}")
+        return False
+
+
+def is_file_assoc_installed() -> bool:
+    """ProgID open command 가 등록돼 있는지."""
+    if not _IS_WIN:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            f"Software\\Classes\\{PROGID}\\shell\\open\\command",
+        ):
+            return True
+    except (FileNotFoundError, OSError):
+        return False
+
+
+def _assoc_registered_command() -> Optional[str]:
+    """ProgID 에 등록된 현재 command (없으면 None). 부팅 시 갱신 비교용."""
+    if not _IS_WIN:
+        return None
+    import winreg
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            f"Software\\Classes\\{PROGID}\\shell\\open\\command",
+        ) as k:
+            val, _ = winreg.QueryValueEx(k, None)
+            return val
+    except (FileNotFoundError, OSError):
+        return None
+
+
+def open_with_dialog(path: str) -> bool:
+    """반디집식 '기본 앱 선택' 창을 띄움 (Win32 SHOpenWithDialog).
+    사용자가 목록에서 캐치박스 선택 + '항상/기본값 설정' → 본인이 _직접_ 기본앱 지정.
+    🔴 우리가 강제로 기본앱을 바꾸지 않음(반감·안티바이러스 회피). 이 창은 _모달·블로킹_ →
+    백엔드에서 별도 스레드로 호출할 것.
+    """
+    if not _IS_WIN:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    OAIF_ALLOW_REGISTRATION = 0x00000001   # "항상" 체크 허용 (기본앱 지정 가능)
+    OAIF_REGISTER_EXT = 0x00000002         # 선택 시 확장자 연결 등록
+
+    class OPENASINFO(ctypes.Structure):
+        _fields_ = [
+            ("pcszFile", wintypes.LPCWSTR),
+            ("pcszClass", wintypes.LPCWSTR),
+            ("oaifInFlags", ctypes.c_int),
+        ]
+
+    try:
+        info = OPENASINFO(path, None, OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT)
+        shell32 = ctypes.windll.shell32
+        shell32.SHOpenWithDialog.restype = ctypes.c_long  # HRESULT
+        shell32.SHOpenWithDialog.argtypes = [wintypes.HWND, ctypes.POINTER(OPENASINFO)]
+        hr = shell32.SHOpenWithDialog(None, ctypes.byref(info))
+        # S_OK(0) = 선택함. 사용자 취소 = 0x800704C7 (ERROR_CANCELLED) → False.
+        ok = (hr == 0)
+        logger.info(f"[shell] open_with_dialog hr=0x{hr & 0xFFFFFFFF:08X} ({'선택' if ok else '취소/실패'}) path={path}")
+        return ok
+    except Exception as e:
+        logger.exception(f"[shell] open_with_dialog 실패: {e}")
+        return False
+
+
+# ---------------------------------------------------------------------------
 # 자동시작 토글 — HKCU\\...\\Run (관리자 권한 불필요)
 # ---------------------------------------------------------------------------
 _AUTOSTART_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -293,7 +448,8 @@ def ensure_installed_on_first_run() -> None:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if len(sys.argv) < 2:
-        print("usage: shell_integration.py {install|uninstall|status|autostart-on|autostart-off}")
+        print("usage: shell_integration.py {install|uninstall|status|autostart-on|autostart-off"
+              "|assoc-on|assoc-off|assoc-status|openwith <path>}")
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == "install":
@@ -303,10 +459,22 @@ if __name__ == "__main__":
     elif cmd == "status":
         print(f"shell menu : {'installed' if is_shell_menu_installed() else 'not installed'}")
         print(f"autostart  : {'enabled' if is_autostart_enabled() else 'disabled'}")
+        print(f"file assoc : {'installed' if is_file_assoc_installed() else 'not installed'}")
     elif cmd == "autostart-on":
         sys.exit(0 if autostart_enable() else 1)
     elif cmd == "autostart-off":
         sys.exit(0 if autostart_disable() else 1)
+    elif cmd == "assoc-on":
+        print(f"확장자 {len(_assoc_exts())}개 등록 시도...")
+        sys.exit(0 if register_file_associations() else 1)
+    elif cmd == "assoc-off":
+        sys.exit(0 if unregister_file_associations() else 1)
+    elif cmd == "assoc-status":
+        print(f"file assoc : {'installed' if is_file_assoc_installed() else 'not installed'}")
+        print(f"command    : {_assoc_registered_command() or '(none)'}")
+        print(f"확장자 {len(_assoc_exts())}개: {', '.join(_assoc_exts())}")
+    elif cmd == "openwith" and len(sys.argv) >= 3:
+        sys.exit(0 if open_with_dialog(sys.argv[2]) else 1)
     else:
         print(f"unknown command: {cmd}")
         sys.exit(1)

@@ -1021,6 +1021,24 @@ class _V4WindowBridge:
             logger.exception("pick_folder failed")
             return None
 
+    # 🔗 2026-06-19: 네이티브 _파일_ 선택기 — 문서 "＋ 열기" 등에서 사용.
+    #   반환: 선택된 파일 절대경로 리스트(취소=None). 프론트가 /main/open-file 로 열기.
+    def pick_file(self, title: str = "파일 열기", allow_multiple: bool = True):
+        w = self._w()
+        if not w:
+            logger.warning("pick_file: window unavailable")
+            return None
+        try:
+            import webview  # pywebview
+            logger.info(f"pick_file: opening OPEN_DIALOG (title hint={title!r}, multi={allow_multiple})")
+            result = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=bool(allow_multiple))
+            if not result:
+                return None
+            return list(result) if isinstance(result, (list, tuple)) else [str(result)]
+        except Exception:
+            logger.exception("pick_file failed")
+            return None
+
     # 2026-05-21 (Phase 2): 네이티브 파일/폴더 선택기 — PC→Mobile 채팅에서 사용.
     #   브라우저 <input type=file> 은 경로 안 줘서 우리가 사본을 만들어야 했음 → 17GB 누적.
     #   여기는 pywebview create_file_dialog 로 _실제 경로_ 받음 → /pc-to-mobile/drop-paths 에
@@ -1186,10 +1204,32 @@ def _on_pywebview_drop(e):
 
 
 
+def _open_files_in_hub(files: list) -> list:
+    """🔗 2026-06-18 드롭/연결된 _파일_ 을 C안으로 인덱싱(등록폴더 밖=받은함 복사 / 안=그대로)하고
+    뷰어용 아이템 목록을 반환. /api/main/open-file 호출(파일당 1회)."""
+    import json as _json, urllib.request as _urlreq
+    port = getattr(app_state, "port", None) or 8000
+    items = []
+    for fp in files:
+        try:
+            body = _json.dumps({"path": str(fp)}).encode("utf-8")
+            req = _urlreq.Request(f"http://127.0.0.1:{port}/api/main/open-file",
+                                  data=body, headers={"Content-Type": "application/json"}, method="POST")
+            with _urlreq.urlopen(req, timeout=60) as resp:
+                r = _json.loads(resp.read().decode("utf-8", errors="replace"))
+            if r.get("ok") and r.get("item"):
+                items.append(r["item"])
+            else:
+                logger.warning("[open] resolve failed %s: %s", fp, (r or {}).get("error"))
+        except Exception:
+            logger.exception("[open] file open request failed: %s", fp)
+    return items
+
+
 def _submit_paths_to_hub(paths: list) -> dict:
-    """HUB 드롭 — 🔴 2026-06-05 (사용자 결정 A): PC측 파일 복사 0.
-    폴더 = 라이브러리 출처 등록(/main/drop-add). 낯개 파일 = _참조만_ 채팅 타임라인 +
-    폰 전송(/pc-to-mobile/drop-paths) — 채팅 드롭과 완전히 동일(원본 이동/삭제 시 자동 사라짐)."""
+    """HUB 드롭 — 🔴 2026-06-18 (사용자 결정): 파일 드롭 = _뷰어로 열기_(C안), 채팅 아님.
+    폴더 = 라이브러리 출처 등록(/main/drop-add, 복사 0). 파일 = /main/open-file 로 인덱싱 후
+    첫 아이템을 뷰어로 엶(등록폴더 밖이면 받은함에 그 파일만 복사). 채팅 드롭은 채팅 iframe 별도 처리."""
     import os as _os
     if not paths:
         return {"ok": False, "error": "no_paths"}
@@ -1219,15 +1259,14 @@ def _submit_paths_to_hub(paths: list) -> dict:
         except Exception:
             logger.exception("[drop-hub] folder submit failed")
             parts.append("폴더 추가 실패")
-    chat_files = 0
+    open_items = []
     if files:
-        rf = _submit_paths_to_backend(files)   # 채팅 참조(local_path) + 폰 전송, 복사 0
-        if rf and rf.get("success"):
-            chat_files = len(files)
-            parts.append(f"채팅에 파일 {len(files)}개")
+        open_items = _open_files_in_hub(files)   # 🔗 C안: 받은함 복사(밖)/그대로(안) → 인덱싱 → 뷰어
+        if open_items:
+            parts.append(f"파일 {len(open_items)}개 열기")
         else:
-            parts.append("파일 전송 실패")
-    return {"ok": True, "chat_files": chat_files,
+            parts.append("파일 열기 실패")
+    return {"ok": True, "open_items": open_items,
             "message": " · ".join(parts) or "추가할 항목이 없어요"}
 
 
@@ -1271,22 +1310,37 @@ def _bind_hub_drop_handler(window) -> None:
                     return
                 _last_hub_drop["key"] = key
                 _last_hub_drop["ts"] = now
-                # 🔴 2026-06-05 (사용자 결정): 드롭 구역 분리 폐기 — 뷰 무관 _통일_ 처리.
-                #   낱개 파일 = 채팅(참조 + 폰 전송) → 끝나면 채팅 메뉴로 전환.
-                #   폴더 = 내 박스 출처 등록. (_submit_paths_to_hub 가 분기)
+                # 🔗 2026-06-18 (사용자 결정): _채팅 뷰_ 에 드롭 = 기존처럼 채팅 첨부("채팅에서만 채팅").
+                #   그 외 뷰(사진/영상/문서/장소 등) = 뷰어로 _열기_(C안). __cbxHubView 로 판별.
+                cur_view = ""
+                try:
+                    cur_view = window.evaluate_js("window.__cbxHubView || ''") or ""
+                except Exception:
+                    pass
+                if cur_view == "chat":
+                    _submit_paths_to_backend(paths)   # 채팅 참조(local_path) + 폰 전송 — 복사 0(기존 동작)
+                    try:
+                        window.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
+                    except Exception:
+                        pass
+                    logger.info("[drop-hub] %d path(s) → 채팅 뷰 첨부", len(paths))
+                    return
+                # 폴더 = 내 박스 출처 등록 / 파일 = open-file(C안). (_submit_paths_to_hub 가 분기)
                 res = _submit_paths_to_hub(paths)
                 logger.info("[drop-hub] %d path(s) %s", len(paths), res)
                 try:
-                    if (res or {}).get("chat_files"):
-                        # 🔴 파일 → 채팅: _토스트 없이_ 채팅으로 전환만 (이미지가 채팅에 눈에 보여
-                        #   토스트 불필요 + 빠른 연속 드롭 방해. 2026-06-05 사용자 요청).
-                        window.evaluate_js("window.cbxShowChat && window.cbxShowChat()")
+                    import json as _json
+                    open_items = (res or {}).get("open_items") or []
+                    if open_items:
+                        # 🔗 2026-06-19 드롭=뷰어: _먼저 즉시 열고_ → 격자 갱신은 그 뒤(열기 지연 제거).
+                        window.evaluate_js("window.cbxOpenFile && window.cbxOpenFile("
+                                           + _json.dumps(open_items[0]) + ")")
+                        window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
                     else:
-                        # 폴더 등록 등 = 라이브러리 갱신 + 결과 토스트(시각 피드백 필요).
+                        # 폴더 등록만 등 = 격자 갱신 + 결과 토스트(시각 피드백).
                         window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
                         msg = (res or {}).get("message") or ""
                         if msg:
-                            import json as _json
                             window.evaluate_js("window.cbxToast && window.cbxToast(" + _json.dumps(msg) + ")")
                 except Exception:
                     logger.debug("[drop-hub] refresh js failed", exc_info=True)

@@ -204,33 +204,67 @@ function _render() {
     </div>`;
   // 🆕 검색창 — 음악처럼 즉석 클라이언트 필터(파일명·폴더). 음악탭(audioMode)엔 미표시.
   const search = audioMode ? "" : `<input class="dl-search" type="search" placeholder="문서 이름 검색" value="${_esc(_q)}" aria-label="문서 검색">`;
-  const dirTitle = _sortDir === "desc" ? "내림차순" : "오름차순";
+  // 🔵 2026-06-19 정렬 기준+방향을 _한 드롭다운_ 으로 통합(헤더 폭 절약 → 기본 사이즈 1줄).
+  const _sv = `${_sortKey}:${_sortDir}`;
+  const _so = (k, label) =>
+    `<option value="${k}:desc"${_sv === k + ":desc" ? " selected" : ""}>${label} ↓</option>` +
+    `<option value="${k}:asc"${_sv === k + ":asc" ? " selected" : ""}>${label} ↑</option>`;
+  // 접힌 상태 표시는 항상 "정렬" — select 텍스트는 투명, 라벨을 덮어씌움(목록·기능은 그대로).
   const sortCtl = `
-    <div class="dl-sort">
-      <select class="dl-sort-key" aria-label="정렬 기준">
-        <option value="date"${_sortKey === "date" ? " selected" : ""}>수정 날짜</option>
-        <option value="name"${_sortKey === "name" ? " selected" : ""}>이름</option>
-        <option value="size"${_sortKey === "size" ? " selected" : ""}>크기</option>
-        <option value="type"${_sortKey === "type" ? " selected" : ""}>종류</option>
+    <span class="dl-sort-wrap">
+      <select class="dl-sort-key" aria-label="정렬">
+        ${_so("date", "수정 날짜")}${_so("name", "이름")}${_so("size", "크기")}${_so("type", "종류")}
       </select>
-      <button class="dl-sort-dir" type="button" aria-label="정렬 방향" title="${dirTitle}">${_sortDir === "desc" ? "↓" : "↑"}</button>
-    </div>`;
+      <span class="dl-sort-face">정렬 ▾</span>
+    </span>`;
   // 🆕 2026-06-18 PDF 도구 = _드롭다운 1버튼_(헤더에 버튼 무한정 못 넣음 — 사용자 결정).
   //   합치기/압축/나누기/회전을 메뉴에 모음. 검색량 최대 클러스터(합치기 76k·편집 24k·변환 15k·분할 5k).
   const pdfCount = audioMode ? 0 : _items.filter(it => _ext(it.filename) === "pdf").length;
   const pdfTool = pdfCount >= 1 ? `<button class="dl-pdftool" data-pdf-menu type="button" title="PDF 합치기·압축·나누기·회전">📄 PDF 도구 ▾</button>` : "";
+  // 🔵 2026-06-19 ＋열기 = 네이티브 파일선택 → 뷰어로 열기(음악 ＋앨범추가처럼 우측 끝 주버튼). 음악탭엔 미표시.
+  const openBtn = audioMode ? "" : `<button class="dl-open" data-open-file type="button">＋ 열기</button>`;
+  // 우측 그룹 순서: 정렬 · PDF도구 · 검색 · ＋열기 (음악 헤더 우측 그룹과 동일 정렬, ＋열기 최우측)
   _container.innerHTML = `
     <div class="dl-view">
       <div class="dl-toolbar">
         ${chips || "<span></span>"}
-        ${search}
-        ${pdfTool}
-        ${sortCtl}
+        <div class="dl-tools">
+          ${sortCtl}
+          ${pdfTool}
+          ${search}
+          ${openBtn}
+        </div>
       </div>
       <div class="dl-list"></div>
     </div>`;
   _bindShell();
   _renderList();
+}
+
+// 🔗 2026-06-19 ＋열기 — 네이티브 파일선택 → /main/open-file(C안) → 목록 갱신 + 첫 파일 뷰어로.
+async function _pickAndOpen() {
+  let paths = [];
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_file) {
+      const r = await window.pywebview.api.pick_file("파일 열기");
+      if (r) paths = Array.isArray(r) ? r : [r];
+    }
+  } catch (e) { console.warn("[doclist] pick_file", e); }
+  if (!paths.length) return;
+  let first = null;
+  for (const p of paths) {
+    try {
+      const resp = await fetch("/api/main/open-file", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: p }),
+      });
+      const j = await resp.json();
+      if (j && j.ok && j.item && !first) first = j.item;
+    } catch (e) { console.warn("[doclist] open-file", e); }
+  }
+  try { window.cbxInvalidateGridCache && window.cbxInvalidateGridCache(); } catch (_) {}
+  try { _reloadDocs(); } catch (_) {}
+  if (first && window.cbxOpenFile) window.cbxOpenFile(first);
 }
 
 // .dl-list 만 갱신 (검색·칩·정렬·스크롤 시) — 검색창 포커스 안 잃음.
@@ -264,16 +298,14 @@ function _bindShell() {
     _renderList();
   }));
   const keySel = _container.querySelector(".dl-sort-key");
-  if (keySel) keySel.addEventListener("change", () => { _sortKey = keySel.value; _renderList(); });
-  const dirBtn = _container.querySelector(".dl-sort-dir");
-  if (dirBtn) dirBtn.addEventListener("click", () => {
-    _sortDir = _sortDir === "desc" ? "asc" : "desc";
-    dirBtn.textContent = _sortDir === "desc" ? "↓" : "↑";
-    dirBtn.title = _sortDir === "desc" ? "내림차순" : "오름차순";
-    _renderList();
+  if (keySel) keySel.addEventListener("change", () => {
+    const [k, d] = keySel.value.split(":");
+    _sortKey = k; _sortDir = (d === "asc" ? "asc" : "desc"); _renderList();
   });
   const pdfBtn = _container.querySelector("[data-pdf-menu]");
   if (pdfBtn) pdfBtn.addEventListener("click", (e) => { e.stopPropagation(); _openPdfMenu(pdfBtn); });
+  const openBtn = _container.querySelector("[data-open-file]");
+  if (openBtn) openBtn.addEventListener("click", _pickAndOpen);
   const search = _container.querySelector(".dl-search");
   if (search) search.addEventListener("input", (e) => {
     _q = e.target.value;   // 전체가 이미 로드돼 있으므로 즉석 필터만.
@@ -955,6 +987,12 @@ function _openMore(item, anchorEl) {
 }
 
 export const docListView = {
+  // 🔗 2026-06-18 파일연결/드롭 — 문서/음악을 _현재 뷰와 무관하게_ 오버레이로 엶.
+  //   뷰어들이 _state(token/key)에 의존하므로 미마운트면 전달받은 state 로 채움(로컬=null OK).
+  openItem(item, state) {
+    if (!_state && state) _state = state;
+    try { _activate(item, item && item.type ? item.type : "doc"); } catch (e) { console.warn("[doclist] openItem", e); }
+  },
   async mount(container, state) {
     const myGen = ++_gen;
     _container = container;
