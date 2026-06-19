@@ -91,9 +91,10 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 }
 .cbx-rail-btn:hover { background: var(--rail-hover-bg); }
 /* 🔴 2026-06-13: 사이드바 브랜드 로고 = 블루베리 사각 + 흰 심볼 (홈페이지 brand-mark 와 동일). 클릭=접기. */
-.cbx-brand-logo { width: 24px; height: 24px; border-radius: 8px; background: #5558D9; color: #fff; padding: 0; font-size: 0; flex: 0 0 auto; overflow: hidden; }
+.cbx-brand-logo { width: 24px; height: 24px; border-radius: 8px; background: #5558D9; color: #fff; padding: 0; font-size: 0; flex: 0 0 auto; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .cbx-brand-logo:hover { background: #6a6de6; }   /* 호버 시 회색화 방지 — 브랜드색 유지 */
-.cbx-brand-logo svg { width: 22px; height: 22px; display: block; transform: scale(1.2); }  /* 🔴 2026-06-13: 심볼만 20% ↑ (사각·정렬 불변) */
+/* 🔵 2026-06-19 새 심볼이 viewBox를 꽉 채워 옛 scale(1.2)=26px면 너무 큼 → ~30% 축소(18px) + 중앙정렬 */
+.cbx-brand-logo svg { width: 18px; height: 18px; display: block; transform: none; }
 .cbx-brand-text {
   font-size: 17px; font-weight: 700; letter-spacing: -0.4px;
   color: var(--rail-active-text);      /* 다크=흰 로고 / 라이트=검정 로고 */
