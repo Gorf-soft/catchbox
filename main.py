@@ -1236,6 +1236,15 @@ def _drain_open_files(window) -> None:
         items = app_state.open_file_queue
         if not items:
             return
+        # 🔵 /main 로드 완료(cbxOpenFile 정의)됐을 때만 드레인. 스플래시 로드 단계면 큐 _보존_ →
+        #   standby에서 창 생성 시 스플래시 loaded가 큐를 비워 '첫화면만 뜨던' 버그 방지.
+        try:
+            ready = bool(window.evaluate_js("!!window.cbxOpenFile"))
+        except Exception:
+            ready = False
+        if not ready:
+            logger.debug("[open] cbxOpenFile 미정의(스플래시) — 큐 보존")
+            return
         app_state.open_file_queue = []
         import json as _json
         for it in items:
@@ -1246,6 +1255,21 @@ def _drain_open_files(window) -> None:
         logger.info("[open] drained %d item(s)", len(items))
     except Exception:
         logger.debug("[open] drain 실패", exc_info=True)
+
+
+def _drain_when_ready(window, tries: int = 30) -> None:
+    """🔵 cbxOpenFile(ES 모듈) 가 _async 로드_ 라 document loaded 시점엔 미정의일 수 있음 →
+    정의될 때까지 0.15s 간격 폴링 후 드레인(standby 새 창 '첫화면만 뜨던' 버그 fix)."""
+    def _poll(n: int = tries):
+        try:
+            ready = bool(window.evaluate_js("!!window.cbxOpenFile"))
+        except Exception:
+            ready = False
+        if ready:
+            _drain_open_files(window)
+        elif n > 0 and app_state.open_file_queue:
+            threading.Timer(0.15, _poll, args=(n - 1,)).start()
+    _poll()
 
 
 def _request_open_path(path: str) -> None:
@@ -1270,18 +1294,28 @@ def _request_open_path(path: str) -> None:
     except Exception:
         hub_alive = False
     if hub_alive:
-        _drain_open_files(_hub_window)        # ① DOM 에 먼저 열기(최소화여도 cbxOpenFile 동작)
-        # ② 🔴 배경스레드 restore = WebView2 검정. 채팅 도착과 동일하게 _작업표시줄 깜빡_ →
-        #    사용자가 클릭하면 _메인스레드_ 에서 복원돼 검정 0. (이미 DOM엔 파일이 열려있음)
+        # 🔴 최소화 중 문서 렌더 = WebView2 GPU 합성 안 됨 → 검정. 그래서 _먼저 복원(보이게)_ →
+        #   repaint nudge(리사이즈 1px) → _보인 뒤_ 드레인(파일 열기). 시각화 후 열어야 검정 0.
         try:
-            import ctypes
-            from backend.native_notify import _find_catchbox_hwnd, flash_taskbar
-            u = ctypes.windll.user32
-            hwnd = _find_catchbox_hwnd()
-            if hwnd and int(u.GetForegroundWindow() or 0) != int(hwnd):
-                flash_taskbar()
+            _hub_window.restore(); _hub_window.show()
         except Exception:
-            logger.debug("[open] flash 실패", exc_info=True)
+            logger.debug("[open] restore 실패", exc_info=True)
+
+        def _delayed_open():
+            try:
+                time.sleep(0.45)   # 복원·합성 안정화 대기
+                try:
+                    w = getattr(_hub_window, "width", None)
+                    h = getattr(_hub_window, "height", None)
+                    if w and h:
+                        _hub_window.resize(int(w), int(h) + 1)   # repaint nudge
+                        _hub_window.resize(int(w), int(h))
+                except Exception:
+                    pass
+                _drain_open_files(_hub_window)
+            except Exception:
+                logger.debug("[open] delayed drain 실패", exc_info=True)
+        threading.Thread(target=_delayed_open, name="open-delayed-drain", daemon=True).start()
         return
     app_state.open_target = "hub"             # standby → 슈퍼바이저가 메인스레드에서 hub 생성
     app_state.open_request.set()
@@ -2563,7 +2597,7 @@ def _make_hub_window():
             logger.warning(f"[drop] hub rebind failed: {_e}")
         # 🔗 2026-06-19 open-file: standby/make 경유 큐 드레인 + 부팅 --open path(raw) resolve.
         try:
-            _drain_open_files(window)
+            _drain_when_ready(window)
             pp = app_state.pending_open_path
             if pp:
                 app_state.pending_open_path = None
@@ -2572,7 +2606,7 @@ def _make_hub_window():
                         items = _open_files_in_hub([_pp])
                         if items:
                             app_state.open_file_queue.extend(items)
-                            _drain_open_files(window)
+                            _drain_when_ready(window)
                     except Exception:
                         logger.debug("[open] boot open 실패", exc_info=True)
                 threading.Thread(target=_boot_open, name="boot-open", daemon=True).start()
@@ -3309,14 +3343,14 @@ def start():
     if "--unregister-assoc" in sys.argv:
         try:
             from backend import shell_integration as _shell
-            _shell.unregister_file_associations()
+            _shell.unregister_all_file_integration()
         except Exception:
             pass
         sys.exit(0)
     if "--register-assoc" in sys.argv:
         try:
             from backend import shell_integration as _shell
-            _shell.register_file_associations()
+            _shell.register_all_file_integration()
         except Exception:
             pass
         sys.exit(0)

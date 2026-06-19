@@ -200,6 +200,9 @@ def _current_registered_command() -> Optional[str]:
 # ---------------------------------------------------------------------------
 PROGID = "CatchBox.View"
 PROGID_LABEL = "캐치박스"
+APP_DISPLAY_NAME = "CatchBox"        # "연결 프로그램" 목록 표시명 (exe 'CatchBox.exe' 대신)
+OPEN_MENU_LABEL = "캐치박스로 열기"   # 우클릭 컨텍스트 메뉴
+OPEN_KEY_NAME = "CatchBoxOpen"       # 우클릭 메뉴 레지스트리 sub-key
 
 
 def _assoc_exts() -> list:
@@ -225,15 +228,30 @@ def register_file_associations() -> bool:
         icon_spec = f'"{exe}",0'
         classes = r"Software\Classes"
 
-        # 1) ProgID (앱 정체성)
+        # 1) ProgID (앱 정체성) — FriendlyAppName 으로 "연결 프로그램" 목록에 "CatchBox" 표시.
         progid_path = f"{classes}\\{PROGID}"
         with _open_create_key(winreg.HKEY_CURRENT_USER, progid_path) as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, PROGID_LABEL)
             winreg.SetValueEx(k, "FriendlyTypeName", 0, winreg.REG_SZ, PROGID_LABEL)
+            winreg.SetValueEx(k, "FriendlyAppName", 0, winreg.REG_SZ, APP_DISPLAY_NAME)
         with _open_create_key(winreg.HKEY_CURRENT_USER, f"{progid_path}\\DefaultIcon") as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, icon_spec)
         with _open_create_key(winreg.HKEY_CURRENT_USER, f"{progid_path}\\shell\\open\\command") as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
+
+        # 1b) 🔵 "연결 프로그램" 목록 표시명 = "CatchBox" (exe 파일명 'CatchBox.exe' 대신).
+        #     Applications\<exe>\FriendlyAppName 이 결정적. 🔴 frozen(빌드)일 때만 —
+        #     dev(pythonw.exe)에 박으면 _다른 파이썬 앱까지_ 오염되므로 skip.
+        if getattr(sys, "frozen", False):
+            import os as _os
+            exe_base = _os.path.basename(exe)   # CatchBox.exe
+            app_path = f"{classes}\\Applications\\{exe_base}"
+            with _open_create_key(winreg.HKEY_CURRENT_USER, app_path) as k:
+                winreg.SetValueEx(k, "FriendlyAppName", 0, winreg.REG_SZ, APP_DISPLAY_NAME)
+            with _open_create_key(winreg.HKEY_CURRENT_USER, f"{app_path}\\DefaultIcon") as k:
+                winreg.SetValueEx(k, None, 0, winreg.REG_SZ, icon_spec)
+            with _open_create_key(winreg.HKEY_CURRENT_USER, f"{app_path}\\shell\\open\\command") as k:
+                winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
 
         # 2) 확장자별 OpenWithProgids 에 ProgID 추가 → "연결 프로그램" 목록 노출
         n = 0
@@ -306,6 +324,61 @@ def _assoc_registered_command() -> Optional[str]:
         return None
 
 
+def install_open_menu() -> bool:
+    """우클릭 '캐치박스로 열기' 등록 (모든 _파일_, HKCU). 클릭 → CatchBox.exe --open "%1"."""
+    if not _IS_WIN:
+        return False
+    import winreg
+    try:
+        cmd = _exe_command('--open "%1"')
+        if not cmd:
+            return False
+        icon_spec = f'"{sys.executable}",0'
+        key_path = f"Software\\Classes\\*\\shell\\{OPEN_KEY_NAME}"   # * = 모든 파일(폴더 제외)
+        with _open_create_key(winreg.HKEY_CURRENT_USER, key_path) as k:
+            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, OPEN_MENU_LABEL)
+            winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, icon_spec)
+        with _open_create_key(winreg.HKEY_CURRENT_USER, f"{key_path}\\command") as k:
+            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, cmd)
+        logger.info(f"[shell] 우클릭 '캐치박스로 열기' 등록 ({cmd})")
+        return True
+    except Exception as e:
+        logger.exception(f"[shell] install_open_menu 실패: {e}")
+        return False
+
+
+def uninstall_open_menu() -> bool:
+    if not _IS_WIN:
+        return False
+    import winreg
+    try:
+        _delete_tree(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\*\\shell\\{OPEN_KEY_NAME}")
+        return True
+    except Exception:
+        return False
+
+
+def register_all_file_integration() -> bool:
+    """파일연결(OpenWithProgids) + 우클릭 '캐치박스로 열기' 일괄 등록. 첫 실행/인스톨러/--register-assoc."""
+    ok1 = register_file_associations()
+    ok2 = install_open_menu()
+    return bool(ok1 or ok2)
+
+
+def unregister_all_file_integration() -> bool:
+    """파일연결 + 우클릭 메뉴 + Applications 표시명 일괄 제거. 언인스톨/--unregister-assoc."""
+    ok1 = unregister_file_associations()
+    uninstall_open_menu()
+    try:
+        import winreg, os as _os
+        if getattr(sys, "frozen", False) and sys.executable:
+            _delete_tree(winreg.HKEY_CURRENT_USER,
+                         f"Software\\Classes\\Applications\\{_os.path.basename(sys.executable)}")
+    except Exception:
+        pass
+    return bool(ok1)
+
+
 def ensure_file_assoc_registered() -> None:
     """🔗 2026-06-19 Slice 2b: 앱 시작 시 — 파일연결 등록 + command 비교 후 갱신(멱등).
     옛 dev/build 경로(python vs exe)가 레지스트리에 남아도 부팅마다 현재 _exe_command 로 정정."""
@@ -318,7 +391,7 @@ def ensure_file_assoc_registered() -> None:
         current = _assoc_registered_command()
         if current and current.strip() != (expected or "").strip():
             logger.info("[shell] 파일연결 command 변경 감지 — 재등록")
-        register_file_associations()
+        register_all_file_integration()   # OpenWithProgids + 우클릭 '캐치박스로 열기' + 표시명
     except Exception:
         logger.exception("[shell] ensure_file_assoc_registered 실패")
 

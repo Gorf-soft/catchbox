@@ -141,6 +141,8 @@ def build():
         "--windowed",
         "--name=CatchBox",
         f"--icon={ICON_PATH}",
+        # 🔵 2026-06-19: exe FileDescription="CatchBox" → "연결 프로그램" 목록에 'CatchBox.exe' 대신 'CatchBox'.
+        f"--version-file={ROOT_DIR / 'installer' / 'version_info.txt'}",
         f"--distpath={ROOT_DIR / 'dist'}",
         f"--workpath={ROOT_DIR / 'build'}",
         f"--specpath={ROOT_DIR}",

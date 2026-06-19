@@ -103,6 +103,9 @@ Filename: "schtasks.exe"; Parameters: "/Run /TN ""CatchBoxService"""; Flags: run
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox Direct Share"""; Flags: runhidden; StatusMsg: "방화벽 규칙 정리 중..."
 Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""CatchBox Direct Share"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "방화벽 규칙 추가 중..."
 
+; 🔗 2026-06-19 파일연결 등록 — 지원 확장자 73개 "연결 프로그램" + 우클릭 '캐치박스로 열기' (설치 직후 즉시 적용).
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-assoc"; Flags: runhidden runasoriginaluser; StatusMsg: "파일 연결 등록 중..."
+
 ; 메인 앱 실행 — runasoriginaluser: (관리자 설치본이라도) 앱은 _로그인 사용자_ 권한으로 실행(elevated 방지).
 ; ① 일반 설치: 마침 화면 '실행하기' 체크박스 → 허브 열기(사용자가 보고 쓰려고). 무인설치에선 skip.
 Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Flags: nowait postinstall runasoriginaluser skipifsilent
@@ -110,6 +113,9 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Fla
  Filename: "{app}\{#MyAppExeName}"; Flags: nowait runasoriginaluser; Check: IsSilentInstall
 
 [UninstallRun]
+; 🔗 2026-06-19 파일연결 해제 — exe 삭제 _전_ 에 OpenWithProgids 73개 + 우클릭 메뉴 + 표시명 정리(메모리 의무).
+;   (앱이 런타임 HKCU 에 쓴 거라 InnoSetup [Registry] 로는 못 지움 → exe 가 직접 unregister.)
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister-assoc"; Flags: runhidden runasoriginaluser
 ; 언인스톨 전 프로세스 종료 및 스케줄러 태스크 삭제
 ; [변경] CatchMong→CatchBox.  [제외] chrome-native-host.exe 종료(캐치박스엔 없는 프로세스 — 사용자 승인).
 Filename: "taskkill"; Parameters: "/IM {#MyAppExeName} /F /T"; Flags: runhidden
