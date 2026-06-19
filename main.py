@@ -1042,6 +1042,20 @@ class _V4WindowBridge:
             logger.exception("pick_file failed")
             return None
 
+    def add_files_dialog(self):
+        """🔵 2026-06-19 ＋추가 '파일 추가' — 파일 선택 → 받은파일함에 추가(인덱싱). _뷰어로 안 엶_.
+        등록 폴더 안 파일은 복사 없이 인덱싱, 밖 파일은 받은함에 복사(C안). 반환 {ok, count}."""
+        try:
+            paths = self.pick_file("추가할 파일 선택", True)
+            if not paths:
+                return {"ok": True, "count": 0}
+            plist = paths if isinstance(paths, (list, tuple)) else [paths]
+            items = _open_files_in_hub(list(plist))   # 받은함 복사(밖)/그대로(안) → 인덱싱. (열기는 안 함)
+            return {"ok": True, "count": len(items or [])}
+        except Exception:
+            logger.exception("add_files_dialog failed")
+            return {"ok": False, "count": 0}
+
     # 2026-05-21 (Phase 2): 네이티브 파일/폴더 선택기 — PC→Mobile 채팅에서 사용.
     #   브라우저 <input type=file> 은 경로 안 줘서 우리가 사본을 만들어야 했음 → 17GB 누적.
     #   여기는 pywebview create_file_dialog 로 _실제 경로_ 받음 → /pc-to-mobile/drop-paths 에

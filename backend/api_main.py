@@ -2779,6 +2779,16 @@ async def main_remove_source(request: Request, id: int = Body(..., embed=True)):
     return {"ok": True, "removed": int(removed)}
 
 
+@router.get("/main/recent-types")
+async def main_recent_types(request: Request, within: int = Query(300, ge=10, le=3600)):
+    """🔵 2026-06-19 최근 within초 내 추가된 항목의 type 목록 — 전송 완료 후 '받은 분류'로 이동 판단."""
+    idx = _get_index(request)
+    try:
+        return {"ok": True, "types": idx.recent_added_types(within)}
+    except Exception:
+        return {"ok": True, "types": []}
+
+
 @router.get("/main/legal")
 async def main_legal(doc: str = Query("terms")):
     """📄 2026-06-19 설정 팝업용 — 설치파일과 _동일 원본_(installer/terms.txt·privacy.txt) 반환.

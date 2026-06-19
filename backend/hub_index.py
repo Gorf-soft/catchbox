@@ -885,18 +885,43 @@ class HubIndex:
             """, (taken_at, width, height, duration, item_id))
 
     # ── EXIF 후작업 백필 (촬영일 타임라인 + GPS, DB 캐시) ─────────
+    def _disconnected_source_ids(self) -> set:
+        """🔵 2026-06-19 지금 _도달불가_(드라이브 분리 등, path 가 디렉토리 아님)인 source id.
+        EXIF pending/재큐에서 제외 → 분리된 외장하드 사진을 매 부팅 재읽기/재시도 안 함.
+        재연결되면 path 가 다시 디렉토리 → 자동으로 pending 에 포함(이어서 처리)."""
+        import os as _os
+        out = set()
+        try:
+            for s in self.get_sources():
+                p = s.get("path") or ""
+                try:
+                    if p and not _os.path.isdir(p):
+                        out.add(int(s["id"]))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return out
+
     def items_pending_exif(self, limit: int = 150, types=None) -> list[dict]:
         """메타 아직 안 읽은 사진·영상·오디오 (exif_scanned=0). 최근 추가순 = 볼 가능성 높은 것부터.
         🔴 영상도 포함 (2026-06-05): ffprobe 로 촬영일(creation_time)·해상도·길이 추출.
-        🔴 types= 지정 시 그 타입만 (사진 우선 패스 → 영상/오디오 패스 분리용, 2026-06-13)."""
+        🔴 types= 지정 시 그 타입만 (사진 우선 패스 → 영상/오디오 패스 분리용, 2026-06-13).
+        🔵 2026-06-19: 도달불가(분리) 드라이브 항목은 제외 — 재연결 시 자동 재개."""
         types = tuple(types) if types else ("photo", "video", "audio")
         ph = ",".join("?" * len(types))
+        disc = self._disconnected_source_ids()
+        dcl = ""
+        dparams = ()
+        if disc:
+            dcl = f" AND COALESCE(source_id, -1) NOT IN ({','.join('?' * len(disc))})"
+            dparams = tuple(disc)
         with self._conn() as c:
             rows = c.execute(
                 f"SELECT id, path, type FROM items "
-                f"WHERE type IN ({ph}) AND COALESCE(exif_scanned, 0) = 0 "
+                f"WHERE type IN ({ph}) AND COALESCE(exif_scanned, 0) = 0{dcl} "
                 f"ORDER BY added_at DESC, id DESC LIMIT ?",
-                (*types, int(limit)),
+                (*types, *dparams, int(limit)),
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -914,13 +939,31 @@ class HubIndex:
     def count_pending_exif(self, types=None) -> int:
         types = tuple(types) if types else ("photo", "video", "audio")
         ph = ",".join("?" * len(types))
+        disc = self._disconnected_source_ids()   # 🔵 분리 드라이브 제외 → C:\ 완료면 pending=0 → 종료
+        dcl = ""
+        dparams = ()
+        if disc:
+            dcl = f" AND COALESCE(source_id, -1) NOT IN ({','.join('?' * len(disc))})"
+            dparams = tuple(disc)
         with self._conn() as c:
             row = c.execute(
                 f"SELECT COUNT(*) AS n FROM items "
-                f"WHERE type IN ({ph}) AND COALESCE(exif_scanned, 0) = 0",
-                types,
+                f"WHERE type IN ({ph}) AND COALESCE(exif_scanned, 0) = 0{dcl}",
+                (*types, *dparams),
             ).fetchone()
             return int(row["n"]) if row else 0
+
+    def recent_added_types(self, within_seconds: int = 300) -> list:
+        """🔵 2026-06-19 최근 within_seconds 내 _추가된_(added_at) 항목의 distinct type.
+        전송 완료 후 '방금 받은 분류'로 이동 판단용 (added_at=최초 색인시각, rescan 시 불변)."""
+        cutoff = int(time.time()) - int(within_seconds)
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT DISTINCT type FROM items "
+                "WHERE COALESCE(is_hidden, 0) = 0 AND COALESCE(added_at, 0) >= ?",
+                (cutoff,),
+            ).fetchall()
+            return [r["type"] for r in rows if r["type"]]
 
     _REQUEUE_MAX_ATTEMPTS = 3   # 🔴 2026-06-18: 영구 실패 사진은 3회까지만 재시도 후 포기.
 
@@ -931,12 +974,18 @@ class HubIndex:
         🔴 2026-06-18 _bound_: scan_attempts < 3 인 것만 재큐 + 재큐 시 카운터++. 영구 실패(손상·비이미지)
         사진을 _매 부팅 무한 재큐_ → backfill progress 폭주(18,750)·매 실행 반복하던 버그 차단.
         반환 = 재큐된 행 수."""
+        disc = self._disconnected_source_ids()   # 🔵 분리 드라이브 항목은 재큐 안 함(재연결 시 자동)
+        dcl = ""
+        dparams = ()
+        if disc:
+            dcl = f" AND COALESCE(source_id, -1) NOT IN ({','.join('?' * len(disc))})"
+            dparams = tuple(disc)
         with self._conn() as c:
             cur = c.execute(
                 "UPDATE items SET exif_scanned = 0, scan_attempts = COALESCE(scan_attempts,0) + 1 "
                 "WHERE type = 'photo' AND COALESCE(exif_scanned, 0) = 1 AND width IS NULL "
-                "AND COALESCE(scan_attempts, 0) < ?",
-                (self._REQUEUE_MAX_ATTEMPTS,),
+                f"AND COALESCE(scan_attempts, 0) < ?{dcl}",
+                (self._REQUEUE_MAX_ATTEMPTS, *dparams),
             )
             return cur.rowcount if cur.rowcount is not None else 0
 

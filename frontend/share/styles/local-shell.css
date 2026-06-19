@@ -921,10 +921,43 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 
 /* ── ＋ 추가 / 온보딩 — 3옵션 _동등_ 카드 (2026-06-19: 폰QR/폴더/드롭 같은 비중, PC 사용자도 즉시 인지) ── */
 .iv-root {
+  position: relative;
   min-height: 100vh; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 30px;
   padding: 40px 24px; box-sizing: border-box; color: var(--rail-text);
 }
+/* 🔵 2026-06-19 ＋추가 = 3버튼 선택 → 폰/폴더/드래그 드릴인. */
+.iv-choose { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 720px; }
+.iv-opt {
+  flex: 1 1 200px; max-width: 240px; min-width: 188px;
+  display: flex; flex-direction: column; align-items: center; gap: 9px;
+  padding: 28px 18px; box-sizing: border-box; cursor: pointer; text-align: center;
+  background: var(--rail-hover-bg); border: 1px solid var(--rail-border);
+  border-radius: 16px; color: var(--rail-text);
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+.iv-opt:hover { border-color: #5558D9; background: rgba(85,88,217,0.08); transform: translateY(-2px); }
+.iv-opt-ico { font-size: 34px; line-height: 1; }
+.iv-opt-t { font-size: 16px; font-weight: 700; }
+.iv-opt-d { font-size: 12.5px; color: var(--rail-sub); line-height: 1.5; }
+.iv-back {
+  position: absolute; top: 20px; left: 20px; border: 1px solid var(--rail-border);
+  background: transparent; color: var(--rail-text); cursor: pointer;
+  padding: 8px 16px; border-radius: 999px; font-size: 13px; transition: background .14s ease;
+}
+.iv-back:hover { background: var(--rail-hover-bg); }
+.iv-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; max-width: 380px; width: 100%; }
+.iv-steps li { display: flex; align-items: center; gap: 14px; font-size: 15px; color: var(--rail-text); }
+.iv-step-n { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; background: #5558D9; color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.iv-dropbig {
+  width: 100%; max-width: 520px; padding: 56px 28px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
+  border: 2.5px dashed #5558D9; border-radius: 20px; background: rgba(85,88,217,0.07);
+}
+.iv-dropbig-ico { font-size: 46px; line-height: 1; }
+.iv-dropbig-t { font-size: 20px; font-weight: 700; color: var(--rail-text); }
+.iv-dropbig-d { font-size: 13.5px; color: var(--rail-sub); line-height: 1.6; }
+.iv-dropbig-ready { font-size: 12.5px; font-weight: 600; color: #5558D9; }
 .iv-head { text-align: center; }
 .iv-h { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.5px; color: var(--rail-text); }
 .iv-sub { margin: 8px 0 0; font-size: 14px; color: var(--rail-sub); line-height: 1.5; }
@@ -974,7 +1007,60 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 }
 /* 드래그 중엔 오버레이가 _전체를 덮어_(투명) 드롭을 최상위 문서가 받게 함 + 테두리 발광. */
 #cbx-drop-overlay.active { display: block; pointer-events: auto; }
-.cbx-drop-inner { display: none; }   /* 점선 박스/문구 제거 */
+.cbx-drop-inner { display: none; }   /* 점선 박스/문구 제거 (드래그 중엔 테두리만) */
+/* 🔵 2026-06-19 ＋추가 '드래그 앤 드롭' 안내 = 전체 테두리 발광 + 가운데 안내 문구 (inset:0=안 잘림). */
+#cbx-drop-overlay.inviting .cbx-drop-inner {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  position: absolute; inset: 0; text-align: center; pointer-events: none;
+  font-size: 22px; font-weight: 700; color: var(--rail-text); line-height: 1.5;
+}
+.cbx-drop-ready { display: block; margin-top: 10px; font-size: 13px; font-weight: 600; color: #5558D9; }
+
+/* 🔵 2026-06-19 ＋추가 팝오버 (크롬 ＋메뉴식, 버튼 옆) */
+.cbx-add-pop {
+  position: fixed; z-index: 3600; min-width: 212px;
+  background: var(--rail-bg); border: 1px solid var(--rail-border);
+  border-radius: 12px; padding: 6px; box-shadow: 0 12px 36px rgba(0,0,0,0.42);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.cbx-ap-item {
+  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
+  padding: 10px 12px; border: 0; background: transparent; cursor: pointer;
+  color: var(--rail-text); font-size: 14px; font-weight: 500; border-radius: 8px;
+}
+.cbx-ap-item:hover { background: var(--rail-hover-bg); }
+.cbx-ap-ico { flex: 0 0 auto; width: 19px; height: 19px; display: flex; align-items: center; justify-content: center; color: var(--rail-sub); }
+.cbx-ap-ico svg { width: 19px; height: 19px; display: block; }
+.cbx-ap-item:hover .cbx-ap-ico { color: var(--rail-text); }
+
+/* 폰 QR 모달 */
+.cbx-qr-modal {
+  position: fixed; inset: 0; z-index: 3600; background: rgba(0,0,0,0.6);
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.cbx-qrm-card {
+  position: relative; width: 100%; max-width: 380px; box-sizing: border-box;
+  background: var(--rail-bg); color: var(--rail-text);
+  border: 1px solid var(--rail-border); border-radius: 20px;
+  padding: 30px 28px 26px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+}
+.cbx-qrm-x {
+  position: absolute; top: 12px; right: 12px; width: 32px; height: 32px;
+  border: 0; background: transparent; color: var(--rail-sub); cursor: pointer;
+  font-size: 16px; border-radius: 8px;
+}
+.cbx-qrm-x:hover { background: var(--rail-hover-bg); }
+.cbx-qrm-qrbox {
+  width: 220px; height: 220px; margin: 4px auto 18px; background: #fff;
+  border-radius: 18px; padding: 14px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+}
+.cbx-qrm-qrbox img { width: 100%; height: 100%; object-fit: contain; }
+.cbx-qrm-t { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.5px; }
+.cbx-qrm-sub { margin: 8px 0 18px; font-size: 12.5px; color: var(--rail-sub); }
+.cbx-qrm-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 13px; text-align: left; }
+.cbx-qrm-steps li { display: flex; align-items: center; gap: 13px; font-size: 14px; color: var(--rail-text); }
+.cbx-qrm-n { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: #5558D9; color: #fff; font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 
 /* 하단 한 줄: [설정][삭제함] 나란히 (마이박스식) */
 .cbx-bottom-row { display: flex; gap: 2px; }

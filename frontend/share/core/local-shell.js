@@ -796,6 +796,129 @@ function _installDropOverlay() {
   window.addEventListener("drop", (e) => { e.preventDefault(); clearTimeout(t); _dropOverlayDeactivate(); });
 }
 
+// 🔵 2026-06-19 ＋추가 = 버튼 위 팝오버(크롬 ＋메뉴식) 4선택 (폰QR/폴더/파일/드래그). 페이지 진입 X.
+function _afterAdd() {
+  try { window.cbxInvalidateGridCache && window.cbxInvalidateGridCache(); } catch (_) {}
+  try { _refreshStorageWidget(); } catch (_) {}
+  try { if (stateStore.get("view") === "grid") viewRouter.switch("grid"); } catch (_) {}
+}
+async function _addFolderDialog() {
+  if (!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder)) { _toast("폴더 선택은 앱에서만 돼요"); return; }
+  let path = null;
+  try { path = await window.pywebview.api.pick_folder("사진 폴더 선택"); } catch (_) {}
+  if (!path) return;
+  _toast("폴더 추가 중…");
+  try {
+    const r = await apiClient.addSource(path);
+    if (r && r.ok) { _toast(`‘${r.label}’ 추가됨 (${r.scanned}장)`); _afterAdd(); }
+    else if (r && r.error === "drive_root") _toast("드라이브 전체는 추가할 수 없어요 — 사진 폴더를 골라주세요");
+    else if (r && r.error === "system_folder") _toast("시스템 폴더는 추가할 수 없어요");
+    else _toast("폴더 추가 실패: " + ((r && r.error) || "응답없음"));
+  } catch (e) { _toast("폴더 추가 실패"); }
+}
+async function _addFilesDialog() {
+  if (!(window.pywebview && window.pywebview.api && window.pywebview.api.add_files_dialog)) { _toast("파일 추가는 앱에서만 돼요"); return; }
+  _toast("파일 추가 중…");
+  try {
+    const r = await window.pywebview.api.add_files_dialog();
+    if (r && r.ok && r.count) { _toast(`파일 ${r.count}개 추가됨`); _afterAdd(); }
+    else if (!(r && r.ok)) _toast("파일 추가 실패");
+  } catch (e) { _toast("파일 추가 실패"); }
+}
+async function _loadQrInto(img) {
+  if (!img) return;
+  try {
+    const r = await fetch("/api/mobile/qrcode-info", { cache: "no-store" });
+    const j = await r.json();
+    img.src = j.qr_image_url || "/api/mobile/qrcode";
+    if (j && typeof j.url === "string" && j.url.includes("?u=")) {
+      try {
+        const es = await apiClient.getExternalStatus();
+        if (es && es.enabled === false) {
+          const v = await apiClient.externalVerify();
+          if (v && v.reachable) _toast("폰 전송을 위해 외부 연결을 켰어요");
+        }
+      } catch (_) {}
+    }
+  } catch (e) { img.src = "/api/mobile/qrcode"; }
+}
+function _openQrModal() {
+  document.getElementById("cbx-qr-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "cbx-qr-modal"; m.className = "cbx-qr-modal";
+  m.innerHTML =
+    `<div class="cbx-qrm-card">` +
+      `<button class="cbx-qrm-x" type="button" aria-label="닫기">✕</button>` +
+      `<div class="cbx-qrm-qrbox"><img class="cbx-qrm-img" alt="QR"></div>` +
+      `<h2 class="cbx-qrm-t">폰 사진을 PC로 가져오기</h2>` +
+      `<p class="cbx-qrm-sub">같은 Wi-Fi에서 원본 그대로 빠르게 · 앱·로그인 없음</p>` +
+      `<ol class="cbx-qrm-steps">` +
+        `<li><span class="cbx-qrm-n">1</span>폰에서 카메라를 열어주세요</li>` +
+        `<li><span class="cbx-qrm-n">2</span>같은 Wi-Fi에서 위 QR 코드를 스캔하세요</li>` +
+        `<li><span class="cbx-qrm-n">3</span>폰에서 가져올 사진을 선택하세요</li>` +
+      `</ol>` +
+    `</div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  m.addEventListener("click", (e) => { if (e.target === m) close(); });
+  m.querySelector(".cbx-qrm-x").addEventListener("click", close);
+  document.addEventListener("keydown", onKey, true);
+  _loadQrInto(m.querySelector(".cbx-qrm-img"));
+}
+function _showDropInvite() {
+  const ov = document.getElementById("cbx-drop-overlay");
+  if (!ov) { _toast("창에 파일을 끌어다 놓으면 추가돼요"); return; }
+  const inner = ov.querySelector(".cbx-drop-inner");
+  ov.classList.add("active", "inviting");
+  if (inner) inner.innerHTML = "📥 사진·영상·문서·폴더를<br>여기로 끌어다 놓으세요<br><span class=\"cbx-drop-ready\">● 준비됨 · 클릭하면 닫힘</span>";
+  const close = () => {
+    ov.classList.remove("active", "inviting");
+    if (inner) inner.innerHTML = "📥 여기에 놓아 추가";
+    ov.removeEventListener("click", close);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  ov.addEventListener("click", close);
+  document.addEventListener("keydown", onKey, true);
+}
+function _showAddPopover(anchor) {
+  document.getElementById("cbx-add-pop")?.remove();
+  const pop = document.createElement("div");
+  pop.id = "cbx-add-pop"; pop.className = "cbx-add-pop";
+  const _ap = {
+    phone: _SVG('<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M11 18h2"/>'),
+    folder: _SVG('<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z"/>'),
+    file: _SVG('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 14h6M9 17h4"/>'),
+    drop: _SVG('<path d="M3 3l7 17 2-7 7-2L3 3z"/>'),
+  };
+  pop.innerHTML =
+    `<button class="cbx-ap-item" data-act="phone" type="button"><span class="cbx-ap-ico">${_ap.phone}</span>폰에서 가져오기</button>` +
+    `<button class="cbx-ap-item" data-act="folder" type="button"><span class="cbx-ap-ico">${_ap.folder}</span>폴더 추가</button>` +
+    `<button class="cbx-ap-item" data-act="file" type="button"><span class="cbx-ap-ico">${_ap.file}</span>파일 추가</button>` +
+    `<button class="cbx-ap-item" data-act="drop" type="button"><span class="cbx-ap-ico">${_ap.drop}</span>드래그 앤 드롭</button>`;
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.round(r.right + 8) + "px";
+  pop.style.top = Math.round(r.top) + "px";
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.bottom > window.innerHeight - 8) pop.style.top = Math.max(8, window.innerHeight - pr.height - 8) + "px";
+    if (pr.right > window.innerWidth - 8) pop.style.left = Math.max(8, Math.round(r.left - pr.width - 8)) + "px";
+  });
+  const close = () => { pop.remove(); document.removeEventListener("click", outside, true); document.removeEventListener("keydown", onKey, true); };
+  const outside = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  pop.querySelectorAll(".cbx-ap-item").forEach(b => b.addEventListener("click", () => {
+    const act = b.dataset.act; close();
+    if (act === "phone") _openQrModal();
+    else if (act === "folder") _addFolderDialog();
+    else if (act === "file") _addFilesDialog();
+    else if (act === "drop") _showDropInvite();
+  }));
+  setTimeout(() => { document.addEventListener("click", outside, true); document.addEventListener("keydown", onKey, true); }, 0);
+}
+
 // 🔴 채팅(iframe) 드롭 우회 (2026-06-05) — iframe 안에선 pywebview 가 파일 경로를 못 줌.
 //   채팅 iframe 에 드래그가 들어오면(app-v4-tube → window.cbxChatDragEnter) _기존_ 전체 드롭
 //   오버레이(#cbx-drop-overlay.active)를 강제 활성화 → pointer-events:auto 로 iframe 을 덮어
@@ -1091,9 +1214,12 @@ export function installLocalShell() {
   };
 
   ALL_NAV.forEach(it => {
-    if (it.id === "settings") return;   // 설정은 팝오버라 별도 처리 (가져오기는 뷰=일반 배선)
+    if (it.id === "settings") return;   // 설정은 팝오버라 별도 처리
     const btn = aside.querySelector(`.cbx-nav-item[data-id="${it.id}"]`);
-    if (btn) btn.addEventListener("click", _onItem(it));
+    if (!btn) return;
+    // 🔵 2026-06-19 ＋추가 = 페이지 진입 대신 _버튼 위 팝오버_(폰QR/폴더/파일/드래그).
+    if (it.id === "import") { btn.addEventListener("click", () => _showAddPopover(btn)); return; }
+    btn.addEventListener("click", _onItem(it));
   });
 
   // 가져오기 = 전용 페이지(import-view). 팝오버 폐기 → _onItem(view:"import") 가 라우팅.
@@ -1292,13 +1418,22 @@ export function installLocalShell() {
     try { window.cbxInvalidateGridCache?.(); } catch (_) {}   // 새 도착분 → 뷰 캐시 무효
     try { window.cbxRefreshBgWork?.(); } catch (_) {}         // 도착 = 새 정리작업 → 위젯 즉시 갱신
     try { await _refreshStorageWidget(); } catch (_) {}       // 🔴 2026-06-16 버그fix: 도착 후 사이드바 카운트 갱신
-    // 🔴 2026-06-18 (사용자 결정): 도착/새 파일 감지 시 _최근추가로 자동 이동 안 함_.
-    //   옛 동작(무조건 added 그리드로 점프)이 무거운 스켈레톤 로드로 _멈춤/빈화면_ 유발 — 특히
-    //   캡쳐 자동저장이 감시폴더에 떨어질 때 다른 메뉴(문서 등)에서 강제로 튕겨나갔음. 자동이동 전면 해제.
-    //   대신 _이미 사진 그리드를 보고 있을 때만_ 제자리 새로고침(메뉴 점프 없이 새 사진 차오름).
-    if (stateStore.get("view") === "grid") {
-      try { await viewRouter.switch("grid"); } catch (e) { /* 무시 */ }
-    }
+    // 🔵 2026-06-19 (사용자 요청 부활): _전송 완료_ 시 방금 받은 분류로 이동 → 도착 확인.
+    //   DB added_at 기준 최근 도착 타입을 조회: 사진/영상 하나라도 → 최근추가, 아니면 문서→문서 / 음악→음악.
+    //   (cbxArrivalFlush 는 _모바일 전송 완료_ 에만 호출 — 캡쳐 자동저장은 _rescanOnReturn 별도라 안 튐.)
+    let _types = [];
+    try {
+      const r = await fetch("/api/main/recent-types?within=300", { cache: "no-store" });
+      const j = await r.json();
+      _types = (j && j.types) || [];
+    } catch (_) {}
+    const _nav = (id) => aside.querySelector(`.cbx-nav-item[data-id="${id}"]`);
+    try {
+      if (_types.includes("photo") || _types.includes("video")) _nav("recent")?.click();
+      else if (_types.includes("doc")) _nav("doc")?.click();
+      else if (_types.includes("audio")) _nav("audio")?.click();
+      else if (stateStore.get("view") === "grid") await viewRouter.switch("grid");
+    } catch (e) { /* 무시 */ }
     _refreshStorageWidget();   // 업로드로 디스크 사용량 변함 → 여유공간 갱신
   };
 }

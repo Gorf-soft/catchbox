@@ -1,16 +1,18 @@
 /**
- * views/import-view.js — 가져오기 / 온보딩 페이지. (2026-06-03)
+ * views/import-view.js — ＋추가 (가져오기/온보딩). (2026-06-19 재구성)
  *
- * 사진이 없을 때 첫 화면 + 사이드바 '가져오기' 메뉴 공용.
- *   ① 폰에서(QR)  ② 드래그앤드롭(파일 → 받은파일함)  ③ 폴더 선택(경로 연결, 복사 0)
+ * ＋추가 클릭 → _3버튼 선택_ (바로 페이지 진입 X):
+ *   ① 폰에서 가져오기 → QR 페이지(번호 가이드)
+ *   ② 내 컴퓨터 폴더 추가 → 네이티브 폴더 선택(복사 0, path-only)
+ *   ③ 드래그 앤 드롭 → 테두리 하이라이트 드롭존 안내 (실제 드롭은 창 전체 pywebview 핸들러)
  *
  * 🔴 path-only 모델: 폴더는 pick_folder(네이티브)로 _경로만_ 등록(복사 0).
- *   브라우저(WebView2) 드롭은 OS 경로를 못 줘서 — 드롭은 _파일_ 만 받아 받은파일함에
- *   업로드(의도적 추가). 폴더 드롭은 '폴더 선택'으로 안내. (17GB 사본 사건 회피.)
  */
 
 import { apiClient } from "../core/api-client.js";
 import { viewRouter } from "../core/view-router.js";
+
+let _container = null;
 
 function _toast(msg) {
   let t = document.getElementById("cbx-toast");
@@ -26,7 +28,7 @@ function _navActive(id) {
     b.classList.toggle("is-active", b.dataset.id === id));
 }
 
-// 추가 후 사진(촬영일)으로 이동 — '최근' 메뉴 제거(2026-06-10).
+// 추가 후 사진(촬영일)으로 이동.
 async function _goPhotos() {
   try {
     const { setLocalFilter } = await import("../core/local-adapter.js");
@@ -58,69 +60,103 @@ async function _pickFolder() {
   } catch (e) { console.warn("[import] addSource failed", e); _toast("폴더 추가 실패: " + (e && e.message || e)); }
 }
 
+// QR 이미지 로드 (+ 공인IP면 외부연결 자동 ON — 기존 로직 유지).
+async function _loadQr() {
+  try {
+    const r = await fetch("/api/mobile/qrcode-info", { cache: "no-store" });
+    const j = await r.json();
+    const img = _container && _container.querySelector(".iv-qr-img");
+    if (img) img.src = j.qr_image_url || "/api/mobile/qrcode";
+    if (j && typeof j.url === "string" && j.url.includes("?u=")) {
+      try {
+        const es = await apiClient.getExternalStatus();
+        if (es && es.enabled === false) {
+          const v = await apiClient.externalVerify();
+          if (v && v.reachable) _toast("폰 전송을 위해 외부 연결을 켰어요");
+        }
+      } catch (_) {}
+    }
+  } catch (e) {
+    const img = _container && _container.querySelector(".iv-qr-img");
+    if (img) img.src = "/api/mobile/qrcode";
+  }
+}
+
+// ── 화면 3종 ───────────────────────────────────────────────
+function _renderChoose() {
+  _container.innerHTML = `
+    <div class="iv-root">
+      <div class="iv-head">
+        <h2 class="iv-h">＋ 추가</h2>
+        <p class="iv-sub">사진·파일을 캐치박스로 — 원본 그대로, 복사 없이. 방법을 골라주세요.</p>
+      </div>
+      <div class="iv-choose">
+        <button class="iv-opt" data-opt="phone" type="button">
+          <span class="iv-opt-ico">📱</span>
+          <span class="iv-opt-t">폰에서 가져오기</span>
+          <span class="iv-opt-d">QR 스캔 · 앱·로그인 없이 원본 그대로</span>
+        </button>
+        <button class="iv-opt" data-opt="folder" type="button">
+          <span class="iv-opt-ico">📁</span>
+          <span class="iv-opt-t">내 컴퓨터 폴더 추가</span>
+          <span class="iv-opt-d">PC·외장하드 폴더를 복사 없이 연결</span>
+        </button>
+        <button class="iv-opt" data-opt="drop" type="button">
+          <span class="iv-opt-ico">🖱️</span>
+          <span class="iv-opt-t">드래그 앤 드롭</span>
+          <span class="iv-opt-d">사진·폴더를 끌어다 놓아 추가</span>
+        </button>
+      </div>
+    </div>`;
+  _container.querySelectorAll(".iv-opt").forEach(b => b.addEventListener("click", () => {
+    const opt = b.dataset.opt;
+    if (opt === "phone") _renderPhone();
+    else if (opt === "folder") _pickFolder();
+    else if (opt === "drop") _renderDrag();
+  }));
+}
+
+function _renderPhone() {
+  _container.innerHTML = `
+    <div class="iv-root">
+      <button class="iv-back" type="button">← 뒤로</button>
+      <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
+      <div class="iv-head">
+        <h2 class="iv-h">폰 사진을 PC로 가져오기</h2>
+        <p class="iv-sub">같은 Wi-Fi에서 원본 그대로 빠르게 · 앱·로그인 없음</p>
+      </div>
+      <ol class="iv-steps">
+        <li><span class="iv-step-n">1</span>폰에서 카메라를 열어주세요</li>
+        <li><span class="iv-step-n">2</span>같은 Wi-Fi에서 위 QR 코드를 스캔하세요</li>
+        <li><span class="iv-step-n">3</span>폰에서 가져올 사진을 선택하세요</li>
+      </ol>
+    </div>`;
+  _container.querySelector(".iv-back").addEventListener("click", _renderChoose);
+  _loadQr();
+}
+
+function _renderDrag() {
+  _container.innerHTML = `
+    <div class="iv-root">
+      <button class="iv-back" type="button">← 뒤로</button>
+      <div class="iv-dropbig">
+        <span class="iv-dropbig-ico">📥</span>
+        <div class="iv-dropbig-t">여기에 끌어다 놓으세요</div>
+        <div class="iv-dropbig-d">사진·영상·문서 파일이나 폴더를<br>창 아무 곳에나 끌어다 놓으면 바로 추가돼요</div>
+        <div class="iv-dropbig-ready">● 드롭 준비됨</div>
+      </div>
+    </div>`;
+  _container.querySelector(".iv-back").addEventListener("click", _renderChoose);
+}
+
 export const importView = {
   async mount(container, state, params = {}) {
     _navActive("import");
-    // 🔵 2026-06-19 ＋추가 = 폰QR / 폴더열기 / 드래그앤드롭 _3옵션 동등 카드_ (PC 사용자도 폴더·드롭 즉시 인지).
-    container.innerHTML = `
-      <div class="iv-root">
-        <div class="iv-head">
-          <h2 class="iv-h">＋ 추가</h2>
-          <p class="iv-sub">사진·파일을 캐치박스로 — 원본 그대로, 복사 없이. 원하는 방법을 고르세요.</p>
-        </div>
-        <div class="iv-cards">
-          <section class="iv-card iv-card-phone">
-            <div class="iv-card-h"><span class="iv-card-ico">📱</span><span class="iv-card-t">폰에서 가져오기</span></div>
-            <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
-            <p class="iv-card-d">같은 Wi-Fi에서 폰 카메라로 QR 스캔<br>앱·로그인 없이 원본 그대로 빠르게</p>
-          </section>
-          <section class="iv-card iv-card-folder" role="button" tabindex="0" aria-label="폴더·외장하드 열기">
-            <div class="iv-card-h"><span class="iv-card-ico">📁</span><span class="iv-card-t">폴더·외장하드 열기</span></div>
-            <div class="iv-card-cta">클릭해서 폴더 선택</div>
-            <p class="iv-card-d">PC·외장하드·노트북 사진을<br>복사 없이 그 자리에서 바로 감상</p>
-          </section>
-          <section class="iv-card iv-card-drop">
-            <div class="iv-card-h"><span class="iv-card-ico">🖱️</span><span class="iv-card-t">드래그 앤 드롭</span></div>
-            <div class="iv-card-dropzone">파일을 여기로 끌어다 놓기</div>
-            <p class="iv-card-d">창 아무 곳에나 끌어다 놓으면<br>바로 캐치박스에 들어와요</p>
-          </section>
-        </div>
-      </div>`;
-
-    // QR 이미지만 로드 — raw IP/URL 텍스트·복사 버튼 없음(선택지 없이 QR 스캔만 유도).
-    (async () => {
-      try {
-        const r = await fetch("/api/mobile/qrcode-info", { cache: "no-store" });
-        const j = await r.json();
-        const img = container.querySelector(".iv-qr-img");
-        if (img) img.src = j.qr_image_url || "/api/mobile/qrcode";
-        // 🔴 2026-06-13: 공인 IP(모뎀직결)면 QR URL에 ?u=토큰이 붙음 → 외부 가져오기엔 외부공유 ON 필요.
-        //   OFF면 폰이 QR 찍어도 튕기므로 자동으로 켜준다. 공인 IP라 안전(토큰게이트+공개박스0,
-        //   포트는 설치 시점부터 이미 열림). 사설/CGNAT는 ?u= 없음 → 같은 Wi-Fi로 되므로 자동켜기 안 함.
-        if (j && typeof j.url === "string" && j.url.includes("?u=")) {
-          try {
-            const es = await apiClient.getExternalStatus();
-            if (es && es.enabled === false) {
-              const v = await apiClient.externalVerify();   // 공인IP면 ~1초
-              if (v && v.reachable) _toast("폰 전송을 위해 외부 연결을 켰어요");
-            }
-          } catch (_) {}
-        }
-      } catch (e) {
-        const img = container.querySelector(".iv-qr-img");
-        if (img) img.src = "/api/mobile/qrcode";
-      }
-    })();
-
-    const folderCard = container.querySelector(".iv-card-folder");
-    if (folderCard) {
-      folderCard.addEventListener("click", _pickFolder);
-      folderCard.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); _pickFolder(); }
-      });
-    }
-    // 🔴 드래그앤드롭은 _창 전체_ 에서 pywebview(Python)가 실제 OS 경로로 처리(path-only).
-    //   여기 브라우저 File 기반 드롭은 경로를 못 얻어 폐기 — local-shell 오버레이 + main.py 핸들러.
+    _container = container;
+    if (params.mode === "phone") _renderPhone();
+    else if (params.mode === "drop") _renderDrag();
+    else _renderChoose();
+    // 🔴 실제 드래그앤드롭(OS 경로)은 창 전체 pywebview(Python) 핸들러가 처리 — 여기 안내는 시각만.
   },
-  unmount() {},
+  unmount() { _container = null; },
 };
