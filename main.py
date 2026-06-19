@@ -3751,7 +3751,20 @@ def start():
                 _make_hub_window()               # 실패 시 hub 폴백
         else:
             _make_hub_window()
-        webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
+        # 🔵 2026-06-19 임시파일 누수 fix: 기본(private_mode=True)은 webview.start 마다 _새_
+        #   %TEMP%\tmpXXXX\EBWebView 프로필을 만들고 안 지움 → 창 열 때마다 누적(9.7GB 사건).
+        #   고정 storage_path + private_mode=False → _한 폴더 재사용_(WebView2 가 캐시 자체 관리·상한).
+        try:
+            _wv_dir = Path(app_state.data_dir) / "webview2"
+            _wv_dir.mkdir(parents=True, exist_ok=True)
+            _wv_storage = str(_wv_dir)
+        except Exception:
+            _wv_storage = None
+        if _wv_storage:
+            webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path,
+                          private_mode=False, storage_path=_wv_storage)
+        else:
+            webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
         # 모든 창 닫힘
         app_state.webview_window = None
 
