@@ -119,6 +119,19 @@ function _badge(name, type) {
   return (e || "FILE").slice(0, 4).toUpperCase();
 }
 
+// 🎨 2026-06-19 배지 색상 종류(절제된 틴트) — 강하게 인식되는 타입만 색, 텍스트/코드/기타는 무채색.
+function _badgeKind(name, type) {
+  if (type === "audio") return "audio";
+  const e = _ext(name);
+  if (e === "pdf") return "pdf";
+  if (e === "hwp" || e === "hwpx") return "hwp";
+  if (e === "docx" || e === "doc") return "doc";
+  if (e === "xlsx" || e === "xls" || e === "csv" || e === "tsv") return "xls";
+  if (e === "pptx" || e === "ppt") return "ppt";
+  if (["zip", "rar", "7z", "tar", "gz", "alz"].includes(e)) return "zip";
+  return "etc";   // 텍스트·md·코드·기타 = 슬레이트 솔리드(B = 모든 배지 컬러)
+}
+
 // #cbx-toast 재사용
 function _toast(msg) {
   let t = document.getElementById("cbx-toast");
@@ -185,9 +198,10 @@ async function _loadMore() {
 function _rowHtml(it) {
   const playing = (String(it.id) === String(_playingId));
   const badge = (it.type === "audio" && playing) ? "⏸" : _badge(it.filename, it.type);
+  const bkind = _badgeKind(it.filename, it.type);
   return `
     <div class="dl-row${playing ? " is-playing" : ""}" data-id="${it.id}" data-type="${_esc(it.type)}">
-      <span class="dl-badge">${_esc(badge)}</span>
+      <span class="dl-badge${bkind ? " dl-bk-" + bkind : ""}">${_esc(badge)}</span>
       <span class="dl-name" title="${_esc(it.filename)}">
         <span class="dl-fline">
           <span class="dl-fname">${_esc(it.filename)}</span>

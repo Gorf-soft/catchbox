@@ -518,6 +518,15 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   background: var(--dl-accent); color: #fff;
   border-color: transparent; font-weight: 600;
 }
+/* 🎨 2026-06-19 활성 탭 = 카테고리 색 (배지와 동일 색 언어). '전체'는 브랜드 블루베리 유지. */
+.dl-chip.on[data-chip="pdf"]   { background: #DC2626; }
+.dl-chip.on[data-chip="hwp"]   { background: #0D9488; }
+.dl-chip.on[data-chip="word"]  { background: #2563EB; }
+.dl-chip.on[data-chip="excel"] { background: #16A34A; }
+.dl-chip.on[data-chip="ppt"]   { background: #EA580C; }
+.dl-chip.on[data-chip="zip"]   { background: #A16207; }
+.dl-chip.on[data-chip="txt"]   { background: #64748B; }
+.dl-chip.on[data-chip="etc"]   { background: #64748B; }
 
 /* 리스트 — Linear 행 + 편안한 hover(블루베리 소프트 틴트) */
 .dl-list { display: flex; flex-direction: column; }
@@ -541,6 +550,18 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   color: var(--rail-sub); border: 1px solid var(--rail-border); border-radius: 6px;
 }
 .dl-row.is-playing .dl-badge { color: var(--rail-active-text); border-color: transparent; }
+/* 🎨 2026-06-19 풀 컬러(B) — 솔리드 배경 + 흰 글자. 탐색기 아이콘 색 언어와 통일. */
+.dl-bk-pdf, .dl-bk-hwp, .dl-bk-doc, .dl-bk-xls, .dl-bk-ppt, .dl-bk-zip, .dl-bk-audio, .dl-bk-etc {
+  color: #fff; border-color: transparent;
+}
+.dl-bk-pdf   { background: #DC2626; }
+.dl-bk-hwp   { background: #0D9488; }
+.dl-bk-doc   { background: #2563EB; }
+.dl-bk-xls   { background: #16A34A; }
+.dl-bk-ppt   { background: #EA580C; }
+.dl-bk-zip   { background: #A16207; }
+.dl-bk-audio { background: #9333EA; }
+.dl-bk-etc   { background: #64748B; }
 
 /* 파일명 = 주인공 (Superhuman 폰트포워드) — 가장 밝고 또렷, 메타는 흐리게 */
 .dl-name {
