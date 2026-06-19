@@ -258,6 +258,9 @@ class AppState:
         #   여러 파일을 우클릭해도 손실 없게).
         self.pending_share_path: Optional[str] = None  # 초기 1회용
         self.share_request_queue: list[str] = []        # 이후 IPC 누적
+        # 🔗 2026-06-19 Slice 2b: 탐색기 더블클릭(--open) 파일 열기.
+        self.pending_open_path: Optional[str] = None    # 부팅 시 --open path(raw, 1회)
+        self.open_file_queue: list = []                 # resolve된 아이템 큐 → 창 로드 후 cbxOpenFile
         # Phase 5-8: sliding debounce 기준 시각 — push 마다 갱신, watcher 가 만료 판단
         self.share_request_last_ts: float = 0.0
         # Phase 5-R5: share_popup_batches (별도 모달용 token→paths) 폐기.
@@ -1224,6 +1227,69 @@ def _open_files_in_hub(files: list) -> list:
         except Exception:
             logger.exception("[open] file open request failed: %s", fp)
     return items
+
+
+# 🔗 2026-06-19 Slice 2b: 탐색기 더블클릭(--open) → resolve(C안) → hub 창 소환 → cbxOpenFile.
+def _drain_open_files(window) -> None:
+    """open_file_queue(resolve된 아이템들)를 hub 창에 cbxOpenFile 로 전달. 창 로드 후 호출."""
+    try:
+        items = app_state.open_file_queue
+        if not items:
+            return
+        app_state.open_file_queue = []
+        import json as _json
+        for it in items:
+            try:
+                window.evaluate_js("window.cbxOpenFile && window.cbxOpenFile(" + _json.dumps(it) + ")")
+            except Exception:
+                logger.debug("[open] cbxOpenFile eval 실패", exc_info=True)
+        logger.info("[open] drained %d item(s)", len(items))
+    except Exception:
+        logger.debug("[open] drain 실패", exc_info=True)
+
+
+def _request_open_path(path: str) -> None:
+    """path 를 /main/open-file 로 resolve(C안) → 큐 적재 → hub 창 소환(_tray_show_window 패턴) → 드레인.
+    별도 스레드에서 호출(IPC 응답 비차단). resolve(HTTP)·창 소환 포함."""
+    try:
+        items = _open_files_in_hub([path])
+    except Exception:
+        logger.exception("[open] resolve 실패: %s", path); return
+    if not items:
+        logger.warning("[open] resolve 결과 없음: %s", path); return
+    try:
+        app_state.open_file_queue.extend(items)
+    except Exception:
+        return
+    # 🔴 이 함수는 uvicorn 스레드(콜백)에서 호출 → create_window/restore _직접_ 금지(검정/무반응 원인).
+    #   채팅 도착 패턴 미러: hub 살아있으면 evaluate_js 먼저 → 검증된 _tray_show_window 로 앞으로 /
+    #   standby·닫힘이면 open_request 로 _슈퍼바이저(메인스레드)_ 에 창 생성 위임 → _on_loaded 드레인.
+    try:
+        import webview
+        hub_alive = _hub_window is not None and _hub_window in list(webview.windows)
+    except Exception:
+        hub_alive = False
+    if hub_alive:
+        _drain_open_files(_hub_window)        # ① DOM 에 먼저 열기(최소화여도 cbxOpenFile 동작)
+        # ② 🔴 배경스레드 restore = WebView2 검정. 채팅 도착과 동일하게 _작업표시줄 깜빡_ →
+        #    사용자가 클릭하면 _메인스레드_ 에서 복원돼 검정 0. (이미 DOM엔 파일이 열려있음)
+        try:
+            import ctypes
+            from backend.native_notify import _find_catchbox_hwnd, flash_taskbar
+            u = ctypes.windll.user32
+            hwnd = _find_catchbox_hwnd()
+            if hwnd and int(u.GetForegroundWindow() or 0) != int(hwnd):
+                flash_taskbar()
+        except Exception:
+            logger.debug("[open] flash 실패", exc_info=True)
+        return
+    app_state.open_target = "hub"             # standby → 슈퍼바이저가 메인스레드에서 hub 생성
+    app_state.open_request.set()
+
+
+def _on_open_file_request(path: str) -> None:
+    """native_notify 콜백(백엔드 스레드) — 즉시 반환 위해 스레드로 위임."""
+    threading.Thread(target=_request_open_path, args=(path,), name="open-file-req", daemon=True).start()
 
 
 def _submit_paths_to_hub(paths: list) -> dict:
@@ -2495,6 +2561,23 @@ def _make_hub_window():
             _bind_hub_drop_handler(window)
         except Exception as _e:
             logger.warning(f"[drop] hub rebind failed: {_e}")
+        # 🔗 2026-06-19 open-file: standby/make 경유 큐 드레인 + 부팅 --open path(raw) resolve.
+        try:
+            _drain_open_files(window)
+            pp = app_state.pending_open_path
+            if pp:
+                app_state.pending_open_path = None
+                def _boot_open(_pp=pp):
+                    try:
+                        items = _open_files_in_hub([_pp])
+                        if items:
+                            app_state.open_file_queue.extend(items)
+                            _drain_open_files(window)
+                    except Exception:
+                        logger.debug("[open] boot open 실패", exc_info=True)
+                threading.Thread(target=_boot_open, name="boot-open", daemon=True).start()
+        except Exception:
+            logger.debug("[open] _on_loaded open-file 처리 실패", exc_info=True)
     def _on_hub_closed():
         global _hub_window
         _hub_window = None
@@ -3090,6 +3173,21 @@ def _parse_share_arg() -> Optional[str]:
     return None
 
 
+def _parse_open_arg() -> Optional[str]:
+    """🔗 2026-06-19 Slice 2b: `--open <path>` 인자 추출 (탐색기 더블클릭 → 연결프로그램 CatchBox)."""
+    argv = sys.argv
+    for i, a in enumerate(argv):
+        if a == "--open" and i + 1 < len(argv):
+            raw = argv[i + 1]
+            if raw and not raw.startswith("--"):
+                return raw
+        if a.startswith("--open="):
+            raw = a[len("--open="):]
+            if raw:
+                return raw
+    return None
+
+
 def _runtime_port_file() -> "Path":
     """현재 실행 중인 캐치박스의 HTTP 포트를 기록하는 파일.
     Phase 5 (2026-05-23): 두 번째 인스턴스 (`--share`) 가 IPC 대상 포트를 찾을 때 사용.
@@ -3174,9 +3272,54 @@ def _send_open_request_ipc() -> bool:
     return False
 
 
+def _send_open_file_ipc(path: str) -> bool:
+    """🔗 2026-06-19 Slice 2b: 2차 인스턴스(--open) → 첫 인스턴스에 path 전달 (POST /api/system/open-file)."""
+    import urllib.request
+    import json as _json
+    candidates = []
+    rp = _read_runtime_port()
+    if rp:
+        candidates.append(rp)
+    for p in (8080, 8000):
+        if p not in candidates:
+            candidates.append(p)
+    body = _json.dumps({"path": path}).encode("utf-8")
+    for port in candidates:
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/system/open-file",
+                data=body, headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                if resp.status == 200:
+                    logger.info(f"[openfile-ipc] forwarded path to existing instance on :{port}")
+                    return True
+        except Exception as e:
+            logger.debug(f"[openfile-ipc] :{port} failed: {e}")
+            continue
+    return False
+
+
 def start():
     """Main entry point. pywebview runs on the main thread."""
     global _tray_manager
+
+    # 🔗 2026-06-19 Slice 2b: 인스톨러/언인스톨러용 — 파일연결만 등록/해제하고 즉시 종료(서버·창 X).
+    #   언인스톨 시 InnoSetup [UninstallRun] 이 CatchBox.exe --unregister-assoc 호출(메모리 의무).
+    if "--unregister-assoc" in sys.argv:
+        try:
+            from backend import shell_integration as _shell
+            _shell.unregister_file_associations()
+        except Exception:
+            pass
+        sys.exit(0)
+    if "--register-assoc" in sys.argv:
+        try:
+            from backend import shell_integration as _shell
+            _shell.register_file_associations()
+        except Exception:
+            pass
+        sys.exit(0)
 
     # Phase 5 (2026-05-23): --share <path> 인자 처리.
     #   탐색기 우클릭 "캐치박스로 공유" → Windows 가 이 인자로 호출.
@@ -3185,6 +3328,10 @@ def start():
     _share_path = _parse_share_arg()
     if _share_path:
         logger.info(f"[boot] launched with --share path={_share_path!r}")
+    # 🔗 2026-06-19 Slice 2b: 탐색기 더블클릭(연결프로그램) → CatchBox.exe --open "%1"
+    _open_path = _parse_open_arg()
+    if _open_path:
+        logger.info(f"[boot] launched with --open path={_open_path!r}")
 
     # 중복 실행 방지
     if not _acquire_single_instance_lock():
@@ -3202,6 +3349,10 @@ def start():
                     "[share-ipc] 기존 인스턴스에 전달 실패 — 중복 진입 차단 정책상 "
                     "이 프로세스도 종료. 사용자가 다시 시도해야 함."
                 )
+        elif _open_path:
+            # 🔗 탐색기 더블클릭 --open: 기존 인스턴스에 path 전달(resolve+뷰어는 거기서) 후 종료.
+            ok = _send_open_file_ipc(_open_path)
+            logger.info(f"[openfile-ipc] handed off ({'ok' if ok else 'fail'}) — exiting.")
         else:
             # 🔴 2026-06-12 standby: 인자 없는 2차 실행(더블클릭) = "창 열어줘". standby 엔 창이 없어
             #   _acquire_lock 의 FindWindowW 활성화가 실패하므로, open IPC 로 기존 인스턴스에게 창 생성 요청.
@@ -3216,14 +3367,19 @@ def start():
         app_state.pending_share_path = _share_path
         app_state.start_hidden = True
         logger.info(f"[share-arg] 초기 공유 요청 path={_share_path!r} (start_hidden=True)")
+    elif _open_path:
+        # 🔗 2026-06-19 --open: 창을 _보여서_ 파일을 띄움(공유처럼 숨기지 않음).
+        app_state.pending_open_path = _open_path
+        logger.info(f"[open-arg] 초기 열기 요청 path={_open_path!r}")
 
-    # 2026-06-05 (사용자 결정 A): 탐색기 우클릭 "캐치박스로 공유"(Phase 5) 폐기.
-    #   설치하지 않고, 이전에 등록됐던 레지스트리 메뉴는 _제거_ (출시 우선 — 우클릭 기능 삭제).
+    # 2026-06-05: 옛 우클릭 "캐치박스로 공유"(Phase 5) 메뉴 제거(폐기).
+    # 🔗 2026-06-19 Slice 2b: 연결프로그램(Open with) 등록 — 지원 확장자 더블클릭 → CatchBox.
     try:
         from backend import shell_integration as _shell
-        _shell.uninstall_shell_menu()
+        _shell.uninstall_shell_menu()                # 옛 우클릭 공유 메뉴 제거
+        _shell.ensure_file_assoc_registered()        # 파일연결 등록(멱등 + command 갱신)
     except Exception as _e:
-        logger.debug(f"[shell] uninstall skipped (non-fatal): {_e}")
+        logger.debug(f"[shell] register/uninstall skipped (non-fatal): {_e}")
 
     # Parse --safe-mode flag
     if "--safe-mode" in sys.argv:
@@ -3437,6 +3593,9 @@ def start():
     try:
         from backend.native_notify import set_chat_arrival_callback
         set_chat_arrival_callback(_summon_hub_for_chat)
+        # 🔗 2026-06-19 Slice 2b: 탐색기 더블클릭(--open) IPC → 파일 열기 콜백
+        from backend.native_notify import set_open_file_callback
+        set_open_file_callback(_on_open_file_request)
     except Exception as e:
         logger.debug(f"[chat] arrival callback registration failed: {e}")
 

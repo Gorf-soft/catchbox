@@ -306,6 +306,23 @@ def _assoc_registered_command() -> Optional[str]:
         return None
 
 
+def ensure_file_assoc_registered() -> None:
+    """🔗 2026-06-19 Slice 2b: 앱 시작 시 — 파일연결 등록 + command 비교 후 갱신(멱등).
+    옛 dev/build 경로(python vs exe)가 레지스트리에 남아도 부팅마다 현재 _exe_command 로 정정."""
+    if not _IS_WIN:
+        return
+    try:
+        # 🔵 2026-06-19: command 일치해도 _OpenWithProgids 가 사라진 경우_(외부 정리 등)를 복구하려고
+        #   부팅마다 _무조건 register_(멱등·HKCU 73키 수ms). skip 최적화는 '연결 사라짐' 버그 유발 → 폐기.
+        expected = _exe_command('--open "%1"')
+        current = _assoc_registered_command()
+        if current and current.strip() != (expected or "").strip():
+            logger.info("[shell] 파일연결 command 변경 감지 — 재등록")
+        register_file_associations()
+    except Exception:
+        logger.exception("[shell] ensure_file_assoc_registered 실패")
+
+
 def open_with_dialog(path: str) -> bool:
     """반디집식 '기본 앱 선택' 창을 띄움 (Win32 SHOpenWithDialog).
     사용자가 목록에서 캐치박스 선택 + '항상/기본값 설정' → 본인이 _직접_ 기본앱 지정.

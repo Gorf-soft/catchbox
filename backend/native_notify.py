@@ -195,6 +195,27 @@ def set_chat_arrival_callback(cb):
     _chat_arrival_callback = cb
 
 
+# 🔗 2026-06-19 Slice 2b: 탐색기 더블클릭(--open) → IPC → main.py 가 resolve(C안)+창 소환+cbxOpenFile.
+#   native_notify 는 중계만(콜백 호출). api_system.py 의 /system/open-file 가 fire_open_file 호출.
+_open_file_callback = None
+
+
+def set_open_file_callback(cb):
+    """main.py 등록 — 파일 열기 요청(path) 도착 시 hub 에서 뷰어로 엶."""
+    global _open_file_callback
+    _open_file_callback = cb
+
+
+def fire_open_file(path: str) -> bool:
+    if _open_file_callback:
+        try:
+            _open_file_callback(path)
+            return True
+        except Exception as e:
+            logger.debug(f"open_file_callback failed: {e}")
+    return False
+
+
 def summon_for_chat(channel: str = "chat"):
     """채팅 도착 시 hub 창 소환. 등록된 콜백(main.py)이 pywebview show()+채팅뷰 전환 수행.
     콜백 미등록 시에만 Win32 fallback (raw ShowWindow → 흰화면 위험)."""

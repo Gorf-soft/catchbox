@@ -1147,6 +1147,29 @@ async def system_share_request(req: ShareRequestEvent, request: Request):
     return {"success": True, "queued": len(state.share_request_queue)}
 
 
+@router.post("/system/open-file")
+async def system_open_file(req: ShareRequestEvent, request: Request):
+    """🔗 2026-06-19 Slice 2b: 탐색기 더블클릭(CatchBox.exe --open "%1") 2차 인스턴스 →
+    살아있는 첫 인스턴스에 path 전달. main.py 콜백이 resolve(C안)+hub 소환+cbxOpenFile.
+    보안: 127.0.0.1 발신 + 실제 파일 존재만."""
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        logger.warning(f"[open-ipc] rejected non-loopback from {client_host!r}")
+        return {"success": False, "error": "loopback_only"}
+    raw = (req.path or "").strip().strip('"')
+    if not raw or not os.path.isfile(raw):
+        logger.warning(f"[open-ipc] not a file: {raw!r}")
+        return {"success": False, "error": "not_a_file"}
+    try:
+        from backend import native_notify
+        ok = native_notify.fire_open_file(raw)
+        logger.info(f"[open-ipc] fired open_file cb={ok} path={raw!r}")
+        return {"success": bool(ok)}
+    except Exception as e:
+        logger.exception("[open-ipc] fire failed")
+        return {"success": False, "error": str(e)}
+
+
 @router.post("/system/open-request")
 async def system_open_request(request: Request):
     """🔴 2026-06-12 트레이 standby: 2차 인스턴스(인자 없는 더블클릭) 또는 외부 트리거가
