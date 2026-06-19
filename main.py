@@ -3760,12 +3760,23 @@ def start():
             _wv_storage = str(_wv_dir)
         except Exception:
             _wv_storage = None
+        # 🔵 2026-06-20 창 떠있는 동안 = 굽기 저전력(워커↓) → UI(클릭·영상) 우선. (대형 폴더 추가 먹통 fix)
+        try:
+            from backend import baking_power
+            baking_power.set_window_active(True)
+        except Exception:
+            pass
         if _wv_storage:
             webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path,
                           private_mode=False, storage_path=_wv_storage)
         else:
             webview.start(_bind_pywebview_dom, debug=False, icon=_icon_path)
-        # 모든 창 닫힘
+        # 모든 창 닫힘 → standby → 굽기 풀가동
+        try:
+            from backend import baking_power
+            baking_power.set_window_active(False)
+        except Exception:
+            pass
         app_state.webview_window = None
 
     # ── 부팅: 일반 = 즉시 창 / --tray = standby(창 없이 대기) ──

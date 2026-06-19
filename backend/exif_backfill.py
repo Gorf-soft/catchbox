@@ -1108,7 +1108,9 @@ def run_exif_backfill(hub_index, *, stop_check=None, batch: int = 150,
 def _exif_workers() -> int:
     try:
         import os as _os
-        return max(2, min((_os.cpu_count() or 4) - 2, 6))
+        from backend import baking_power
+        full = max(2, min((_os.cpu_count() or 4) - 2, 6))
+        return baking_power.scale_workers(full)   # 🔵 창 사용 중이면 2로 줄여 UI 우선
     except Exception:
         return 4
 

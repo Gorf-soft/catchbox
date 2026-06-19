@@ -171,11 +171,12 @@ def _worker_count(hub_index=None) -> int:
         #   동시 JPEG 디코드의 _메모리 대역폭 thrash_ 로 UI(WebView2/FastAPI)가 끊김(실측). CPU/대역폭에
         #   여유를 남겨 _늘 매끄럽게_ + idle-gate 없이 _쭉 완주_. 체감 속도는 on-demand(보는 것)가 좌우하지
         #   백그라운드 총시간이 아님. cpu//4 라 저사양도 자동 축소(8코어=2, 4코어=1).
+        from backend import baking_power        # 🔵 창 사용 중이면 워커 줄여 UI 우선(대형추가 먹통 fix)
         if spinning:
-            return 2                            # 스피닝 HDD = 동시읽기 thrash 방지
+            return baking_power.scale_workers(2)                        # 스피닝 HDD = 동시읽기 thrash 방지
         if known_ssd:
-            return max(2, min(cpu // 4, 4))     # SSD: 16코어=4, 여유 충분 → UI 안 끊김
-        return max(2, min(cpu // 4, 3))         # 불명 = 더 보수적
+            return baking_power.scale_workers(max(2, min(cpu // 4, 4)))  # SSD: 16코어=4, 여유 충분
+        return baking_power.scale_workers(max(2, min(cpu // 4, 3)))      # 불명 = 더 보수적
     except Exception:
         return 4
 
