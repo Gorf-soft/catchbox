@@ -14,9 +14,15 @@
        캐치박스 v2 모바일 — 캐치박스 통합 UI (파일 흐름 앱)
        ================================================ */
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* 🔵 2026-06-19 Pretendard 번들 (허브와 통일) */
+    @font-face {
+      font-family: "Pretendard";
+      src: url("/static/share/fonts/PretendardVariable.woff2") format("woff2-variations");
+      font-weight: 45 920; font-style: normal; font-display: swap;
+    }
     html, body {
-      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
-                   "Malgun Gothic", "맑은 고딕", sans-serif;
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+                   "Malgun Gothic", sans-serif;
       background: #f5f7fa;
       color: #1a1a1a;
       height: 100%;
@@ -2773,7 +2779,7 @@
     <!-- Phase 6-U20 (2026-05-26): PC 트레이뷰 동일 SVG 로고 (currentColor → cyan).
          이전 (뒤로가기 amber chip + PNG 로고 + "채팅" 텍스트) → 단일 cyan SVG. -->
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <symbol id="cbx-logo" viewBox="0 0 678 712"><path d="M338 23 L615 183 L535 230 L338 116 L142 229 L142 457 L338 570 L535 457 L615 503 L338 663 L61 503 L61 183 Z" fill="currentColor"/><path d="M164 243 L338 343 L512 243 M338 343 L338 544" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="cbx-logo" viewBox="0 0 678 712"><path d="M338 23 L615 183 L535 230 L338 116 L142 229 L142 457 L338 570 L535 457 L615 503 L338 663 L61 503 L61 183 Z" fill="currentColor"/><path d="M164 243 L338 343 L512 243 M338 343 L338 544" fill="none" stroke="currentColor" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
     <!-- 헤더 — PC 트레이뷰 .brand 패턴 통일 (SVG cyan + 텍스트만)

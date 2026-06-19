@@ -27,30 +27,49 @@ const THEME_KEY    = "cbx_hub_theme";   // 'dark' | 'light'
 //   ③ 컬렉션(즐겨찾기/공유박스) — (장소는 빌드#4서 추가)
 //   ④ 하단 워크플로우(최근 추가 / 나에게 보내기=채팅) — 가끔 쓰는 고급기능 데모트
 //   ⑤ 바닥: 여유공간(구름) + [설정][내박스][삭제함] (마이박스식)
-const NAV_IMPORT = [
-  { id: "import", ico: "🚀", label: "가져오기", view: "import" },   // 폰QR+폴더·외장하드+드롭 (시트는 ①b). nav 필터로 무채색 렌더.
-];
+// 🔵 2026-06-19 유튜브식 _라인 SVG 아이콘_ (이모지=채워진 글리프라 뚱뚱 → stroke 라인). currentColor 상속.
+const _SVG = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const _ICONS = {
+  photo:    _SVG('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-4.5-4.5L5 21"/>'),
+  video:    _SVG('<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4V8Z"/>'),
+  audio:    _SVG('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
+  doc:      _SVG('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/>'),
+  places:   _SVG('<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/>'),
+  fav:      _SVG('<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>'),
+  sharebox: _SVG('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  import:   _SVG('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
+  chat:     _SVG('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>'),
+  recent:   _SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
+  settings: _SVG('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>'),
+  box:      _SVG('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>'),
+  trash:    _SVG('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>'),
+  storage:  _SVG('<path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.6-1.5A4 4 0 0 0 6 18.5h11.5Z"/>'),
+};
+
+// 🔵 2026-06-19 "추가"(구 가져오기) = 상단 단독 → 하단 묶음(NAV_BOTTOM)으로 이동. ico = _ICONS 키.
+const NAV_IMPORT = [];
 const NAV_GALLERY = [
-  { id: "photo", ico: "📷", label: "사진", filter: { type: "media", view: "taken" } },   // 사진+영상, 촬영일 타임라인 (구글포토식, 2026-06-05) = 홈
-  { id: "video", ico: "🎬", label: "영상", filter: { type: "video", view: "taken" } },   // 🎬 영상도 촬영일 날짜 타임라인 (사진과 동일·영상만, 2026-06-13)
-  { id: "audio", ico: "🎵", label: "음악", type: "audio", list: true },
-  { id: "doc",   ico: "📄", label: "문서", type: "doc",   list: true },
+  { id: "photo", ico: "photo", label: "사진", filter: { type: "media", view: "taken" } },
+  { id: "video", ico: "video", label: "영상", filter: { type: "video", view: "taken" } },
+  { id: "audio", ico: "audio", label: "음악", type: "audio", list: true },
+  { id: "doc",   ico: "doc",   label: "문서", type: "doc",   list: true },
 ];
 const NAV_COLLECT = [
-  { id: "places",   ico: "📍", label: "장소", view: "places" },   // GPS 도시 클러스터(역지오코딩) — places-view
-  { id: "fav",      ico: "⭐", label: "즐겨찾기", filter: { favorite: true, type: "media" } },
-  { id: "sharebox", ico: "🔗", label: "공유박스",  view: "sharebox" },
+  { id: "places",   ico: "places",   label: "장소", view: "places" },
+  { id: "fav",      ico: "fav",      label: "즐겨찾기", filter: { favorite: true, type: "media" } },
+  { id: "sharebox", ico: "sharebox", label: "공유박스",  view: "sharebox" },
 ];
-// 하단 워크플로우 (최근 추가 = 방금 가져온 것 확인 / 채팅 = 고급기능 데모트, 2026-06-16)
+// 🔵 2026-06-19 하단 묶음: 추가(폰QR/폴더/드롭) → 나에게 보내기 → 최근 추가
 const NAV_BOTTOM = [
-  { id: "recent", ico: "🕘", label: "최근 추가", filter: { type: "media", view: "added" } },   // added_at 순 — 외장하드 정리 동선 입구
-  { id: "chat",   ico: "💬", label: "나에게 보내기", view: "chat" },
+  { id: "import", ico: "import", label: "추가", view: "import" },
+  { id: "chat",   ico: "chat",   label: "나에게 보내기", view: "chat" },
+  { id: "recent", ico: "recent", label: "최근 추가", filter: { type: "media", view: "added" } },
 ];
 // 하단 한 줄(설정/내박스/삭제함 — 네이버 마이박스식 3버튼, 2026-06-08)
 const BOTTOM_ROW = [
-  { id: "settings", ico: "⚙", label: "설정" },
-  { id: "box",      ico: "📦", label: "내박스", view: "box" },
-  { id: "trash",    ico: "🗑", label: "삭제함", filter: { view: "trash" } },
+  { id: "settings", ico: "settings", label: "설정" },
+  { id: "box",      ico: "box",      label: "내박스", view: "box" },
+  { id: "trash",    ico: "trash",    label: "삭제함", filter: { view: "trash" } },
 ];
 // 전체 메뉴(이벤트 배선용 — import/settings 는 팝오버라 별도)
 const ALL_NAV = [...NAV_IMPORT, ...NAV_GALLERY, ...NAV_COLLECT, ...NAV_BOTTOM, ...BOTTOM_ROW];
@@ -161,7 +180,7 @@ async function _refreshStorageWidget() {
   const d = r.disk;
   if (d && d.total > 0) {
     if (fill) fill.style.width = Math.min(100, Math.round(d.used / d.total * 100)) + "%";
-    if (sub) sub.textContent = "여유 " + _fmtBytes(d.free);
+    if (sub) sub.textContent = "여유 " + (d.free >= _GB ? Math.round(d.free / _GB) + " GB" : _fmtBytes(d.free));   // 🔵 2026-06-19 정수 GB(소수점 제거)
     w.classList.toggle("is-low", _diskLow(d));
   }
 }
@@ -773,14 +792,11 @@ function _navItem({ id, ico, label, soon }) {
   btn.dataset.id = id;
   btn.title = label;
   // 사진/영상/음악/문서 = 저장공간 데이터 기준 수량 배지(우측). _refreshStorageWidget 가 채움.
-  const countable = ["photo", "video", "audio", "doc"].includes(id);
+  // 🔵 2026-06-19 사진/영상/음악/문서 우측 수량 배지 _제거_ (사용자: 의미 없음 + 유튜브식 깔끔).
   // 🔴 2026-06-12: '나에게 보내기'(chat) 우측 ⧉ 새창 버튼 — 채팅을 미니창으로 빼고 본체는 트레이로.
   const popout = (id === "chat");
   btn.innerHTML =
-    `<span class="cbx-nav-ico">${ico}</span><span class="cbx-nav-label">${label}</span>` +
-    // 🔴 2026-06-18: 메뉴명 옆 굽기 스피너 _제거_ (사용자: 이제 빠른데 스피너가 오히려 '느리다' 인식.
-    //   영상이 맨 뒤라 20분+ 도는 스피너가 역효과). 백그라운드 굽기는 조용히 — 어차피 보는 건 즉시.
-    (countable ? `<span class="cbx-nav-count" data-count-id="${id}"></span>` : "") +
+    `<span class="cbx-nav-ico">${_ICONS[ico] || ico}</span><span class="cbx-nav-label">${label}</span>` +
     (popout ? `<span class="cbx-nav-popout" role="button" tabindex="-1" aria-label="새 창으로 빼기" title="새 창으로 — 채팅만 띄우고 본체는 트레이로">⧉</span>` : "");
   if (popout) {
     const po = btn.querySelector(".cbx-nav-popout");
@@ -910,37 +926,43 @@ export function installLocalShell() {
   const aside = document.createElement("aside");
   aside.className = "cbx-sidebar";
 
-  // 브랜드 + 접기 토글
+  // 🔵 2026-06-19 상단 = ☰ 접기 + 🔷로고 + 캐치박스 (유튜브 PC앱식 배열).
   const brand = document.createElement("div");
   brand.className = "cbx-brand";
+  // ☰ 접기/펼치기 (명시 버튼 — 옛날엔 로고 클릭=접기였는데 숨은 기능이라 분리).
   const collapseBtn = document.createElement("button");
-  collapseBtn.className = "cbx-rail-btn cbx-brand-logo";
+  collapseBtn.className = "cbx-rail-btn cbx-hamburger";
   collapseBtn.type = "button";
   collapseBtn.title = "사이드바 접기/펼치기";
-  // 🔵 2026-06-19: 통통한 옛 로고 → 날렵한 새 심볼(열린 육각 프레임 + 와이어프레임 큐브, logo-symbol.svg).
-  //   currentColor 로 사이드바 테마색 상속. 클릭=접기 유지(747줄).
+  collapseBtn.setAttribute("aria-label", "사이드바 접기/펼치기");
   collapseBtn.innerHTML =
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+    '<path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  // 🔷 로고(블루 타일 + 흰 심볼) — 클릭=새로고침.
+  const logoBtn = document.createElement("button");
+  logoBtn.className = "cbx-rail-btn cbx-brand-logo";
+  logoBtn.type = "button";
+  logoBtn.title = "새로고침 — 최신 상태로 + 메모리 정리";
+  logoBtn.setAttribute("aria-label", "캐치박스 새로고침");
+  logoBtn.innerHTML =
     '<svg width="22" height="22" viewBox="0 0 678 712" aria-hidden="true">' +
     '<path d="M338 23 L615 183 L535 230 L338 116 L142 229 L142 457 L338 570 L535 457 L615 503 L338 663 L61 503 L61 183 Z" fill="currentColor"/>' +
-    '<path d="M164 243 L338 343 L512 243 M338 343 L338 544" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M164 243 L338 343 L512 243 M338 343 L338 544" fill="none" stroke="currentColor" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>' +
     '</svg>';
-  // 사이드바 로고 제거(2026-06-11 사용자 결정) — 빌드 시 OS 창 테두리에 app.ico 로고가
-  //   뜨므로 사이드바 심볼은 중복. 텍스트만 유지.
+  logoBtn.addEventListener("click", () => { try { location.reload(); } catch (_) {} });
   const brandText = document.createElement("span");
   brandText.className = "cbx-brand-text";
-  brandText.textContent = "캐치박스";
-  // 🔴 캐치박스 클릭 = 전체 새로고침 (메모리 회수 + 최신 데이터). 2026-06-10
+  brandText.textContent = "CatchBox";
+  // 🔴 캐치박스 텍스트 클릭 = 전체 새로고침 (메모리 회수 + 최신 데이터). 2026-06-10
   brandText.style.cursor = "pointer";
   brandText.title = "새로고침 — 최신 상태로 + 메모리 정리";
   brandText.addEventListener("click", () => { try { location.reload(); } catch (_) {} });
-  brand.append(collapseBtn, brandText);
+  brand.append(collapseBtn, logoBtn, brandText);
 
   // 네비 — 4묶음: ①워크플로우 ②갤러리 ③컬렉션 (구분선으로 묶음 분리)
   const nav = document.createElement("nav");
   nav.className = "cbx-nav";
   const _divider = () => { const d = document.createElement("div"); d.className = "cbx-divider"; return d; };
-  NAV_IMPORT.forEach(it => nav.appendChild(_navItem(it)));
-  nav.appendChild(_divider());
   NAV_GALLERY.forEach(it => nav.appendChild(_navItem(it)));
   nav.appendChild(_divider());
   NAV_COLLECT.forEach(it => nav.appendChild(_navItem(it)));
@@ -960,7 +982,7 @@ export function installLocalShell() {
   storage.className = "cbx-storage";
   storage.title = "저장 공간";
   storage.innerHTML =
-    `<span class="cbx-nav-ico">☁️</span>` +
+    `<span class="cbx-nav-ico">${_ICONS.storage}</span>` +
     `<span class="cbx-storage-body">` +
       `<span class="cbx-storage-sub">저장 공간</span>` +
       `<span class="cbx-storage-bar"><span class="cbx-storage-fill"></span></span>` +
@@ -970,7 +992,7 @@ export function installLocalShell() {
   // [설정][삭제함] 한 줄
   const row = document.createElement("div");
   row.className = "cbx-bottom-row";
-  const settingsBtn = _navItem({ id: "settings", ico: "⚙", label: "설정" });
+  const settingsBtn = _navItem({ id: "settings", ico: "settings", label: "설정" });
   const boxBtn = _navItem(BOTTOM_ROW.find(x => x.id === "box"));
   const trashBtn = _navItem(BOTTOM_ROW.find(x => x.id === "trash"));
   row.append(settingsBtn, boxBtn, trashBtn);

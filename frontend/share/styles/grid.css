@@ -32,6 +32,8 @@
   max-width: 1280px;
   margin: 0 auto;
   width: 100%;
+  padding: 0 10px;          /* 🔵 2026-06-19 사진/영상 격자 좌우 10px 여백(사이드바·우측끝 붙음 해소) */
+  box-sizing: border-box;
 }
 
 /* 격자 헤더 — 구글 포토식: 앨범명 / 날짜 / 배지 / 하위 폴더 chip */
@@ -400,13 +402,13 @@
 .gv-scrub-line {
   position: absolute; right: 0; left: 4px; height: 2px;
   transform: translateY(-50%);
-  background: var(--cb-ink, #e8e8ea);
+  background: #5558D9;          /* 🔵 2026-06-19 블루베리 위치 바 */
   opacity: 0;
   border-radius: 2px;
   pointer-events: none;
   transition: opacity .2s ease;
 }
-.gv-scrub.show .gv-scrub-line, .gv-scrub.dragging .gv-scrub-line { opacity: 0.6; }
+.gv-scrub.show .gv-scrub-line, .gv-scrub.dragging .gv-scrub-line { opacity: 0.95; }
 /* 드래그 잡는 영역 — 표시 중일 때만 활성(평소 content 클릭 방해 0) */
 .gv-scrub-hit {
   position: absolute; top: 0; bottom: 0; right: 0; width: 22px;

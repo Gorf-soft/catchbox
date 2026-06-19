@@ -10,13 +10,13 @@
  */
 
 body.cbx-local {
-  --rail-w: 240px;
-  --rail-w-collapsed: 56px;
+  --rail-w: 250px;          /* 🔵 2026-06-19 유튜브급 확대(240→250) */
+  --rail-w-collapsed: 60px;
 
   /* 다크 (기본) — 격자(#000)와 살짝 구분되는 off-black */
-  --rail-bg: #0e0e10;
-  --rail-text: #e8e8ea;
-  --rail-sub: #9aa0a6;
+  --rail-bg: #0f0f0f;          /* 🔵 2026-06-19 유튜브 다크 배경 톤 통일 */
+  --rail-text: #f1f1f1;        /* 🔵 유튜브 다크 텍스트(거의 순백) — 선명·또렷 */
+  --rail-sub: #aaaaaa;
   --rail-active-bg: rgba(255, 255, 255, 0.10);
   --rail-active-text: #ffffff;        /* 다크 = 흰 포인트 */
   --rail-hover-bg: rgba(255, 255, 255, 0.055);
@@ -74,14 +74,15 @@ body.cbx-local .gv-header { display: none; }
 body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed); }
 
 /* 브랜드 + 접기 토글 */
+/* 🔵 2026-06-19 상단 = ☰ + 🔷로고 + 캐치박스 (유튜브 PC앱식). gap 0 — 로고↔텍스트 딱 붙임. */
 .cbx-brand {
-  display: flex; align-items: center; gap: 12px;   /* 🔴 2026-06-13: nav 라벨 라인과 맞춤(8→12) */
-  height: 48px; padding: 0 11px; margin-bottom: 6px;   /* 🔴 로고 중심을 nav 아이콘 중심(33px)과 정렬(4→11) */
+  display: flex; align-items: center; gap: 0;
+  height: 56px; padding: 0 8px; margin-bottom: 6px;
   flex: 0 0 auto;
 }
 .cbx-rail-btn {
   flex: 0 0 auto;
-  width: 36px; height: 36px;
+  width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center;
   border: 0; background: transparent; cursor: pointer;
   color: var(--rail-text);
@@ -90,15 +91,17 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
   transition: background .15s ease;
 }
 .cbx-rail-btn:hover { background: var(--rail-hover-bg); }
-/* 🔴 2026-06-13: 사이드바 브랜드 로고 = 블루베리 사각 + 흰 심볼 (홈페이지 brand-mark 와 동일). 클릭=접기. */
-.cbx-brand-logo { width: 24px; height: 24px; border-radius: 8px; background: #5558D9; color: #fff; padding: 0; font-size: 0; flex: 0 0 auto; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-.cbx-brand-logo:hover { background: #6a6de6; }   /* 호버 시 회색화 방지 — 브랜드색 유지 */
-/* 🔵 2026-06-19 새 심볼이 viewBox를 꽉 채워 옛 scale(1.2)=26px면 너무 큼 → ~30% 축소(18px) + 중앙정렬 */
-.cbx-brand-logo svg { width: 18px; height: 18px; display: block; transform: none; }
+/* ☰ 햄버거(접기) — rail 텍스트색 라인 */
+.cbx-hamburger svg { width: 24px; height: 24px; display: block; }
+/* 🔷 브랜드 로고 = 블루베리 타일 + 흰 심볼. 클릭=새로고침. 🔵 2026-06-19 ☰ 높이와 맞춤(30→24) */
+.cbx-brand-logo { width: 23px; height: 23px; margin-left: 6px; border-radius: 7px; background: #5558D9; color: #fff; padding: 0; font-size: 0; flex: 0 0 auto; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.cbx-brand-logo:hover { background: #6a6de6; }
+.cbx-brand-logo svg { width: 16px; height: 16px; display: block; transform: none; }
 .cbx-brand-text {
-  font-size: 17px; font-weight: 700; letter-spacing: -0.4px;
-  color: var(--rail-active-text);      /* 다크=흰 로고 / 라이트=검정 로고 */
-  white-space: nowrap;
+  /* 🔵 2026-06-19 22px + bold 제거(700→500, 날렵) + 자간 조임 + 2px 띄움 + 높이정렬 */
+  font-size: 22px; font-weight: 500; letter-spacing: -1px; line-height: 1;
+  color: var(--rail-active-text);
+  white-space: nowrap; margin-left: 2px;
 }
 
 /* ── 네비 ── */
@@ -106,13 +109,14 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 .cbx-nav-spacer { flex: 1 1 auto; min-height: 12px; }
 .cbx-divider { height: 1px; background: var(--rail-border); margin: 8px; flex: 0 0 auto; }
 
+/* 🔵 2026-06-19 유튜브 톤 — 폰트 14px·weight 400(얇고 또렷), 행 패딩 유지 */
 .cbx-nav-item {
-  display: flex; align-items: center; gap: 13px;
-  padding: 9px 12px;
+  display: flex; align-items: center; gap: 16px;
+  padding: 10px 13px;
   border: 0; background: transparent; cursor: pointer;
   border-radius: 10px;
   color: var(--rail-text);
-  font-size: 14px; font-weight: 500; letter-spacing: -0.3px;
+  font-size: 14px; font-weight: 400; letter-spacing: -0.2px;
   white-space: nowrap; text-align: left; width: 100%;
   transition: background .14s ease, color .14s ease;
 }
@@ -120,15 +124,16 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 .cbx-nav-item.is-active {
   background: var(--rail-active-bg);
   color: var(--rail-active-text);
-  font-weight: 600;
+  font-weight: 500;
 }
+/* 🔵 2026-06-19 라인 SVG 아이콘 — grayscale 이모지 폐기. stroke=currentColor 상속, 평소 살짝 흐리게→활성 100%. */
 .cbx-nav-ico {
-  flex: 0 0 auto; width: 22px; text-align: center;
-  font-size: 17px; line-height: 1;
-  filter: grayscale(1);                /* 이모지 색 제거 (무채색 규칙) */
-  opacity: .72;
+  flex: 0 0 auto; width: 24px; height: 24px;
+  display: flex; align-items: center; justify-content: center;
+  opacity: .92;                        /* 🔵 2026-06-19 유튜브처럼 선명하게(.82→.92), 활성=1 */
   transition: opacity .14s ease;
 }
+.cbx-nav-ico svg { width: 22px; height: 22px; display: block; }
 .cbx-nav-item:hover .cbx-nav-ico,
 .cbx-nav-item.is-active .cbx-nav-ico { opacity: 1; }
 /* 🔴 2026-06-18: 스피너가 메뉴명 _바로 옆_ 에 붙도록 label 을 flex:0 으로 내림(늘어나지 않음).
@@ -137,7 +142,7 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 /* 메뉴명 옆 수량 배지 — 우측 정렬, 작고 무채색(content-first 규칙). tabular-nums 로 정렬 안정 */
 .cbx-nav-count {
   flex: 0 0 auto; margin-left: auto; padding-left: 8px;
-  font-size: 12px; font-weight: 500; letter-spacing: 0;
+  font-size: 13px; font-weight: 500; letter-spacing: 0;
   color: var(--rail-sub); opacity: .75;
   font-variant-numeric: tabular-nums;
 }
@@ -186,6 +191,7 @@ body.cbx-local.cbx-rail-collapsed .cbx-sidebar { width: var(--rail-w-collapsed);
 body.cbx-local.cbx-rail-collapsed .cbx-nav-label,
 body.cbx-local.cbx-rail-collapsed .cbx-nav-count,
 body.cbx-local.cbx-rail-collapsed .cbx-nav-popout,
+body.cbx-local.cbx-rail-collapsed .cbx-brand-logo,   /* 접으면 ☰ 만(펼치기 버튼) */
 body.cbx-local.cbx-rail-collapsed .cbx-brand-text { display: none; }
 body.cbx-local.cbx-rail-collapsed .cbx-sidebar { padding: 6px 5px 8px; }
 body.cbx-local.cbx-rail-collapsed .cbx-nav { gap: 0; }
@@ -646,7 +652,7 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 .dl-pv-office .docx-page {
   max-width: 820px; margin: 0 auto; background: #fff; color: #1a1a1a;
   padding: 48px 56px; box-shadow: 0 2px 12px rgba(0,0,0,0.35);
-  font-family: "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+  font-family: "Pretendard", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
   font-size: 15px; line-height: 1.75; word-break: break-word;
 }
 .dl-pv-office .docx-page img { max-width: 100%; height: auto; }
@@ -669,7 +675,7 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 .dl-pv-office .xl-sheet table { border-collapse: collapse; font-size: 13px; color: #1a1a1a; }
 .dl-pv-office .xl-sheet td, .dl-pv-office .xl-sheet th {
   border: 1px solid #d8d8d8; padding: 4px 9px; white-space: nowrap;
-  font-family: "Malgun Gothic", system-ui, sans-serif;
+  font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif;
 }
 
 /* ── 공유박스 담기 (cart) — 2026-06-02 칸2 ── */
@@ -812,53 +818,55 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   padding: 7px 12px; border-radius: 10px; color: var(--rail-text);
 }
 .cbx-storage:hover { background: rgba(127,127,127,0.14); }
-.cbx-storage .cbx-nav-ico { flex: none; filter: grayscale(1); }
+/* 🔵 2026-06-19 구름 아이콘 22px(설정/내박스/삭제함과 동일 크기·정렬)·grayscale 제거 */
+.cbx-storage .cbx-nav-ico { flex: none; width: 22px; height: 22px; opacity: .82; }
+.cbx-storage .cbx-nav-ico svg { width: 22px; height: 22px; }
 .cbx-storage-body { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
 .cbx-storage-sub { font-size: 11px; color: var(--rail-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cbx-storage-bar { height: 4px; border-radius: 2px; background: rgba(127,127,127,0.28); overflow: hidden; }
-.cbx-storage-fill { display: block; height: 100%; width: 0; background: var(--rail-active-text); transition: width .3s ease; }
+.cbx-storage-fill { display: block; height: 100%; width: 0; background: #5558D9; transition: width .3s ease; }   /* 🔵 블루베리 */
 .cbx-storage.is-low .cbx-storage-fill { background: #e8a33d; }
 .cbx-storage.is-low .cbx-storage-sub { color: #e8a33d; }
 body.cbx-rail-collapsed .cbx-storage-body { display: none; }
 body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; }
 
-/* ── 가져오기 / 온보딩 페이지 (2026-06-03) ── */
+/* ── ＋ 추가 / 온보딩 — 3옵션 _동등_ 카드 (2026-06-19: 폰QR/폴더/드롭 같은 비중, PC 사용자도 즉시 인지) ── */
 .iv-root {
   min-height: 100vh; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 28px;
-  padding: 48px 24px; box-sizing: border-box; color: var(--rail-text);
+  align-items: center; justify-content: center; gap: 30px;
+  padding: 40px 24px; box-sizing: border-box; color: var(--rail-text);
 }
-/* 🔵 2026-06-07: 텔레그램 웹 로그인 스타일 — QR 최상단 → 1·2·3 스텝 → "내 컴퓨터에서 가져오기" 텍스트 링크(강조색).
-   첫 사용자 온보딩도 동일 화면(옛 ivh- 히어로 폐기). */
-.iv-tg { display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 312px; }
-.iv-qrbox { background: #fff; border-radius: 24px; padding: 16px; width: 280px; height: 280px; display: flex; align-items: center; justify-content: center; }
+.iv-head { text-align: center; }
+.iv-h { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.5px; color: var(--rail-text); }
+.iv-sub { margin: 8px 0 0; font-size: 14px; color: var(--rail-sub); line-height: 1.5; }
+.iv-cards {
+  display: flex; gap: 18px; flex-wrap: wrap;
+  align-items: stretch; justify-content: center; width: 100%; max-width: 940px;
+}
+.iv-card {
+  flex: 1 1 260px; max-width: 300px; min-width: 238px;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 24px 20px; box-sizing: border-box;
+  background: var(--rail-hover-bg); border: 1px solid var(--rail-border);
+  border-radius: 16px; text-align: center;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+.iv-card-folder, .iv-card-drop { cursor: pointer; outline: none; }
+.iv-card-folder:hover, .iv-card-folder:focus-visible,
+.iv-card-drop:hover { border-color: #5558D9; background: rgba(85,88,217,0.08); transform: translateY(-2px); }
+.iv-card-h { display: flex; align-items: center; gap: 10px; }
+.iv-card-ico { font-size: 26px; line-height: 1; }
+.iv-card-t { font-size: 17px; font-weight: 700; color: var(--rail-text); }
+.iv-card-d { margin: 0; font-size: 13px; line-height: 1.55; color: var(--rail-sub); }
+.iv-qrbox { background: #fff; border-radius: 16px; padding: 12px; width: 188px; height: 188px; display: flex; align-items: center; justify-content: center; }
 .iv-qrbox img { width: 100%; height: 100%; object-fit: contain; }
-.iv-tg-title { margin: 28px 0 0; font-size: 20px; font-weight: 600; color: var(--rail-text); }
-.iv-tg-sub { margin: 8px 0 0; font-size: 12.5px; color: var(--rail-sub); line-height: 1.5; }
-.iv-steps {
-  list-style: none; margin: 24px 0 0; padding: 0;
-  display: flex; flex-direction: column; gap: 20px;
-  text-align: left; width: 100%;
+.iv-card-cta { font-size: 15px; font-weight: 700; color: #fff; background: #5558D9; padding: 11px 22px; border-radius: 999px; }
+.iv-card-folder:hover .iv-card-cta { background: #6a6de6; }
+.iv-card-dropzone {
+  width: 100%; padding: 30px 12px; box-sizing: border-box;
+  border: 2px dashed var(--rail-border); border-radius: 12px;
+  font-size: 14px; font-weight: 600; color: var(--rail-sub);
 }
-.iv-steps li { display: flex; align-items: flex-start; gap: 16px; }
-.iv-step-n {
-  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%;
-  background: #5558D9; color: #fff; font-size: 14px; font-weight: 600;
-  display: flex; align-items: center; justify-content: center;
-}
-.iv-step-t { font-size: 15px; line-height: 1.45; color: var(--rail-text); padding-top: 3px; }
-
-/* 하단 보조 — 텔레그램식 2줄, 둘 다 강조색(블록 전체 클릭 → 폴더 선택창) */
-.iv-folder-links {
-  margin-top: 44px; display: flex; flex-direction: column; align-items: center; gap: 8px;
-  cursor: pointer; outline: none;
-}
-.iv-folder-lead { font-size: 15px; font-weight: 500; color: #7C83FF; }
-.iv-folder-link { font-size: 15px; font-weight: 500; color: #7C83FF; }
-.iv-folder-links:hover .iv-folder-lead,
-.iv-folder-links:hover .iv-folder-link,
-.iv-folder-links:focus-visible .iv-folder-lead,
-.iv-folder-links:focus-visible .iv-folder-link { text-decoration: underline; }
 
 /* 창 전체 드롭 오버레이 — 🔵 2026-06-19: 네온(시안/그린) 폐기 → 캐치박스 메인컬러
    _블루베리(#5558D9)_ 발광 테두리 (창 가장자리 발광). 내용은 그대로 보이고 테두리만 빛남. */
@@ -881,9 +889,10 @@ body.cbx-rail-collapsed .cbx-storage { justify-content: center; padding: 6px 0; 
 
 /* 하단 한 줄: [설정][삭제함] 나란히 (마이박스식) */
 .cbx-bottom-row { display: flex; gap: 2px; }
-/* 🔵 2026-06-08: 3버튼(설정/내박스/삭제함) 라벨 안 잘리게 컴팩트 (네이버 마이박스 톤). */
-.cbx-bottom-row .cbx-nav-item { flex: 1 1 0; min-width: 0; justify-content: center; gap: 5px; padding: 8px 2px; font-size: 12px; }
-.cbx-bottom-row .cbx-nav-ico { width: auto; font-size: 15px; }
+/* 🔵 2026-06-19 설정/내박스/삭제함 — 12px 너무 작음 → 14px(문서 기준). 3버튼 컴팩트 유지·라벨 안 잘림. */
+.cbx-bottom-row .cbx-nav-item { flex: 1 1 0; min-width: 0; justify-content: center; gap: 6px; padding: 9px 4px; font-size: 14px; }
+.cbx-bottom-row .cbx-nav-ico { width: auto; }
+.cbx-bottom-row .cbx-nav-ico svg { width: 18px; height: 18px; }
 .cbx-bottom-row .cbx-nav-label { flex: 0 0 auto; overflow: visible; white-space: nowrap; }
 body.cbx-rail-collapsed .cbx-bottom-row { flex-direction: column; gap: 0; }
 
@@ -982,15 +991,20 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
 .dl-cart.in svg { filter: drop-shadow(0 0 5px var(--dl-glow, rgba(99,104,210,0.32))); }  /* Superhuman 글로우 */
 
 /* ── 🔗 공유박스 메뉴 (박스 카드 목록) — 2026-06-02 칸3 ── */
+/* 🔵 2026-06-19 문서/음악과 본문 시작위치·탭 스타일 통일 (헤더 텍스트 제거, .dl-chip 기준) */
 .sb-view {
   min-height: 100vh; background: var(--rail-bg); color: var(--rail-text);
-  padding: 28px clamp(16px, 4vw, 48px) 48px; box-sizing: border-box;
+  padding: 16px 26px 48px; box-sizing: border-box;
 }
-.sb-head { margin-bottom: 14px; }
-.sb-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; color: var(--rail-active-text); }
-.sb-tabs { display: flex; gap: 6px; margin-bottom: 16px; }
-.sb-tab { border: 0; background: rgba(127,127,127,.12); color: var(--rail-sub, #999); font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
-.sb-tab.on { background: rgba(127,127,127,.26); color: inherit; }
+.sb-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.sb-tab {
+  border: 1px solid var(--rail-border); background: transparent; color: var(--rail-sub);
+  cursor: pointer; padding: 6px 14px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 500; letter-spacing: -0.1px;
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.sb-tab:hover { background: var(--rail-hover-bg); color: var(--rail-text); }
+.sb-tab.on { background: #5558D9; color: #fff; border-color: transparent; font-weight: 600; }
 /* 🔴 2026-06-11 개편: 구글 포토식 _그리드_ 앨범 카드 (옛 세로 리스트 폐기). */
 .sb-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

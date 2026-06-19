@@ -52,9 +52,15 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
+    /* 🔵 2026-06-19 Pretendard 번들 (허브와 통일) */
+    @font-face {
+      font-family: "Pretendard";
+      src: url("/static/share/fonts/PretendardVariable.woff2") format("woff2-variations");
+      font-weight: 45 920; font-style: normal; font-display: swap;
+    }
     html, body {
-      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
-                   "Malgun Gothic", "맑은 고딕", sans-serif;
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+                   "Malgun Gothic", sans-serif;
       /* Phase 6-U61: CSS variable 미정의 시 fallback (iOS Safari 옛 버전 안전망) */
       background: #070B14;
       background: var(--cm-canvas, #070B14);
@@ -1008,7 +1014,7 @@
 
   <!-- 캐치박스 심볼 SVG (currentColor — tray-view / share_files 와 동일 path) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="cbx-logo" viewBox="0 0 678 712"><path d="M338 23 L615 183 L535 230 L338 116 L142 229 L142 457 L338 570 L535 457 L615 503 L338 663 L61 503 L61 183 Z" fill="currentColor"/><path d="M164 243 L338 343 L512 243 M338 343 L338 544" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="cbx-logo" viewBox="0 0 678 712"><path d="M338 23 L615 183 L535 230 L338 116 L142 229 L142 457 L338 570 L535 457 L615 503 L338 663 L61 503 L61 183 Z" fill="currentColor"/><path d="M164 243 L338 343 L512 243 M338 343 L338 544" fill="none" stroke="currentColor" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
   <main class="page" id="hero-page">

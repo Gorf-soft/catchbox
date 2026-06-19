@@ -707,7 +707,7 @@ class _V4WindowBridge:
         2026-05-13 (LAYOUT-POLISH v1.5): 1440x926 → 1280x820 으로 기본값 변경.
           캐치박스는 생활형 데스크탑 유틸이므로 첫 실행 창을 작게.
         """
-        DEFAULT_W_L, DEFAULT_H_L = 1280, 820   # 논리 픽셀
+        DEFAULT_W_L, DEFAULT_H_L = 1340, 820   # 논리 픽셀 (🔵 2026-06-19 가로 +60 누적: 1280→1340)
         try:
             sc = _get_dpi_scale() or 1.0
 

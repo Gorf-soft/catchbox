@@ -61,24 +61,29 @@ async function _pickFolder() {
 export const importView = {
   async mount(container, state, params = {}) {
     _navActive("import");
-    // 🔵 2026-06-07: 가져오기 메뉴 = 항상 텔레그램식 QR 화면. 첫 사용자 온보딩도 동일(옛 ivh- 히어로 폐기).
+    // 🔵 2026-06-19 ＋추가 = 폰QR / 폴더열기 / 드래그앤드롭 _3옵션 동등 카드_ (PC 사용자도 폴더·드롭 즉시 인지).
     container.innerHTML = `
       <div class="iv-root">
-        <div class="iv-tg">
-          <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
-          <h2 class="iv-tg-title">폰 사진을 PC로 가져오기</h2>
-          <p class="iv-tg-sub">같은 Wi-Fi에서 원본 그대로 빠르게 · 앱·로그인 없음</p>
-          <ol class="iv-steps">
-            <li><span class="iv-step-n">1</span><span class="iv-step-t">폰에서 카메라를 열어주세요</span></li>
-            <li><span class="iv-step-n">2</span><span class="iv-step-t">같은 Wi-Fi에서 위 QR 코드를 스캔하세요</span></li>
-            <li><span class="iv-step-n">3</span><span class="iv-step-t">폰에서 가져올 사진 폴더를 선택하세요</span></li>
-          </ol>
-          <div style="opacity:.55;font-size:13px;text-align:center;margin:18px 0 10px">— 또는 내 컴퓨터·외장하드에서 —</div>
-          <div class="iv-folder-links" role="button" tabindex="0">
-            <span class="iv-folder-lead">📁 폴더·외장하드 추가</span>
-            <span class="iv-folder-link">PC·외장하드·노트북 사진을 복사 없이 그 자리에서 감상 — 클릭해 폴더 선택</span>
-          </div>
-          <div style="opacity:.45;font-size:12px;text-align:center;margin-top:10px">또는 파일을 창 아무 곳에나 드래그 앤 드롭</div>
+        <div class="iv-head">
+          <h2 class="iv-h">＋ 추가</h2>
+          <p class="iv-sub">사진·파일을 캐치박스로 — 원본 그대로, 복사 없이. 원하는 방법을 고르세요.</p>
+        </div>
+        <div class="iv-cards">
+          <section class="iv-card iv-card-phone">
+            <div class="iv-card-h"><span class="iv-card-ico">📱</span><span class="iv-card-t">폰에서 가져오기</span></div>
+            <div class="iv-qrbox"><img class="iv-qr-img" alt="QR"></div>
+            <p class="iv-card-d">같은 Wi-Fi에서 폰 카메라로 QR 스캔<br>앱·로그인 없이 원본 그대로 빠르게</p>
+          </section>
+          <section class="iv-card iv-card-folder" role="button" tabindex="0" aria-label="폴더·외장하드 열기">
+            <div class="iv-card-h"><span class="iv-card-ico">📁</span><span class="iv-card-t">폴더·외장하드 열기</span></div>
+            <div class="iv-card-cta">클릭해서 폴더 선택</div>
+            <p class="iv-card-d">PC·외장하드·노트북 사진을<br>복사 없이 그 자리에서 바로 감상</p>
+          </section>
+          <section class="iv-card iv-card-drop">
+            <div class="iv-card-h"><span class="iv-card-ico">🖱️</span><span class="iv-card-t">드래그 앤 드롭</span></div>
+            <div class="iv-card-dropzone">파일을 여기로 끌어다 놓기</div>
+            <p class="iv-card-d">창 아무 곳에나 끌어다 놓으면<br>바로 캐치박스에 들어와요</p>
+          </section>
         </div>
       </div>`;
 
@@ -107,10 +112,10 @@ export const importView = {
       }
     })();
 
-    const folderLinks = container.querySelector(".iv-folder-links");
-    if (folderLinks) {
-      folderLinks.addEventListener("click", _pickFolder);
-      folderLinks.addEventListener("keydown", (e) => {
+    const folderCard = container.querySelector(".iv-card-folder");
+    if (folderCard) {
+      folderCard.addEventListener("click", _pickFolder);
+      folderCard.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); _pickFolder(); }
       });
     }

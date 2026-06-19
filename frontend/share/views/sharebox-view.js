@@ -137,11 +137,10 @@ async function _render() {
 
   _container.innerHTML = `
     <div class="sb-view">
-      <div class="sb-head"><h2 class="sb-title">🔗 공유박스</h2></div>
       <div class="sb-tabs">
         <button class="sb-tab${_tab === "all" ? " on" : ""}" data-tab="all" type="button">모두 ${cnt("all")}</button>
         <button class="sb-tab${_tab === "mine" ? " on" : ""}" data-tab="mine" type="button">내 박스 ${cnt("mine")}</button>
-        <button class="sb-tab${_tab === "pub" ? " on" : ""}" data-tab="pub" type="button">🌐 공유박스 ${cnt("pub")}</button>
+        <button class="sb-tab${_tab === "pub" ? " on" : ""}" data-tab="pub" type="button">공유박스 ${cnt("pub")}</button>
       </div>
       <div class="sb-grid">${cards || `<div class="sb-empty">${emptyMsg}</div>`}</div>
     </div>`;

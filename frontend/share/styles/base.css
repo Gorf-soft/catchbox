@@ -2,6 +2,15 @@
  * styles/base.css — 공통 토큰 + reset + header/action bar.
  */
 
+/* 🔵 2026-06-19 Pretendard 번들 (오프라인) — 한글·라틴 모두 또렷. Variable 1파일로 전 weight 커버. */
+@font-face {
+  font-family: "Pretendard";
+  src: url("/static/share/fonts/PretendardVariable.woff2") format("woff2-variations");
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   /* Fix 2026-05-29 사용자 명시: "뒷배경 구글포토 처럼 블랙으로" */
   --cb-bg: #000;          /* 옛 #0F172A 폐기 — 격자/풀스크린 검정 */
@@ -33,8 +42,8 @@ html, body {
   overflow-y: auto;
 }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo",
-               "Pretendard", "Malgun Gothic", sans-serif;
+  font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI",
+               "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   letter-spacing: -0.2px;
   -webkit-tap-highlight-color: transparent;
 }
