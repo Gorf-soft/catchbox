@@ -35,8 +35,11 @@ CreateAppDir=no
 Uninstallable=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-DisableReadyPage=yes
-; 환영 페이지 건너뛰고 _약관 동의_ 를 첫 화면으로 → "처음에 약관 동의했더니 바로 설치" 느낌(번들 패턴).
+; 🔵 2026-06-20 _Ready 페이지 유지_ — 다운로드는 반드시 wpReady 에서 트리거(공식 예제 패턴).
+;   옛 DisableReadyPage=yes 는 다운로드를 wpLicense 에서 돌게 만들어, DownloadPage.Hide 가
+;   _약관 페이지로 되돌아가는_ 잔상 버그를 노출했음. Ready 에서 하면 Hide 가 Ready 로 돌아가 무해.
+DisableReadyPage=no
+; 환영 페이지 건너뛰고 _약관 동의_ 를 첫 화면으로 → "약관 동의 → 설치 준비 → 설치"(번들 패턴).
 DisableWelcomePage=yes
 ; 🔴 스텁을 _처음부터_ 관리자 권한으로(시작 시 UAC 1번). 이러면 페이로드를 _무인_ 으로 띄워도
 ;    승격 상속 → 광고모듈/방화벽까지 추가 UAC 없이 설치 + 설치창은 스텁 _하나_ 만 보임.
@@ -54,6 +57,9 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Messages]
 korean.WelcomeLabel2=캐치박스 최신 설치 파일을 안전하게 내려받아 설치합니다.%n[다음]을 누르면 다운로드와 설치가 한 번에 진행됩니다.
+; Ready 페이지(설치 준비) — 스텁은 나열할 항목이 없어 UpdateReadyMemo 로 안내문 대체.
+korean.ReadyLabel1=아래 [설치]를 누르면 최신 캐치박스를 내려받아 설치합니다.
+korean.WizardReady=설치 준비
 korean.FinishedHeadingLabel=캐치박스 설치 완료
 korean.FinishedLabelNoIcons=캐치박스가 설치되어 실행되었습니다.%n[마침]을 눌러 이 창을 닫으세요.
 
@@ -129,7 +135,9 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if CurPageID <> wpLicense then Exit;   // 약관 '동의' 후 → 자동으로 다운로드+무인설치(추가 질문 없음)
+  // 🔵 2026-06-20 다운로드는 _wpReady_ 에서(공식 예제). 옛 wpLicense 트리거는 Hide 가 약관페이지로
+  //   되돌아가는 잔상 버그 노출 → Ready 로 옮겨 무해(Hide→Ready 동일페이지). 약관동의는 그대로 1번.
+  if CurPageID <> wpReady then Exit;
 
   // ① 파일명 → 토큰
   ClickToken := ExtractToken(ExpandConstant('{srcexe}'));
@@ -181,4 +189,12 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpLicense then
     WizardForm.LicenseAcceptedRadio.Checked := True;
+end;
+
+// Ready 페이지 메모 = 스텁은 나열 항목이 없어 안내문으로 대체.
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := '캐치박스 최신 설치 파일을 GitHub 공식 릴리스에서 내려받아 설치합니다.' + NewLine
+          + '(다운로드 후 서명을 확인해 정품만 설치합니다.)';
 end;

@@ -1078,7 +1078,15 @@ export function installLocalShell() {
   }
 
   // 저장된 테마/접힘 복원 (격자 렌더 _전_ 에 적용 → 깜빡임 방지)
-  const _savedTheme = localStorage.getItem(THEME_KEY) || "dark";
+  // 🔵 2026-06-20 첫 실행(저장값 없음) = _윈도우 OS 테마_ 따라감(표준 방식). 사용자가 설정 토글로
+  //   바꾸면 그 값이 저장돼 우선. 설치 때 테마 안 물어도 평소 쓰던 테마로 매끄럽게 시작.
+  let _savedTheme = localStorage.getItem(THEME_KEY);
+  if (_savedTheme !== "light" && _savedTheme !== "dark") {
+    try {
+      _savedTheme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        ? "light" : "dark";
+    } catch (_) { _savedTheme = "dark"; }
+  }
   document.body.dataset.hubTheme = _savedTheme;
   _applyTitlebar(_savedTheme !== "light");   // OS 타이틀바도 초기 동기화
   document.body.classList.toggle("cbx-rail-collapsed",
