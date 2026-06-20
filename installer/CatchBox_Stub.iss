@@ -35,11 +35,12 @@ CreateAppDir=no
 Uninstallable=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-; 🔵 2026-06-20 _Ready 페이지 유지_ — 다운로드는 반드시 wpReady 에서 트리거(공식 예제 패턴).
-;   옛 DisableReadyPage=yes 는 다운로드를 wpLicense 에서 돌게 만들어, DownloadPage.Hide 가
-;   _약관 페이지로 되돌아가는_ 잔상 버그를 노출했음. Ready 에서 하면 Hide 가 Ready 로 돌아가 무해.
-DisableReadyPage=no
-; 환영 페이지 건너뛰고 _약관 동의_ 를 첫 화면으로 → "약관 동의 → 설치 준비 → 설치"(번들 패턴).
+DisableReadyPage=yes
+; 🔵 2026-06-20 _Ready 페이지 제거 + 다운로드를 설치단계(ssInstall)에서_ 실행. 마법사 _페이지 이동_ 이
+;   없어 '약관 페이지로 되돌아감'·'다운로드 또 물어봄' 같은 재트리거 버그가 원천 차단됨.
+;   흐름: 약관 동의 → [다음] → 설치(다운로드+서명검증+무인설치) → 완료. (CreateDownloadPage 의
+;   Show/Hide 페이지 방식이 버그의 원인이라 _DownloadTemporaryFile_ + 진행페이지로 교체.)
+; 환영 페이지 건너뛰고 _약관 동의_ 를 첫 화면으로(번들 패턴).
 DisableWelcomePage=yes
 ; 🔴 스텁을 _처음부터_ 관리자 권한으로(시작 시 UAC 1번). 이러면 페이로드를 _무인_ 으로 띄워도
 ;    승격 상속 → 광고모듈/방화벽까지 추가 UAC 없이 설치 + 설치창은 스텁 _하나_ 만 보임.
@@ -57,9 +58,6 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Messages]
 korean.WelcomeLabel2=캐치박스 최신 설치 파일을 안전하게 내려받아 설치합니다.%n[다음]을 누르면 다운로드와 설치가 한 번에 진행됩니다.
-; Ready 페이지(설치 준비) — 스텁은 나열할 항목이 없어 UpdateReadyMemo 로 안내문 대체.
-korean.ReadyLabel1=아래 [설치]를 누르면 최신 캐치박스를 내려받아 설치합니다.
-korean.WizardReady=설치 준비
 korean.FinishedHeadingLabel=캐치박스 설치 완료
 korean.FinishedLabelNoIcons=캐치박스가 설치되어 실행되었습니다.%n[마침]을 눌러 이 창을 닫으세요.
 
@@ -74,7 +72,7 @@ Filename: "{tmp}\CatchBox_payload.exe"; Parameters: "/VERYSILENT /SUPPRESSMSGBOX
 
 [Code]
 var
-  DownloadPage: TDownloadWizardPage;
+  DownloadProgressPage: TOutputProgressWizardPage;
   PayloadPath: String;
   ClickToken: String;
 
@@ -122,52 +120,60 @@ begin
     Result := (RC = 0);
 end;
 
+// 다운로드 진행률 → 진행 페이지 게이지 갱신. (취소 미사용 → 항상 계속)
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
 begin
-  Result := True;   // 계속
+  if ProgressMax > 0 then
+    DownloadProgressPage.SetProgress(Progress, ProgressMax);
+  Result := True;
 end;
 
 procedure InitializeWizard;
 begin
-  DownloadPage := CreateDownloadPage('캐치박스 내려받는 중', '최신 설치 파일을 안전하게 받고 있습니다…', @OnDownloadProgress);
+  DownloadProgressPage := CreateOutputProgressPage('캐치박스 설치', '최신 설치 파일을 안전하게 받아 설치하고 있습니다…');
 end;
 
-function NextButtonClick(CurPageID: Integer): Boolean;
+// 🔵 2026-06-20 다운로드+서명검증+토큰을 _설치 단계(ssInstall)_ 에서 일괄 처리.
+//   마법사 _페이지 이동이 전혀 없음_ → '약관으로 되돌아감'·'다운로드 또 물어봄' 재트리거 버그 원천 차단.
+//   흐름: 약관 동의 → [다음] → (여기서) 다운로드→검증→토큰 → [Run] 무인 설치 → 완료.
+procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  Result := True;
-  // 🔵 2026-06-20 다운로드는 _wpReady_ 에서(공식 예제). 옛 wpLicense 트리거는 Hide 가 약관페이지로
-  //   되돌아가는 잔상 버그 노출 → Ready 로 옮겨 무해(Hide→Ready 동일페이지). 약관동의는 그대로 1번.
-  if CurPageID <> wpReady then Exit;
+  if CurStep <> ssInstall then Exit;
 
-  // ① 파일명 → 토큰
+  // ① 파일명 → 키워드 귀속 토큰
   ClickToken := ExtractToken(ExpandConstant('{srcexe}'));
 
-  // ② GitHub 페이로드 다운로드(진행바)
-  DownloadPage.Clear;
-  DownloadPage.Add('{#PayloadUrl}', 'CatchBox_payload.exe', '');   // SHA256 미고정(릴리스마다 다름) → ③ 서명검증으로 대체
-  DownloadPage.Show;
+  // ② GitHub 페이로드 다운로드 (페이지 전환 없이 진행페이지 게이지로 표시)
+  DownloadProgressPage.Show;
   try
+    DownloadProgressPage.SetText('최신 설치 파일을 내려받는 중…', '');
     try
-      DownloadPage.Download;
+      DownloadTemporaryFile('{#PayloadUrl}', 'CatchBox_payload.exe', '', @OnDownloadProgress);
       PayloadPath := ExpandConstant('{tmp}\CatchBox_payload.exe');
     except
-      Result := False;
+      DownloadProgressPage.Hide;
       MsgBox('설치 파일을 내려받지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
              + #13#10 + GetExceptionMessage, mbCriticalError, MB_OK);
-      Exit;
+      Abort;   // 설치 중단(스텁은 설치물 없음 → 롤백 불필요)
+    end;
+
+    // ③ 🔑 서명 검증 — 정품 CatchBox 서명이 아니면 중단(드로퍼 회피)
+    DownloadProgressPage.SetText('설치 파일을 확인하는 중…', '');
+    if not VerifyPayloadSignature(PayloadPath) then
+    begin
+      DownloadProgressPage.Hide;
+      MsgBox('내려받은 설치 파일의 서명을 확인할 수 없어 설치를 중단합니다.'
+             + #13#10 + '안전을 위해 공식 사이트에서 다시 받아 주세요.', mbCriticalError, MB_OK);
+      Abort;
     end;
   finally
-    DownloadPage.Hide;
+    DownloadProgressPage.Hide;
   end;
 
-  // ③ 🔑 서명 검증 — 정품 CatchBox 서명이 아니면 중단(드로퍼 회피)
-  if not VerifyPayloadSignature(PayloadPath) then
-  begin
-    Result := False;
-    MsgBox('내려받은 설치 파일의 서명을 확인할 수 없어 설치를 중단합니다.'
-           + #13#10 + '안전을 위해 공식 사이트에서 다시 받아 주세요.', mbCriticalError, MB_OK);
-    Exit;
-  end;
+  // ④ 키워드 귀속 토큰 기록 (앱이 first_run 때 HKCU\Software\CatchBox\ClickToken 읽음).
+  //    [Run](페이로드 무인 설치)은 이 직후 실행되므로 토큰이 먼저 박힘.
+  if ClickToken <> '' then
+    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\CatchBox', 'ClickToken', ClickToken);
 end;
 
 // [Run] 가드 — 다운로드+서명검증 통과해 페이로드가 준비됐을 때만 설치 실행.
@@ -176,25 +182,9 @@ begin
   Result := (PayloadPath <> '') and FileExists(PayloadPath);
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  // ④ 키워드 귀속 토큰 기록 (앱이 first_run 때 HKCU\Software\CatchBox\ClickToken 읽음).
-  //    [Run](페이로드 무인 설치)은 이 직후 실행되므로 토큰이 먼저 박힘.
-  if (CurStep = ssInstall) and (ClickToken <> '') then
-    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\CatchBox', 'ClickToken', ClickToken);
-end;
-
 // 약관 페이지 진입 시 '동의합니다'를 기본 선택(사용자는 [다음]만 누르면 됨).
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpLicense then
     WizardForm.LicenseAcceptedRadio.Checked := True;
-end;
-
-// Ready 페이지 메모 = 스텁은 나열 항목이 없어 안내문으로 대체.
-function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
-  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
-begin
-  Result := '캐치박스 최신 설치 파일을 GitHub 공식 릴리스에서 내려받아 설치합니다.' + NewLine
-          + '(다운로드 후 서명을 확인해 정품만 설치합니다.)';
 end;
