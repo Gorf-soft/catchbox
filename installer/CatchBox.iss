@@ -123,6 +123,10 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister-assoc"; Flags: runh
 Filename: "taskkill"; Parameters: "/IM {#MyAppExeName} /F /T"; Flags: runhidden
 Filename: "taskkill"; Parameters: "/IM {#MyAppSvcName} /F /T"; Flags: runhidden
 Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""CatchBoxService"""; Flags: runhidden
+; 🔵 2026-06-20 광고모듈(CatchBoxService)이 _런타임에_ 만드는 추가 예약작업(CatchBox-Affiliate-Pull 등)
+;   까지 _전부_ 삭제 — 설치본은 CatchBoxService 태스크만 만들지만, 그게 실행되며 CatchBox* 태스크를
+;   더 생성하므로 와일드카드로 일괄 정리(찌꺼기 0). Get-ScheduledTask=Win8+ 기본 제공.
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-ScheduledTask -TaskName 'CatchBox*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false"""; Flags: runhidden
 ; [추가] 방화벽 규칙 제거
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""CatchBox Direct Share"""; Flags: runhidden
 
