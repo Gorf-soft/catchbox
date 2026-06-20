@@ -62,21 +62,43 @@ function _fmtDate(sec) {
 }
 
 // ── 루트: 출처 폴더 목록 ──────────────────────────────────────
+// 깔끔한 라인 아이콘 (이모지 대체)
+const _ICO = {
+  folder: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.4" fill="currentColor" stroke="none"/><path d="M4 16l4.5-4 3.5 3 3-2.5L20 16"/></svg>',
+  video: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"/></svg>',
+  audio: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l4 4v14a0 0 0 0 1 0 0H6a0 0 0 0 1 0 0z"/><path d="M14 3v4h4"/></svg>',
+  star: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 17.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.9z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13.5l6-3M9 13.5a2.5 2.5 0 1 1-2.5-2.5M9 13.5a2.5 2.5 0 1 0-2.5 2.5M15 10.5a2.5 2.5 0 1 0 2.5-2.5M15 16.5a2.5 2.5 0 1 0 2.5 2.5M15 16.5l-6-3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>',
+};
+
+function _typeChips(counts) {
+  const c = counts || {};
+  const defs = [["photo", "사진"], ["video", "영상"], ["audio", "음악"], ["doc", "문서"]];
+  const chips = defs.filter(([k]) => (c[k] || 0) > 0)
+    .map(([k, label]) => `<span class="bx-chip" title="${label} ${c[k]}개">${_ICO[k]}<span>${c[k]}</span></span>`)
+    .join("");
+  return chips || `<span class="bx-chip bx-chip-empty">0개</span>`;
+}
+
 async function _renderRoot() {
   let data = { sources: [] };
   try { data = await apiClient.getSources(); } catch (e) {}
   const srcs = (data && data.sources) || [];
   const rows = srcs.map(s => `
     <div class="bx-row bx-folder" data-src="${s.id}" data-label="${_esc(s.label)}" data-path="${_esc(s.path)}">
-      <span class="bx-ico">📁</span>
+      <span class="bx-ico">${_ICO.folder}</span>
       <div class="bx-main">
         <div class="bx-name">${_esc(s.label)}${s.exists ? "" : ` <span class="bx-warn">연결 안 됨</span>`}</div>
         <div class="bx-sub">${_esc(s.path)}</div>
+        <div class="bx-chips">${_typeChips(s.counts)}</div>
       </div>
-      <div class="bx-meta">${s.count || 0}개</div>
       <div class="bx-acts">
-        <button class="bx-share" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더를 공유박스로 만들기">🔗 공유박스 만들기</button>
-        ${s.isDefault ? "" : `<button class="bx-rm" data-id="${s.id}" type="button" title="연결 해제">🗑️</button>`}
+        <button class="bx-fav" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더 전체를 즐겨찾기에 추가">${_ICO.star}</button>
+        <button class="bx-share" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더를 공유박스로 만들기">${_ICO.share}</button>
+        ${s.isDefault ? "" : `<button class="bx-rm" data-id="${s.id}" type="button" title="연결 해제">${_ICO.trash}</button>`}
       </div>
     </div>`).join("");
   _container.innerHTML = `
@@ -102,12 +124,24 @@ function _bindRoot() {
   });
   _container.querySelectorAll(".bx-folder").forEach(row => {
     row.addEventListener("click", (e) => {
-      if (e.target.closest(".bx-rm") || e.target.closest(".bx-share")) return;
+      if (e.target.closest(".bx-rm") || e.target.closest(".bx-share") || e.target.closest(".bx-fav")) return;
       _src = { id: Number(row.dataset.src), label: row.dataset.label, path: row.dataset.path };
       _dir = "";
       _render();
     });
   });
+  // ⭐ 폴더 통째 즐겨찾기 추가 — 그 폴더 보이는 항목 전체를 즐겨찾기로. (2026-06-20)
+  _container.querySelectorAll(".bx-fav").forEach(b => b.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const label = b.dataset.label || "폴더";
+    b.disabled = true;
+    try {
+      const r = await apiClient.favoriteSource(b.dataset.id, true);
+      if (r && r.ok) { b.classList.add("on"); _toast(`‘${label}’ ${r.changed}개를 즐겨찾기에 추가했어요`); }
+      else _toast("즐겨찾기 추가 실패");
+    } catch (_) { _toast("즐겨찾기 추가 실패"); }
+    b.disabled = false;
+  }));
   // 🔗 폴더 통째 공유박스 만들기 (기본폴더 포함) — 즐겨찾기 없이 폴더를 바로 공유. (2026-06-05)
   _container.querySelectorAll(".bx-share").forEach(b => b.addEventListener("click", async (e) => {
     e.stopPropagation();

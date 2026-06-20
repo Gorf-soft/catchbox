@@ -154,6 +154,29 @@
 }
 .fs-photo[hidden] { display: none; }
 
+/* 🩹 손상/열 수 없는 사진 안내 오버레이 (깨진 X박스 대신) */
+.fs-broken {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px;
+  color: rgba(255, 255, 255, 0.82);
+  pointer-events: none;
+}
+.fs-broken[hidden] { display: none; }
+.fs-broken svg { opacity: 0.55; margin-bottom: 4px; }
+.fs-broken-title { font-size: 17px; font-weight: 600; }
+.fs-broken-sub { font-size: 13px; opacity: 0.7; max-width: 320px; line-height: 1.5; }
+.fs-broken-name {
+  font-size: 12px; opacity: 0.5; margin-top: 4px;
+  max-width: 360px; word-break: break-all;
+}
+
 /* 영상 — viewport 전체 안에서 contain. */
 .fs-video {
   width: 100%;

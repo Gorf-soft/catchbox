@@ -235,6 +235,30 @@
   opacity: 0.4;
 }
 
+/* 🩹 손상/열 수 없는 사진 — 빈칸 대신 안내 카드 (원본은 보존) */
+.gv-cell.gv-broken {
+  background: var(--gv-cell-bg, #0B1424);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed rgba(127, 127, 127, 0.35);
+}
+.gv-cell.gv-broken .gv-broken-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--cb-sub, #8A93A6);
+  padding: 8px;
+  text-align: center;
+  pointer-events: none;
+}
+.gv-cell.gv-broken .gv-broken-label {
+  font-size: 11px;
+  line-height: 1.25;
+  opacity: 0.85;
+}
+
 /* 영상 — 우상단 ▶ 배지 + 우하단 길이 */
 .gv-cell.is-video::after {
   /* 영상 살짝 어둡게 (텍스트 가독성) */

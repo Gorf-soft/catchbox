@@ -361,9 +361,14 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float, low_priori
     """
     if dst.is_file() and dst.stat().st_size > 0:
         return True
-    # Fix #1: tmp 이름이 _.webp_ 로 끝나야 ffmpeg 가 포맷 인식
+    # 🔴 2026-06-20: 출력 포맷 = dst 확장자로 추론. .jpg→mjpeg(허브 영상 포스터·빠름·범용),
+    #   그 외(.webp)→libwebp(게스트/박스 기존). tmp 도 같은 확장자라야 ffmpeg 가 포맷 인식.
+    is_jpg = dst.suffix.lower() in (".jpg", ".jpeg")
     import uuid as _uuid
-    tmp = dst.with_name(dst.name + f".{_uuid.uuid4().hex[:8]}.tmp.webp")
+    fmt_ext = "jpg" if is_jpg else "webp"
+    tmp = dst.with_name(dst.name + f".{_uuid.uuid4().hex[:8]}.tmp.{fmt_ext}")
+    enc = (["-c:v", "mjpeg", "-q:v", "3", "-f", "mjpeg"] if is_jpg
+           else ["-c:v", "libwebp", "-quality", "85", "-f", "webp"])
     cmd = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-threads", "2",                              # 🔴 2026-06-18 코어 점유 제한(PC 양보)
@@ -373,8 +378,7 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float, low_priori
         "-an", "-sn", "-dn",                          # audio/sub/data 제거
         "-frames:v", "1",
         "-vf", "scale=640:-2:flags=lanczos",          # Fix #2: 짝수 높이 + lanczos
-        "-c:v", "libwebp", "-quality", "85",
-        "-f", "webp",                                 # Fix #3: 포맷 명시
+        *enc,
         str(tmp),
     ]
     try:

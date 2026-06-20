@@ -271,7 +271,12 @@ function _monthLabel(tsSec) {
 //   (최근=추가순이라 연속 프레임이 리스트상 인접하지 않음 → 묶지 않음).
 const _BURST_GAP_SEC = 1.2;   // 인접 프레임 촬영시각 간격 임계(초). EXIF=초 해상도라 보통 0~1.
 const _BURST_MIN = 4;         // 최소 묶음 장수(이하면 그냥 개별 표시).
+// 🔴 2026-06-20 출시 결정: 버스트 묶기 _비활성_. 정확도가 낮고(EXIF 초해상도 한계) 묶인 멤버가
+//   다음/이전 네비에서 빠져 "사진을 덜 불러왔나?" 불신을 유발(사용자). 모든 사진을 빠짐없이
+//   1장=1셀로 보여주는 게 v1 신뢰에 우선. 코드는 보존 → 출시 후 정확도 개선 시 재활성.
+const _BURST_ENABLED = false;
 function _groupBursts(list, mode) {
+  if (!_BURST_ENABLED) return list;   // ⏸ 출시 동안 OFF (모든 사진 개별 표시 + 네비 포함)
   if (mode !== "taken" || !Array.isArray(list) || list.length < _BURST_MIN) return list;
   const out = [];
   let i = 0;
@@ -302,10 +307,13 @@ function _groupBursts(list, mode) {
 
 // 한 셀 HTML — _appendCells / prependItems 공용.
 function _cellHtml(p, token, key, selected, selectMode) {
-  const thumbUrl = p.type === "video"
-    ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
-    : apiClient.getThumbUrl(token, key, p.path, 800);
-  return thumbGridCell.render({ photo: p, thumbUrl, selected, selectMode, burstCount: (p._burst ? p._burst.length : 0) });
+  // 🩹 손상 사진 = 썸네일 없음(빈칸) → placeholder. thumbUrl 비워 셀이 placeholder 렌더.
+  const thumbUrl = p.broken
+    ? null
+    : (p.type === "video"
+        ? apiClient.getVideoSpriteUrl(token, key, p.path, 0)
+        : apiClient.getThumbUrl(token, key, p.path, 800));
+  return thumbGridCell.render({ photo: p, thumbUrl, selected, selectMode, broken: !!p.broken, burstCount: (p._burst ? p._burst.length : 0) });
 }
 // 컨테이너(.gv-grid) 안의 모든 날짜 섹션 격자 재배치 (리사이즈/복원).
 function _relayoutAll(gridEl) {

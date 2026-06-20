@@ -23,6 +23,17 @@ logger = logging.getLogger("catchbox.thumb")
 
 # 단일 실행 — 부팅/rescan/도착 후 여러 번 호출돼도 _하나만_ 돌게.
 _THUMB_PREWARM_LOCK = threading.Lock()
+
+# 🔴 2026-06-20 작은 썸네일 _최우선_: which="thumb" 패스가 도는 동안엔 프리뷰 eager 굽기(_kick_preview_bake)
+#   를 보류 → 작은 썸이 _전부_ 깔린 뒤 프리뷰가 따라옴. 외장하드 분리해도 작은 썸은 빠짐없이 있어 누락0.
+#   (사용자: "작은 썸 미완인데 프리뷰만 늘면 외장하드 뽑을 때 누락 사진 생긴다 → 작은 썸 최우선")
+_SMALL_THUMB_PASS_ACTIVE = 0
+_SMALL_THUMB_FLAG_LOCK = threading.Lock()
+
+
+def small_thumb_pass_active() -> bool:
+    """which='thumb'(작은 썸네일 전체) 패스가 현재 돌고 있는가. _kick_preview_bake 게이트용."""
+    return _SMALL_THUMB_PASS_ACTIVE > 0
 # 🔴 2026-06-18 영상 포스터 ffmpeg 동시성 캡(=1) — 워커 여러 개여도 영상 ffmpeg 은 _딱 1개_.
 #   2개는 느린 노트북에서 PC 가 불남(사용자 실측). 각 ffmpeg 은 짧은 subprocess 라 끝나면 메모리 즉시 반환.
 #   이미지 PIL 썸네일은 풀워커 유지(빠름). 클립 인코딩도 run_preview_pregen 에서 별도 직렬(=1).
@@ -71,6 +82,11 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
     if not _THUMB_PREWARM_LOCK.acquire(blocking=False):
         logger.debug("[thumb] prewarm already running — skip duplicate")
         return 0
+    # 🔴 작은 썸네일 패스 진행 표시 → 그 동안 프리뷰 eager 굽기 보류(작은 썸 최우선).
+    global _SMALL_THUMB_PASS_ACTIVE
+    if which == "thumb":
+        with _SMALL_THUMB_FLAG_LOCK:
+            _SMALL_THUMB_PASS_ACTIVE += 1
     try:
         total = 0
         for _ in range(64):   # 무한루프 안전망(드라이브를 64번 갈아끼울 일은 없음)
@@ -95,6 +111,9 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
             bg_progress.clear(_pk)    # 모든 종료 경로에서 진행률 정리(패스별 키)
         except Exception:
             pass
+        if which == "thumb":
+            with _SMALL_THUMB_FLAG_LOCK:
+                _SMALL_THUMB_PASS_ACTIVE = max(0, _SMALL_THUMB_PASS_ACTIVE - 1)
         _THUMB_PREWARM_LOCK.release()
 
 
@@ -185,7 +204,9 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                              restart_check=None, which="thumb") -> int:
     cache_dir = Path(data_dir) / "hub_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    from backend.api_share import _generate_thumb_and_preview, _thumb_webp_path
+    for _sub in ("thumb", "preview", "video"):   # 레이아웃 v2 서브폴더(개수=내 사진 검증)
+        (cache_dir / _sub).mkdir(exist_ok=True)
+    from backend.api_share import _generate_thumb_and_preview
     # 진행률 키(패스별 분리) — thumb=사진 작은썸 / preview=사진 2048 / vthumb=영상 포스터(ffmpeg)
     pkey = {"preview": "preview", "vthumb": "vthumb"}.get(which, "thumb")
 
@@ -250,16 +271,14 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         return _ff["path"]
 
     def _paths(it):
-        """(thumb_path, preview_path|None) — 사진=둘, 영상=poster만(preview None)."""
+        """(thumb_path, preview_path|None) — 사진=둘, 영상=poster만(preview None). 레이아웃 v2 서브폴더."""
         iid = it["id"]
         if it.get("type") == "video":
-            return (cache_dir / f"{iid}.poster.webp", None)
+            return (cache_dir / "video" / f"{iid}.poster.jpg", None)   # 영상 포스터 JPG
         ext = (it.get("ext") or Path(it["path"]).suffix or "").lower().lstrip(".")
         ll = ".ll" if ext == "png" else ""
-        tp = _thumb_webp_path(cache_dir / f"{iid}.jpg")
-        if ext == "png":
-            tp = tp.with_name(tp.stem + ".ll" + tp.suffix)
-        return (tp, cache_dir / f"{iid}.pv2048{ll}.jpg")
+        tp = cache_dir / "thumb" / f"{iid}{ll}.jpg"
+        return (tp, cache_dir / "preview" / f"{iid}.pv2048{ll}.jpg")
 
     def _cached(p):
         return bool(p) and p.is_file() and p.stat().st_size > 0

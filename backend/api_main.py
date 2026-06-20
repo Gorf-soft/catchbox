@@ -48,17 +48,45 @@ def _get_index(request: Request):
     return idx
 
 
+_CACHE_INITED: set = set()   # data_dir별 1회 init(서브폴더 생성 + 레이아웃 마이그레이션)
+
+
 def _hub_cache_dir(request: Request) -> Path:
-    """썸네일 캐시 디렉토리 — 게스트 share_cache 와 _분리_ (data/hub_cache)."""
+    """썸네일 캐시 디렉토리 — 게스트 share_cache 와 _분리_ (data/hub_cache).
+    🔴 2026-06-20 레이아웃 v2: 종류별 서브폴더 분리(개수=내 사진 보이나 검증 + 압축본 찾기).
+      thumb/   = 작은 썸네일(사진 격자, {id}.jpg) → 개수=사진 수
+      preview/ = 큰 썸네일(2048 프리뷰, {id}.pv2048.jpg)
+      video/   = 영상 포스터({id}.poster.jpg, JPG)
+      (HEIC변환·음악아트·실험·영상클립[videos/]은 기존 위치 유지)"""
     state = request.app.state.app_state
     d = Path(state.data_dir) / "hub_cache"
-    d.mkdir(parents=True, exist_ok=True)
+    if str(d) not in _CACHE_INITED:
+        d.mkdir(parents=True, exist_ok=True)
+        for sub in ("thumb", "preview", "video"):
+            (d / sub).mkdir(exist_ok=True)
+        _CACHE_INITED.add(str(d))
     return d
+
+
+# ── 종류별 캐시 경로 (레이아웃 v2) ──────────────────────────────
+def _thumb_path(cd: Path, iid, lossless: bool = False) -> Path:
+    """작은 썸네일(사진 격자). thumb/{id}.jpg (PNG=.ll)."""
+    return cd / "thumb" / f"{iid}{'.ll' if lossless else ''}.jpg"
+
+
+def _preview_path(cd: Path, iid, lossless: bool = False) -> Path:
+    """큰 썸네일(2048 프리뷰). preview/{id}.pv2048.jpg."""
+    return cd / "preview" / f"{iid}.pv2048{'.ll' if lossless else ''}.jpg"
+
+
+def _video_poster_path(cd: Path, iid) -> Path:
+    """영상 포스터(JPG). video/{id}.poster.jpg."""
+    return cd / "video" / f"{iid}.poster.jpg"
 
 
 import re as _re
 _CACHE_GRID_RE = _re.compile(r"^(\d+)(?:\.ll)?\.jpg$")     # 격자 썸네일(사진): {id}.jpg / {id}.ll.jpg (2026-06-17 JPG 전환)
-_CACHE_POSTER_RE = _re.compile(r"^(\d+)\.poster\.webp$")    # 영상 포스터: {id}.poster.webp
+_CACHE_POSTER_RE = _re.compile(r"^(\d+)\.poster\.jpg$")    # 영상 포스터: video/{id}.poster.jpg (레이아웃 v2)
 
 
 def _disconnected_render_filter(idx, cache_dir: Path):
@@ -83,14 +111,17 @@ def _disconnected_render_filter(idx, cache_dir: Path):
         return None
     import os as _os
     cached = set()
-    try:
-        with _os.scandir(cache_dir) as it:
-            for e in it:
-                m = _CACHE_GRID_RE.match(e.name) or _CACHE_POSTER_RE.match(e.name)
-                if m:
-                    cached.add(m.group(1))
-    except Exception:
-        pass
+    # 레이아웃 v2: 작은썸 = thumb/{id}.jpg, 영상 포스터 = video/{id}.poster.jpg.
+    #   분리돼도 _작은썸/포스터 캐시가 있으면_ 격자에 보임(원본 위치 알려주기 — 사용자 외장하드 찾기).
+    for sub, rex in (("thumb", _CACHE_GRID_RE), ("video", _CACHE_POSTER_RE)):
+        try:
+            with _os.scandir(cache_dir / sub) as it:
+                for e in it:
+                    m = rex.match(e.name)
+                    if m:
+                        cached.add(m.group(1))
+        except Exception:
+            pass
     return (disc, cached)
 
 
@@ -121,6 +152,17 @@ def _needs_transcode(it: dict):
     return vc not in _NATIVE_VIDEO_CODECS
 
 
+def _is_broken_photo(it: dict) -> bool:
+    """🩹 2026-06-20: 손상/열 수 없는 사진 판정.
+    type='photo' 인데 EXIF 1회 처리(exif_scanned=1) 후에도 width 가 NULL =
+    PIL 이 디코딩 못 한 것 = 파일 손상(복사 중 에러 등)·비이미지. 격자/풀스크린에서
+    빈칸·깨진 X박스 대신 '손상' placeholder 를 띄우는 신호. width 채워지면(다음 부팅
+    재시도 성공) 자동으로 False → 회복. _원본은 절대 손대지 않음_."""
+    return bool(it.get("type") == "photo"
+                and it.get("width") is None
+                and it.get("exif_scanned"))
+
+
 def _item_to_dict(it: dict) -> dict:
     """DB row → 프론트용 아이템. URL 은 item_id 기반 (path 안 노출).
     ⚠️ id 는 정수 그대로 (프론트 비교 시 타입 통일은 어댑터 책임 — 2026-06-01 버그 교훈).
@@ -141,6 +183,7 @@ def _item_to_dict(it: dict) -> dict:
         "isFavorite": bool(it.get("is_favorite", 0)),
         "sourceId": it.get("source_id"),
         "needsTranscode": _needs_transcode(it),   # True=hevc / False=h264 / None=미상
+        "broken": _is_broken_photo(it),            # 🩹 손상/열 수 없는 사진 → placeholder
         "thumbUrl": f"/api/main/thumb?id={iid}",
         "previewUrl": f"/api/main/thumb?id={iid}&size=preview",
         "streamUrl": f"/api/main/stream?id={iid}",
@@ -393,10 +436,19 @@ _PV_LOCK = threading.Lock()
 
 
 def _kick_preview_bake(cache_dir: Path, it: dict) -> None:
-    """격자 썸네일을 본 사진의 2048 프리뷰가 없으면 백그라운드 1워커로 굽기(논블로킹·dedup)."""
+    """격자 썸네일을 본 사진의 2048 프리뷰가 없으면 백그라운드 1워커로 굽기(논블로킹·dedup).
+    🔴 2026-06-20 작은 썸네일 _최우선_: 작은 썸 전체 패스가 도는 동안엔 프리뷰 eager 굽기 _보류_.
+      작은 썸이 _전부_ 깔린 뒤에만 프리뷰가 따라옴 → 외장하드 분리해도 작은 썸 누락 0(사용자 요청).
+      (프리뷰는 풀스크린 _열 때_ on-demand 로도 생성되니 보류해도 감상 지장 없음.)"""
     try:
         if (it.get("type") != "photo"):
             return
+        try:
+            from backend import thumb_prewarm
+            if thumb_prewarm.small_thumb_pass_active():
+                return   # 작은 썸 굽는 중 → 프리뷰 양보(작은 썸 먼저 다 깔리게)
+        except Exception:
+            pass
         iid = it.get("id")
         with _PV_LOCK:
             if iid in _PV_INFLIGHT:
@@ -407,17 +459,14 @@ def _kick_preview_bake(cache_dir: Path, it: dict) -> None:
 
     def _job():
         try:
-            from backend.api_share import _generate_thumb_and_preview, _thumb_webp_path
+            from backend.api_share import _generate_thumb_and_preview
             abs_path = Path(it["path"])
             if not abs_path.is_file():
                 return
             ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
             lossless = (ext == "png")
-            ll = ".ll" if lossless else ""
-            tp = _thumb_webp_path(cache_dir / f"{iid}.jpg")
-            if lossless:
-                tp = tp.with_name(tp.stem + ".ll" + tp.suffix)
-            pp = cache_dir / f"{iid}.pv2048{ll}.jpg"
+            tp = _thumb_path(cache_dir, iid, lossless)
+            pp = _preview_path(cache_dir, iid, lossless)
             if pp.is_file() and pp.stat().st_size > 0:
                 return   # 이미 있음(prewarm/이전 클릭이 만듦)
             _generate_thumb_and_preview(abs_path, tp, pp, lossless)   # 400 은 이미 있으면 skip, 2048 만 생성
@@ -760,6 +809,10 @@ async def main_photo_skeleton(
         # 🆕 움짤(애니 GIF/WebP) — 있을 때만(드묾) → 배지 + hover 재생용.
         if ("is_animated" in r.keys()) and r["is_animated"]:
             d["anim"] = 1
+        # 🩹 손상 사진(scan 후 width NULL) — 있을 때만 → 격자/풀스크린 placeholder.
+        if r["type"] == "photo" and r["width"] is None and \
+           ("exif_scanned" in r.keys()) and r["exif_scanned"]:
+            d["b"] = 1
         items.append(d)
     return {"ok": True, "items": items, "total": len(items)}
 
@@ -891,9 +944,9 @@ async def main_chat_thumb(request: Request, path: str = Query("")):
             return JSONResponse({"ok": False, "error": "no_ffmpeg"}, status_code=404)
         cache_dir = _hub_cache_dir(request)
         key = hashlib.sha1(str(src).encode("utf-8", "ignore")).hexdigest()[:16]
-        poster = cache_dir / f"chat_{key}.poster.webp"
+        poster = cache_dir / "video" / f"chat_{key}.poster.jpg"   # 영상 포스터 JPG (레이아웃 v2)
         if not poster.is_file():
-            built = await asyncio.to_thread(_build_sprite, ffmpeg, src, poster, 1.0, False)  # on-demand=NORMAL
+            built = await asyncio.to_thread(_build_sprite, ffmpeg, src, poster, 1.0, False)  # on-demand=NORMAL (.jpg→mjpeg)
             if not built or not poster.is_file():
                 return JSONResponse({"ok": False, "error": "poster_failed"}, status_code=404)
         return _serve_thumb_file(poster)
@@ -915,11 +968,11 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     # 🔴 2026-06-16 오프라인 감상: 원본 없어도(외장하드 분리/이동) _캐시된 썸네일/프리뷰_ 있으면 보여줌.
     #   옛 철학 "원본 없으면 404"를 뒤집음 — 외장하드를 PC 사진관처럼 늘 감상(차별점). 캐시도 없을 때만 404.
 
-    # 영상 → 첫 프레임 포스터 (ffmpeg, 1초 지점, WebP). 검증된 _build_sprite 재사용.
+    # 영상 → 첫 프레임 포스터 (ffmpeg, 1초 지점, JPG). 검증된 _build_sprite 재사용.
     if it["type"] == "video":
         try:
             from backend.api_share import _serve_thumb_file
-            poster = cache_dir / f"{iid}.poster.webp"
+            poster = _video_poster_path(cache_dir, iid)   # video/{id}.poster.jpg (레이아웃 v2)
             # 🔴 캐시 히트 (2026-06-09): poster 이미 있으면 _ffmpeg 체크/생성 _전에_ 즉시 서빙.
             #   기존 버그: ① ffmpeg 게이트가 캐시히트보다 앞 → poster 있어도 ffmpeg 못 찾으면 404
             #   ② poster 있어도 무조건 _build_sprite 재생성 → 이미 존재 파일에 실패 → 404.
@@ -954,7 +1007,7 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
         _generate_image_thumb, _thumb_webp_path,
         _serve_thumb_file, _IMAGE_THUMB_MAX_W, _IMAGE_PREVIEW_MAX_W,
     )
-    base = cache_dir / f"{iid}.jpg"            # 기준 경로 (item_id, 경로 안 노출)
+    base = _thumb_path(cache_dir, iid)         # 작은 썸네일 기준 경로 thumb/{id}.jpg (레이아웃 v2)
     is_preview = (size == "preview")
     # 🔴 Phase 2 (2026-06-05): PNG(스크린샷·그래픽) = WebP _무손실_ (쨍한 글씨/QR), 사진 = 손실.
     #   무손실은 별도 캐시명(.ll)으로 옛 손실 캐시와 분리 → 즉시 재생성.
@@ -971,7 +1024,7 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
         #   옛날엔 local=2048 / 게스트=1280 따로 → 굽기·디스크 2배 + 공유 시 HDD 없으면 게스트가
         #   1280 못 만듦. 한국=데이터/속도 최강이라 모바일도 2048 OK. local 파라미터는 프리뷰 크기엔 무관.
         target = _IMAGE_PREVIEW_MAX_W   # 2048 (api_share)
-        cache_path = cache_dir / f"{iid}.pv{target}{ll}.jpg"
+        cache_path = _preview_path(cache_dir, iid, use_lossless)   # preview/{id}.pv2048.jpg (레이아웃 v2)
     else:
         # 🔴 w(실험용 너비) 지정 시 그 크기로 — 미지정/범위밖이면 기본 400. 커스텀은 별도 캐시명.
         #   상한 8000 = 원본 해상도까지 허용(업스케일 X → 원본보다 크면 원본 크기). 샘플 비교용.
@@ -980,7 +1033,7 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
             cache_path = cache_dir / f"{iid}.w{target}.jpg"
         else:
             target = _IMAGE_THUMB_MAX_W
-            cache_path = _thumb_webp_path(base)
+            cache_path = base   # thumb/{id}.jpg
         # 🔧 q(실험용 품질) — q<0=무손실 강제, q>0=손실품질(1~100), 0=기본(ext 로 결정).
         force_lossless = (q < 0)
         force_quality = (q if (q and 1 <= q <= 100) else 0)
@@ -995,7 +1048,7 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
         if cache_path.is_file():
             return _serve_thumb_file(cache_path)
         # 🔴 2026-06-16: 풀스크린 프리뷰(.pv2048)가 미리 안 구워졌으면 _격자 썸네일이라도_ 서빙(검정 방지).
-        thumb_fb = _thumb_webp_path(base)
+        thumb_fb = base   # thumb/{id}.jpg
         if thumb_fb.is_file():
             return _serve_thumb_file(thumb_fb)
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
@@ -2022,14 +2075,42 @@ async def main_open_folder(request: Request, path: str = Body(..., embed=True)):
     return {"ok": True}
 
 
-@router.post("/main/reveal")
-async def main_reveal(request: Request, id: int = Body(..., embed=True)):
-    """원본 위치를 탐색기에서 열기 (파일 선택된 채). PC 주인 전용."""
+@router.get("/main/exif-full")
+async def main_exif_full(request: Request, id: int = Query(...)):
+    """'전체 EXIF 더보기' — IFD0/Exif/GPS/Interop 전체 태그 + XMP. 클릭 시점에만 계산(LAZY)."""
     idx = _get_index(request)
     it = idx.get_item(id)
     if not it:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
-    src = Path(it["path"])
+    abs_path = Path(it["path"])
+    if not abs_path.is_file() or it.get("type") != "photo":
+        return {"ok": True, "groups": [], "xmp": None}
+    try:
+        from backend import exif_read
+        full = await asyncio.to_thread(exif_read.read_full, abs_path)
+        return {"ok": True, **full}
+    except Exception as e:
+        logger.debug("main_exif_full failed: %s", e)
+        return {"ok": True, "groups": [], "xmp": None}
+
+
+@router.post("/main/reveal")
+async def main_reveal(request: Request, id: int = Body(..., embed=True),
+                      which: str = Body("orig", embed=True)):
+    """위치를 탐색기에서 열기 (파일 선택된 채). PC 주인 전용.
+    which: 'orig'=원본 / 'small'=격자 썸네일 / 'large'=2048 프리뷰 (압축본 위치)."""
+    idx = _get_index(request)
+    it = idx.get_item(id)
+    if not it:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if which in ("small", "large"):
+        cache_dir = _hub_cache_dir(request)
+        ext = (it.get("ext") or Path(it["path"]).suffix or "").lower().lstrip(".")
+        loss = (ext == "png")
+        src = _thumb_path(cache_dir, id, loss) if which == "small" \
+            else _preview_path(cache_dir, id, loss)
+    else:
+        src = Path(it["path"])
     if not src.is_file():
         return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
     import os
@@ -2302,36 +2383,38 @@ async def main_info(request: Request, id: int = Query(...)):
     exif = {}
     if exists and it.get("type") == "photo":
         try:
-            from PIL import Image, ExifTags
-            with Image.open(str(abs_path)) as img:
-                info["width"], info["height"] = img.size   # DB 가 null 이어도 실제 치수
-                raw = img.getexif()
-                if raw:
-                    name = {v: k for k, v in ExifTags.TAGS.items()}
-                    make = raw.get(name.get("Make"))
-                    model = raw.get(name.get("Model"))
-                    if make or model:
-                        exif["camera"] = (f"{make} {model}".strip() if make else str(model)).strip()
-                    # 촬영일시는 Exif sub-IFD(0x8769) 의 DateTimeOriginal(0x9003)
-                    try:
-                        sub = raw.get_ifd(0x8769)
-                        dto = sub.get(0x9003) or sub.get(0x9004)
-                        if dto:
-                            exif["datetime"] = str(dto)
-                        fnum = sub.get(0x829D)      # FNumber
-                        if fnum:
-                            exif["fnumber"] = float(fnum)
-                        iso = sub.get(0x8827)       # ISOSpeedRatings
-                        if iso:
-                            exif["iso"] = int(iso) if not isinstance(iso, (tuple, list)) else int(iso[0])
-                    except Exception:
-                        pass
-                    if not exif.get("datetime"):
-                        dt = raw.get(name.get("DateTime"))
-                        if dt:
-                            exif["datetime"] = str(dt)
+            from backend import exif_read
+            core = exif_read.read_core(abs_path)
+            if core.get("width"):
+                info["width"], info["height"] = core["width"], core["height"]   # 실제 치수
+            info["imageInfo"] = core.get("image_info")
+            # 패널 그룹/복사/카드/GPS — 친화 EXIF (반디뷰급+)
+            info["exifGroups"] = core.get("groups") or []
+            info["exifCard"] = core.get("card") or {}
+            info["exifCopy"] = exif_read.build_copy_text(info, core)   # GPS 제외 + — CatchBox
+            info["gpsDms"] = (core.get("gps") or {}).get("text")        # 패널 표시 전용
+            # 하위호환 flat (옛 프론트 키)
+            exif = {
+                "camera": core.get("camera"),
+                "lens": core.get("lens"),
+                "datetime": core.get("datetime"),
+                "fnumber": core.get("fnumber"),
+                "iso": core.get("iso"),
+            }
         except Exception as e:
             logger.debug("main_info exif read failed: %s", e)
+
+    # 🖼️ 캐시 썸네일 위치 — 작은썸(격자)·큰썸(2048) 바로가기용 (압축본 필요할 때).
+    try:
+        if it.get("type") == "photo":
+            cache_dir = _hub_cache_dir(request)
+            loss = ((it.get("ext") or abs_path.suffix or "").lower().lstrip(".") == "png")
+            small = _thumb_path(cache_dir, id, loss)
+            large = _preview_path(cache_dir, id, loss)
+            info["cacheSmall"] = small.is_file()
+            info["cacheLarge"] = large.is_file()
+    except Exception:
+        pass
 
     return {"ok": True, "info": info, "exif": exif}
 
@@ -2699,16 +2782,36 @@ async def main_sources(request: Request):
             cnt = idx.count_items(source_id=sid)   # 비숨김(보이는) 항목 수
         except Exception:
             cnt = 0
+        try:
+            tcounts = idx.source_type_counts(sid)   # {photo,video,audio,doc} — 폴더 카드 칩
+        except Exception:
+            tcounts = {}
         out.append({
             "id": sid,
             "label": s.get("label") or (Path(p).name if p else f"source-{sid}"),
             "path": p,
             "count": cnt,
+            "counts": tcounts,
             "exists": bool(p) and Path(p).is_dir(),
             "isDefault": (s.get("label") in default_labels),
             "lastScanned": s.get("last_scanned_at"),
         })
     return {"ok": True, "sources": out}
+
+
+@router.post("/main/source-favorite")
+async def main_source_favorite(request: Request, id: int = Body(..., embed=True),
+                               value: bool = Body(True, embed=True)):
+    """📦 내박스 ★ — 폴더(소스) 안 _보이는_ 항목 전체를 즐겨찾기 ON/OFF (대량 1쿼리)."""
+    idx = _get_index(request)
+    if not idx.get_source(id):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    try:
+        n = idx.set_favorite_for_source(id, bool(value))
+        return {"ok": True, "changed": n}
+    except Exception as e:
+        logger.warning("[main] source-favorite failed: %s", e)
+        return JSONResponse({"ok": False, "error": "failed"}, status_code=500)
 
 
 @router.get("/main/browse")

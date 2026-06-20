@@ -40,6 +40,7 @@ let _fsHasMore = false;
 let _fsLoadingMore = false;
 let _imgEl = null;
 let _videoEl = null;
+let _infoCtx = null;   // 📷 정보패널 최신 {p, info} — 복사/카드/전체EXIF 위임 핸들러용
 let _preloadHost = null;
 const PRELOAD_RADIUS = 3;
 
@@ -168,6 +169,20 @@ function _renderShell(folderName) {
       <div class="fs-stage" id="fs-stage">
         <img class="fs-photo" id="fs-photo" alt="" draggable="false" hidden>
         <video class="fs-video" id="fs-video" controls autoplay playsinline preload="metadata" hidden></video>
+        <!-- 🩹 손상/열 수 없는 사진 안내 (원본은 보존, 표시만) -->
+        <div class="fs-broken" id="fs-broken" hidden>
+          <svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"
+                  d="M3 5.5A1.5 1.5 0 0 1 4.5 4h15A1.5 1.5 0 0 1 21 5.5v13A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/>
+            <circle cx="8.5" cy="9" r="1.5" fill="currentColor"/>
+            <path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"
+                  d="M4 16l4.5-4 3 2.5M14 13l2.5-2L20 14"/>
+            <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M16 16l5 5M21 16l-5 5"/>
+          </svg>
+          <div class="fs-broken-title">이 사진은 열 수 없어요</div>
+          <div class="fs-broken-sub">파일이 손상되었어요. 원본을 다시 복사하면 자동으로 복구돼요.</div>
+          <div class="fs-broken-name" id="fs-broken-name"></div>
+        </div>
         <!-- 🔴 영상 = libmpv 가 헤더 아래 ~ 재생바 위에 임베드 렌더. 컨트롤바(HTML 고정)는
              영상 _아래_(mpv 밖)라 항상 클릭 가능. mpv 마우스 입력 불가 → OSC 미사용. -->
         <div class="fs-vbar" id="fs-vbar">
@@ -1153,7 +1168,21 @@ function _goTo(newIdx) {
       _videoEl.removeAttribute("src");
       _videoEl.hidden = true;
     }
-    if (_imgEl) {
+    // 🩹 손상/열 수 없는 사진 — 이미지 로드 자체를 건너뛰고 안내 오버레이만. (원본 보존)
+    //   return 하지 않음 → 화살표·프리로드(이웃 항목)는 정상 동작. 이미지 로드만 스킵.
+    const _brokenEl = _container?.querySelector("#fs-broken");
+    if (_brokenEl) {
+      if (p.broken) {
+        const nm = _brokenEl.querySelector("#fs-broken-name");
+        if (nm) nm.textContent = p.filename || "";
+        _brokenEl.hidden = false;
+      } else {
+        _brokenEl.hidden = true;
+      }
+    }
+    if (p.broken && _imgEl) {
+      _imgEl.hidden = true; _imgEl.onerror = null; _imgEl.removeAttribute("src");
+    } else if (_imgEl) {
       _imgEl.hidden = false;
       _imgEl.decoding = "async";
       _resetOriginalState();
@@ -1188,7 +1217,7 @@ function _goTo(newIdx) {
   _updateLocalActs(p);     // ⭐/🗑 상태 (로컬 전용, 게스트 no-op)
   _updateArrows();
   _updatePreloadWindow();
-  if (p.type !== "video") _refreshPreviewIcon(p);   // 🖼️ 사진 원본 없으면 프리뷰 아이콘 (영상은 위 분기서 처리)
+  if (p.type !== "video" && !p.broken) _refreshPreviewIcon(p);   // 🖼️ 사진 원본 없으면 프리뷰 아이콘 (영상·손상 제외)
   // 정보 패널이 열려 있으면 새 항목 메타로 갱신(슬라이드 재생 없이 내용만)
   if (document.getElementById("fs-info-panel")) _openInfoPanel(p);
 
@@ -1203,7 +1232,7 @@ function _goTo(newIdx) {
   //   "PC는 원본 감동을 선제적으로 — 다음 3장 ahead + 1장 behind"
   //   stagger 300ms 분산으로 네트워크 burst 방지.
   if (_pcAutoTimer) { clearTimeout(_pcAutoTimer); _pcAutoTimer = null; }
-  if (p.type !== "video" && _isDesktopOriginalEligible()) {
+  if (p.type !== "video" && !p.broken && _isDesktopOriginalEligible()) {
     // 1. 현재 사진 원본 — 이미 LRU hit 되어 표시 중이면 timer 불필요
     if (!_origLoaded && !_origLru.has(p.path)) {
       _pcAutoTimer = setTimeout(() => {
@@ -1624,20 +1653,37 @@ async function _openInfoPanel(p) {
   const fpsStr = (isVid && info.fps) ? `${Math.round(Number(info.fps) * 100) / 100} fps` : "";
   const codecStr = (isVid && info.vcodec) ? String(info.vcodec).toUpperCase() : "";
 
+  const isPhoto = info.type === "photo";
+  // 📷 컨텍스트 저장 — 위임 클릭 핸들러(복사·카드·전체EXIF)가 최신 데이터 읽음 (탐색해도 갱신).
+  _infoCtx = { p, info };
+
+  // 📷 EXIF — 그룹화(카메라·렌즈 / 노출 / 이미지). 백엔드 read_core 결과(반디뷰급+).
+  const _groupHtml = (g) => (g && g.rows && g.rows.length)
+    ? `<div class="fs-info-sec">${_esc(g.title)}</div>` + g.rows.map(([k, v]) => row(k, v)).join("")
+    : "";
   let exifRows = "";
-  if (exif.camera || exif.datetime || exif.fnumber || exif.iso) {
-    exifRows = `<div class="fs-info-sec">EXIF</div>` +
-      row("카메라", exif.camera) +
-      row("촬영 일시", exif.datetime) +
-      row("조리개", exif.fnumber ? ("f/" + exif.fnumber) : "") +
-      row("ISO", exif.iso);
+  if (isPhoto && Array.isArray(info.exifGroups) && info.exifGroups.length) {
+    exifRows = info.exifGroups.map(_groupHtml).join("");
+  } else if (exif.camera || exif.datetime || exif.fnumber || exif.iso) {
+    exifRows = `<div class="fs-info-sec">EXIF</div>` +    // 폴백(구버전)
+      row("카메라", exif.camera) + row("촬영 일시", exif.datetime) +
+      row("조리개", exif.fnumber ? ("f/" + exif.fnumber) : "") + row("ISO", exif.iso);
   }
 
-  // 📍 위치 — GPS 있으면 장소명 + 지도 아웃링크(네이버/구글, 사용자 선택). API 낭비 없이 검색 열기.
+  // 📋 복사 / 🖼️ 카드 — 동호인 커뮤니티 공유. _GPS 제외_ (집 위치 노출 방지).
+  const copyBar = (isPhoto && info.exifCopy)
+    ? `<div class="fs-info-actions">` +
+        `<button type="button" class="fs-info-btn" data-act="copy-text">📋 정보 복사</button>` +
+        `<button type="button" class="fs-info-btn fs-info-btn-card" data-act="copy-card">🖼️ 카드로 복사</button>` +
+      `</div>`
+    : "";
+
+  // 📍 위치 — GPS 좌표(DMS) + 장소 + 지도 아웃링크. _패널 표시 전용_ (복사/카드엔 안 들어감).
   const _btnStyle = "padding:5px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;cursor:pointer;font-size:13px";
   const hasGeo = info.gpsLat != null && info.gpsLon != null;
   const geoHtml = hasGeo
     ? `<div class="fs-info-sec">📍 위치</div>` +
+      row("좌표", info.gpsDms || "") +
       row("장소", info.place || "") +
       `<div class="fs-info-row"><div class="fs-info-v" style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">` +
         `<button type="button" class="fs-map-btn" data-map="naver" data-lat="${info.gpsLat}" data-lon="${info.gpsLon}" style="${_btnStyle}">네이버 지도</button>` +
@@ -1645,13 +1691,18 @@ async function _openInfoPanel(p) {
       `</div></div>`
     : "";
 
-  // 📁 위치 — 항상 표시(원본경로). 클릭 시 폴더 열기. 원본 없어도 어디 있는지 보임.
+  // 📁 파일 위치 — 원본 + (있으면) 작은썸·큰썸(압축본) 위치 바로가기. 압축본 필요할 때.
+  const _miniLoc = (which, label) =>
+    `<div class="fs-info-row fs-info-loc-mini" data-id="${_esc(String(p.id))}" data-which="${which}" title="탐색기에서 위치 열기">` +
+      `<div class="fs-info-v">${label}</div></div>`;
   const locHtml = p.path
-    ? `<div class="fs-info-sec">📁 위치</div>` +
-      `<div class="fs-info-row fs-info-loc" data-id="${_esc(String(p.id))}" style="cursor:pointer" title="폴더 열기">` +
+    ? `<div class="fs-info-sec">📁 파일 위치</div>` +
+      `<div class="fs-info-row fs-info-loc" data-id="${_esc(String(p.id))}" data-which="orig" style="cursor:pointer" title="원본 폴더 열기">` +
         `<div class="fs-info-v" style="word-break:break-all;text-decoration:underline;opacity:.92">${_esc(p.path)}</div></div>` +
       (info.exists === false
-        ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f0a35c;font-size:12px">원본 미연결 — 위 위치(외장하드 등) 연결 시 원본 재생·확대</div></div>` : "")
+        ? `<div class="fs-info-row"><div class="fs-info-v" style="color:#f0a35c;font-size:12px">원본 미연결 — 위 위치(외장하드 등) 연결 시 원본 재생·확대</div></div>` : "") +
+      (info.cacheSmall ? _miniLoc("small", "📦 작은 썸네일(압축본) 위치 열기") : "") +
+      (info.cacheLarge ? _miniLoc("large", "🖼️ 큰 썸네일(2048·압축본) 위치 열기") : "")
     : "";
 
   // 🔗 출처 URL — 갤럭시 스크린샷 등에 박힌 딥링크(SEF capurl). 클릭 = 기본 브라우저로 열기. (2026-06-17)
@@ -1661,19 +1712,30 @@ async function _openInfoPanel(p) {
         `<div class="fs-info-v" style="word-break:break-all;text-decoration:underline;opacity:.92;color:#5b8cff">${_esc(p.srcUrl)}</div></div>`
     : "";
 
+  // 🔬 전체 EXIF 더보기 — 클릭 시점에만 IFD/XMP 전체 덤프 계산(미리 X).
+  const moreBar = isPhoto
+    ? `<div class="fs-info-more">` +
+        `<button type="button" class="fs-info-more-btn" data-act="exif-full">전체 EXIF 더보기 ▾</button>` +
+        `<div class="fs-info-full" hidden></div>` +
+      `</div>`
+    : "";
+
+  const resoVal = isPhoto ? (info.imageInfo || dims) : dims;
   const bodyHtml = `
       ${row("파일명", info.filename)}
       ${row("종류", typeLabel)}
-      ${row("해상도", dims)}
+      ${row("해상도", resoVal)}
       ${row("길이", durStr)}
       ${row("프레임레이트", fpsStr)}
       ${row("코덱", codecStr)}
       ${row("크기", _fmtBytes(info.size))}
       ${row("날짜", _fmtDate(info.takenAt))}
-      ${srcHtml}
-      ${locHtml}
+      ${copyBar}
+      ${exifRows}
       ${geoHtml}
-      ${exifRows}`;
+      ${locHtml}
+      ${srcHtml}
+      ${moreBar}`;
 
   // 이미 열려 있으면 내용만 교체(슬라이드 재생 X) — 탐색 중 갱신.
   const existing = document.getElementById("fs-info-panel");
@@ -1716,19 +1778,213 @@ async function _openInfoPanel(p) {
       try { window.open(url, "_blank"); } catch (_) {}
       return;
     }
-    const loc = e.target.closest && e.target.closest(".fs-info-loc");
+    // 📁 위치 열기 — 원본 / 작은썸(small) / 큰썸(large). data-which 로 분기.
+    const loc = e.target.closest && (e.target.closest(".fs-info-loc") || e.target.closest(".fs-info-loc-mini"));
     if (loc && loc.dataset.id && apiClient.revealOriginal) {
-      apiClient.revealOriginal(loc.dataset.id)
-        .then(r => { if (!r || !r.ok) _fsToast("폴더를 열 수 없어요 (외장하드 등 연결 필요)"); })
+      const which = loc.dataset.which || "orig";
+      apiClient.revealOriginal(loc.dataset.id, which)
+        .then(r => { if (!r || !r.ok) _fsToast(which === "orig" ? "폴더를 열 수 없어요 (외장하드 등 연결 필요)" : "썸네일이 아직 안 만들어졌어요"); })
         .catch(() => _fsToast("폴더를 열 수 없어요"));
       return;
     }
+    // 📋 정보 복사 — GPS 제외 텍스트 + — CatchBox.
+    const ct = e.target.closest && e.target.closest('[data-act="copy-text"]');
+    if (ct) { _copyExifText(); return; }
+    // 🖼️ 카드로 복사 — 사진+EXIF+로고 이미지 (GPS 제외).
+    const cc = e.target.closest && e.target.closest('[data-act="copy-card"]');
+    if (cc) { _copyExifCard(cc); return; }
+    // 🔬 전체 EXIF 더보기 — 클릭 시점에만 계산.
+    const ef = e.target.closest && e.target.closest('[data-act="exif-full"]');
+    if (ef) { _toggleExifFull(ef); return; }
     // 🔗 출처 URL 클릭 → 기본 브라우저로 열기 (링크 버튼과 동일 경로).
     const src = e.target.closest && e.target.closest(".fs-info-src");
     if (src && src.dataset.srcUrl && apiClient.openUrl) {
       apiClient.openUrl(src.dataset.srcUrl);
     }
   });
+}
+
+// 📋 EXIF 텍스트 복사 (GPS 제외 — 백엔드 exifCopy 가 이미 위치 빼고 — CatchBox 서명 포함).
+async function _copyExifText() {
+  const info = _infoCtx && _infoCtx.info;
+  const txt = info && info.exifCopy;
+  if (!txt) { _fsToast("복사할 정보가 없어요"); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    _fsToast("정보를 복사했어요 — 어디든 붙여넣기");
+  } catch (_) {
+    // 폴백: textarea
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+      _fsToast("정보를 복사했어요");
+    } catch (e2) { _fsToast("복사 실패"); }
+  }
+}
+
+// 🔬 전체 EXIF 더보기 토글 — 펼칠 때만 /main/exif-full 호출(LAZY).
+async function _toggleExifFull(btn) {
+  const wrap = btn.parentElement;
+  const box = wrap && wrap.querySelector(".fs-info-full");
+  if (!box) return;
+  if (!box.hidden) {   // 접기
+    box.hidden = true; btn.textContent = "전체 EXIF 더보기 ▾"; return;
+  }
+  const p = _infoCtx && _infoCtx.p;
+  if (!p) return;
+  btn.textContent = "전체 EXIF 불러오는 중…";
+  let data = { groups: [], xmp: null };
+  try { if (apiClient.getExifFull) data = await apiClient.getExifFull(p.id); } catch (_) {}
+  if (!_infoCtx || _infoCtx.p?.id !== p.id) return;   // 탐색 진행됐으면 무시
+  const groups = (data && data.groups) || [];
+  let html = "";
+  for (const g of groups) {
+    html += `<div class="fs-full-grp">${_esc(g.name)}</div>`;
+    for (const [k, v] of (g.rows || [])) {
+      html += `<div class="fs-full-row"><span class="fs-full-k">${_esc(k)}</span><span class="fs-full-v">${_esc(v)}</span></div>`;
+    }
+  }
+  if (data && data.xmp) {
+    html += `<div class="fs-full-grp">XMP</div><pre class="fs-full-xmp">${_esc(data.xmp)}</pre>`;
+  }
+  if (!html) html = `<div class="fs-full-row"><span class="fs-full-v" style="opacity:.6">추가 EXIF 정보가 없어요</span></div>`;
+  box.innerHTML = html;
+  box.hidden = false;
+  btn.textContent = "전체 EXIF 접기 ▴";
+}
+
+// 🖼️ EXIF 카드 복사 — 사진 + EXIF + CatchBox 로고를 한 장 이미지로. GPS 제외.
+async function _copyExifCard(btn) {
+  const ctx = _infoCtx;
+  if (!ctx || !ctx.info) { _fsToast("카드를 만들 수 없어요"); return; }
+  const old = btn.textContent;
+  btn.textContent = "카드 만드는 중…"; btn.disabled = true;
+  try {
+    const blob = await _renderExifCard(ctx.p, ctx.info);
+    if (!blob) throw new Error("no blob");
+    let copied = false;
+    try {
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        copied = true;
+      }
+    } catch (_) { copied = false; }
+    // 다운로드도 항상 제공(붙여넣기 안 되는 환경 대비 + 보관용)
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `CatchBox_${(ctx.info.filename || "photo").replace(/\.[^.]+$/, "")}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (_) {}
+    _fsToast(copied ? "카드를 복사했어요 — 커뮤니티에 붙여넣기 (저장본도 받음)" : "카드를 저장했어요");
+  } catch (e) {
+    console.warn("[fullscreen] card build failed", e);
+    _fsToast("카드 생성 실패");
+  } finally {
+    btn.textContent = old; btn.disabled = false;
+  }
+}
+
+function _loadImg(src) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = rej;
+    im.src = src;
+  });
+}
+
+// 🖼️ EXIF 카드 캔버스 렌더 → PNG blob. 사진(2048 프리뷰) + EXIF + CatchBox 로고. GPS 제외.
+async function _renderExifCard(p, info) {
+  const card = info.exifCard || {};
+  const previewUrl = (p && p.previewUrl) || `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;
+  let img;
+  try { img = await _loadImg(previewUrl); }
+  catch (_) {
+    try { img = await _loadImg(`/api/main/thumb?id=${encodeURIComponent(p.id)}`); }
+    catch (e) { return null; }
+  }
+  const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
+  const W = 1200, pad = 44;
+  let drawW = W - pad * 2, drawH = Math.round(drawW * ih / iw);
+  const maxH = 780;
+  if (drawH > maxH) { drawH = maxH; drawW = Math.round(maxH * iw / ih); }
+  const photoX = Math.round((W - drawW) / 2), photoY = pad;
+
+  const FONT = " 'Malgun Gothic', system-ui, sans-serif";
+  const lines = [];
+  if (card.model) lines.push({ t: card.model, f: "700 36px", c: "#F2F4F8", h: 50 });
+  if (card.lens) lines.push({ t: card.lens, f: "400 23px", c: "#9AA3B2", h: 34 });
+  const settings = (card.settings && card.settings.length) ? card.settings.join("    ·    ") : "";
+  if (settings) lines.push({ t: settings, f: "600 27px", c: "#7C9CFF", h: 42 });
+  const meta = [card.datetime, card.dims].filter(Boolean).join("    ·    ");
+  if (meta) lines.push({ t: meta, f: "400 19px", c: "#717A89", h: 30 });
+  if (!lines.length) lines.push({ t: info.filename || "사진", f: "700 32px", c: "#F2F4F8", h: 46 });
+
+  const fpTop = 32, fpBottom = 64;   // 로고 자리 확보(하단)
+  const footerH = fpTop + lines.reduce((a, l) => a + l.h, 0) + fpBottom;
+  const H = photoY + drawH + footerH;
+
+  const dpr = 2;
+  const cv = document.createElement("canvas");
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = "#0E1117"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#000"; ctx.fillRect(photoX, photoY, drawW, drawH);
+  ctx.drawImage(img, photoX, photoY, drawW, drawH);
+  ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.lineWidth = 1;
+  ctx.strokeRect(photoX + 0.5, photoY + 0.5, drawW - 1, drawH - 1);
+
+  ctx.textBaseline = "top";
+  let ty = photoY + drawH + fpTop;
+  const maxTextW = W - pad * 2 - 40;
+  for (const l of lines) {
+    ctx.font = l.f + FONT;
+    ctx.fillStyle = l.c;
+    let t = l.t;
+    if (ctx.measureText(t).width > maxTextW) {
+      while (t.length > 1 && ctx.measureText(t + "…").width > maxTextW) t = t.slice(0, -1);
+      t += "…";
+    }
+    ctx.fillText(t, pad, ty);
+    ty += l.h;
+  }
+  // CatchBox 로고 + 워드마크 (우하단 서명)
+  _drawCatchBoxLogo(ctx, W, H, pad);
+
+  return await new Promise((res) => cv.toBlob(res, "image/png"));
+}
+
+// cbx-logo 심볼(viewBox 0 0 678 712) — 블루베리 #5558D9. 우하단에 로고+CatchBox 워드마크.
+function _drawCatchBoxLogo(ctx, W, H, pad) {
+  const sizePx = 38;
+  const word = "CatchBox";
+  ctx.font = "700 25px 'Malgun Gothic', system-ui, sans-serif";
+  const wordW = ctx.measureText(word).width;
+  const gap = 11;
+  const totalW = sizePx + gap + wordW;
+  const x = W - pad - totalW;
+  const y = H - pad + 4 - sizePx;   // 하단 패딩 안쪽
+
+  const s = sizePx / 712;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = "#5558D9";
+  ctx.fill(new Path2D("M338 23 L615 183 L535 230 L338 116 L142 229 L142 457 L338 570 L535 457 L615 503 L338 663 L61 503 L61 183 Z"));
+  ctx.strokeStyle = "#5558D9"; ctx.lineWidth = 30; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.stroke(new Path2D("M164 243 L338 343 L512 243 M338 343 L338 544"));
+  ctx.restore();
+
+  ctx.font = "700 25px 'Malgun Gothic', system-ui, sans-serif";
+  ctx.fillStyle = "#C9CCE8";
+  ctx.textBaseline = "middle";
+  ctx.fillText(word, x + sizePx + gap, y + sizePx / 2 + 1);
+  ctx.textBaseline = "top";
 }
 
 // 2026-05-30 (3 AI 만장일치): Fullscreen API 호출 폐기.

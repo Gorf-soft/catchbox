@@ -1850,6 +1850,20 @@ def create_app():
                         )
                     except Exception:
                         logger.debug("[thumb] prewarm error", exc_info=True)
+                    try:   # ④-b 사진 2048 프리뷰 — 🔴 작은 썸 _전부_ 끝난 뒤(thumb 패스 완료 후) 시작.
+                        #   부팅에도 프리뷰 백그라운드 패스 추가(rescan 과 일관) → 외장하드 분리 시 풀스크린도
+                        #   고화질 감상 가능. 작은 썸이 최우선이라 _이 다음_ 에 옴(2026-06-20 사용자 요청).
+                        from backend.thumb_prewarm import run_thumb_prewarm as _rtp_pv
+                        from backend.api_mobile_chat import arrival_in_progress as _aip_pv
+                        _rtp_pv(
+                            hi, app_state.data_dir,
+                            stop_check=_stop,
+                            arrival_check=lambda: _aip_pv(app_state),
+                            idle_check=_idle,
+                            which="preview",
+                        )
+                    except Exception:
+                        logger.debug("[preview] prewarm error", exc_info=True)
                     try:   # ⑤ 영상 포스터 prewarm(ffmpeg, 세마포어=1) — _사진 다 구운 뒤_ 시작.
                         from backend.thumb_prewarm import run_thumb_prewarm as _rtp
                         from backend.api_mobile_chat import arrival_in_progress as _aip

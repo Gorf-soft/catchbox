@@ -1102,6 +1102,35 @@ class HubIndex:
             rows = c.execute(sql, params).fetchall()
             return [dict(r) for r in rows]
 
+    def source_type_counts(self, source_id: int) -> dict:
+        """소스(폴더)의 _보이는_ 항목을 타입별로 — 내박스 폴더 카드용(사진/영상/음악/문서).
+        doc+other → '문서'로 합산(사이드바 TYPE_GROUPS 규칙과 동일)."""
+        out = {"photo": 0, "video": 0, "audio": 0, "doc": 0}
+        try:
+            with self._conn() as c:
+                rows = c.execute(
+                    "SELECT type, COUNT(*) cnt FROM items "
+                    "WHERE source_id=? AND is_hidden=0 AND COALESCE(is_live_video,0)=0 "
+                    "GROUP BY type", (source_id,)).fetchall()
+            for r in rows:
+                t, n = r["type"], int(r["cnt"])
+                if t in ("doc", "other"):
+                    out["doc"] += n
+                elif t in out:
+                    out[t] += n
+        except Exception:
+            pass
+        return out
+
+    def set_favorite_for_source(self, source_id: int, value: bool) -> int:
+        """소스(폴더)의 _보이는_ 항목 전체를 즐겨찾기 ON/OFF — 내박스 ★ 버튼용. 반환=변경 행수."""
+        with self._conn() as c:
+            cur = c.execute(
+                "UPDATE items SET is_favorite=? "
+                "WHERE source_id=? AND is_hidden=0 AND COALESCE(is_live_video,0)=0",
+                (1 if value else 0, source_id))
+            return cur.rowcount if cur.rowcount is not None else 0
+
     def count_items(self, *, types: Optional[list] = None, source_id: Optional[int] = None,
                     favorite: bool = False, only_hidden: bool = False,
                     include_hidden: bool = False, place_name: Optional[str] = None) -> int:
@@ -1165,7 +1194,7 @@ class HubIndex:
         else:
             label_col, sort_col = "taken_at", "COALESCE(taken_at, mtime)"
         sql = (f"SELECT id, type, width, height, duration, vcodec, "
-               f"is_favorite, place_key, src_url, source_id, is_animated, {label_col} AS ts "
+               f"is_favorite, place_key, src_url, source_id, is_animated, exif_scanned, {label_col} AS ts "
                f"FROM items{wsql} ORDER BY {sort_col} DESC, id DESC")
         with self._conn() as c:
             return [dict(r) for r in c.execute(sql, params).fetchall()]

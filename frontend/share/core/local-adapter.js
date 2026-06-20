@@ -133,6 +133,7 @@ export function installLocalAdapter() {
       takenAt: it.takenAt,           // 문서 리스트 날짜 표시용 (=mtime)
       addedAt: it.addedAt,
       needsTranscode: it.needsTranscode,   // 🔴 true=hevc 곧바로 변환 / false=h264 raw / null=감지폴백
+      broken: !!it.broken,                 // 🩹 손상/열 수 없는 사진 → placeholder
     }));
     return { photos, hasMore: !!j.hasMore, total: j.total || 0 };
   };
@@ -169,6 +170,7 @@ export function installLocalAdapter() {
       placeKey: it.pk || null,   // GPS ~1km 격자(내부 그룹핑용). null=위치없음.
       srcUrl: it.u || null,      // 이미지에 박힌 출처 URL(삼성 인터넷 웹캡처 등) → 링크 버튼. 대부분 null.
       anim: it.anim || 0,        // 🔴 2026-06-17 움짤(애니 GIF/WebP) — 이걸 안 실어서 배지·hover 안 뜨던 버그.
+      broken: !!it.b,            // 🩹 손상/열 수 없는 사진 → placeholder
     }));
   };
 
@@ -388,6 +390,14 @@ export function installLocalAdapter() {
     });
     return r.json();
   };
+  // ⭐ 폴더(소스) 통째 즐겨찾기 ON/OFF — 내박스 ★ 버튼. (2026-06-20)
+  apiClient.favoriteSource = async (idLike, value = true) => {
+    const r = await fetch("/api/main/source-favorite", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: Number(idLike), value: !!value }),
+    });
+    return r.json();
+  };
   // ── 공유박스 (담기 → 박스). idsLike = item_id 배열. (2026-06-02 칸2/칸3) ──
   apiClient.createShare = async (name, idsLike) => {
     const r = await fetch("/api/main/share/create", {
@@ -534,12 +544,19 @@ export function installLocalAdapter() {
     return r.json();
   };
   // 📂 원본 위치 열기 — 탐색기에서 파일 선택된 채 폴더 열기. (2026-06-02)
-  apiClient.revealOriginal = async (idLike) => {
+  apiClient.revealOriginal = async (idLike, which) => {
     const r = await fetch("/api/main/reveal", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: Number(idLike) }),
+      body: JSON.stringify({ id: Number(idLike), which: which || "orig" }),
     });
     return r.json();
+  };
+  // 🔬 전체 EXIF 더보기 — 클릭 시점에만 IFD/XMP 전체 덤프 계산.
+  apiClient.getExifFull = async (idLike) => {
+    try {
+      const r = await fetch(`/api/main/exif-full?id=${encodeURIComponent(Number(idLike))}`, { cache: "no-store" });
+      return r.json();
+    } catch (_) { return { ok: false, groups: [] }; }
   };
 
   // ── 소셜 = no-op (로컬엔 게스트 없음, v1 잠재움) ──────────
