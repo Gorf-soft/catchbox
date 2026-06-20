@@ -1253,7 +1253,17 @@ def run_preview_pregen(hub_index, data_dir, *, arrival_check=None, idle_check=No
     경량(480p ultrafast ~1MB) + 낮은 우선순위 + 사용자 hover 변환 양보 + 전송 중 대기 +
     종료 시 즉시 중단. 이미 캐시된 건 skip → 보통 새 영상만 처리(증분).
     🔴 idle_check(): False(사용자 활동 중)면 양보·대기 (P0-3 — 클립 인코딩이 가장 무거움).
-    🔴 단일 실행 보장(_PREGEN_RUN_LOCK) — 동시 호출되면 _하나만_ 돌고 나머지는 즉시 skip."""
+    🔴 단일 실행 보장(_PREGEN_RUN_LOCK) — 동시 호출되면 _하나만_ 돌고 나머지는 즉시 skip.
+    🔵 2026-06-20: 사진 굽기(작은썸/2048 프리뷰) 패스가 도는 중이면 _보류_(skip) → 클립 ffmpeg 가
+       프리뷰 굽기와 _병렬로 안 돌게_. 이미지 패스를 끝낸 파이프라인이 그 뒤 clip 단계서 다시 호출함
+       (boot/rescan 둘 다 thumb→preview→…→clip 순). 이유=클립 굽는 중 영상 재생하면 끊김(사용자)."""
+    try:
+        from backend import thumb_prewarm
+        if thumb_prewarm.image_pass_active():
+            logger.debug("[preview] pregen 보류 — 사진(썸/프리뷰) 패스 진행 중, 클립은 그 뒤")
+            return 0
+    except Exception:
+        pass
     if not _PREGEN_RUN_LOCK.acquire(blocking=False):
         logger.debug("[preview] pregen already running — skip")
         return 0
@@ -1305,6 +1315,16 @@ def _run_preview_pregen_inner(hub_index, data_dir, *, arrival_check=None, idle_c
         todo.append((p, r.get("duration")))
     if not todo:
         return 0
+    # 🔵 2026-06-20 외장하드 영상 _우선_: 시스템드라이브(C:) 아닌 드라이브 영상을 먼저 구움.
+    #   외장하드는 빼는 물건 → 분리 전에 클립을 확보해야 오프라인서 5초 재생 가능(사용자: "분리시 클립
+    #   동작하게"). 클립이 영상의 _유일한_ 오프라인 재생 수단(원본 못 읽음). 썸네일 external-first 와 동일.
+    try:
+        import os as _os2
+        _sysdrv = (_os2.environ.get("SystemDrive", "C:") or "C:").upper()
+        todo.sort(key=lambda t: 1 if (_os2.path.splitdrive(str(t[0]))[0].upper()
+                                      in ("", _sysdrv)) else 0)
+    except Exception:
+        pass
     from backend import bg_progress
     import concurrent.futures as _cf
     _total = len(todo)

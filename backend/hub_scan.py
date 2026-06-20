@@ -97,6 +97,26 @@ def classify_ext(ext: str) -> str:
     return "other"
 
 
+def _ts_is_video(path) -> bool:
+    """🔵 2026-06-20 `.ts` 모호성 판별 — MPEG-TS 영상이면 첫 바이트가 sync 0x47, TypeScript 소스면 텍스트.
+    개발자 폴더의 .ts(TypeScript)를 영상으로 오분류 → ffmpeg가 텍스트를 열려다 실패(96건 로그노이즈)
+    하던 것 방지. 못 읽으면 보수적으로 영상 취급(기존 동작 유지)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(1)
+        return len(head) == 1 and head[0] == 0x47
+    except Exception:
+        return True
+
+
+def classify(ext: str, path=None) -> str:
+    """확장자 분류 + `.ts` 만 내용 스니핑(MPEG-TS vs TypeScript). path 없으면 classify_ext 동작."""
+    e = (ext or "").lower()
+    if e == ".ts" and path is not None and not _ts_is_video(path):
+        return "doc"   # TypeScript 소스 → 코드/문서 (영상 아님)
+    return classify_ext(e)
+
+
 def _iter_files(root: Path, skip_subtree: Optional[str] = None):
     """os.scandir 재귀 워크. 파일 entry 만 yield. 접근 불가 폴더는 조용히 skip.
     파일을 열지 않는다 (entry.stat 은 디렉토리 메타라 디스크 추가 read 거의 0).
@@ -192,7 +212,7 @@ def scan_source(index, source_id: int, root, *,
             "rel": rel,
             "filename": entry.name,
             "ext": ext,
-            "type": classify_ext(ext),
+            "type": classify(ext, entry.path),   # .ts 는 내용 스니핑(TypeScript ≠ MPEG-TS)
             "size": int(st.st_size),
             "mtime": mtime,
             "taken_at": mtime,   # LAZY: mtime 우선, EXIF 정밀화는 나중에 on-demand

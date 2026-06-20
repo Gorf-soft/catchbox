@@ -307,6 +307,12 @@
   pointer-events: none;
   text-shadow: 0 1px 2px rgba(0,0,0,0.5);
 }
+/* 🔵 분리된 외장하드 영상 — 시간 대신 'CLIP' 배지(블루베리) = 5초 클립만 재생 */
+.gv-duration.gv-clip {
+  background: rgba(85, 88, 217, 0.92);
+  letter-spacing: 0.5px;
+  font-weight: 700;
+}
 
 /* 연속촬영(버스트) 묶음 — 커버 우상단 스택 배지(장수). 구글 포토식. */
 .gv-burst-badge {

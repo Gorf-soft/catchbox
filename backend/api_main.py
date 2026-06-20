@@ -362,7 +362,7 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
             dst = inbox / f"{stem} ({n}){suf}"
         shutil.copy2(str(p), str(dst))
         # 받은파일함 소스 찾기 → _단일 파일만 upsert_ (폴더 전체 walk 회피 = 즉시 열림).
-        from backend.hub_scan import classify_ext, add_and_scan
+        from backend.hub_scan import classify_ext, classify, add_and_scan
         import os as _os, time as _t
         src_row = None
         for s in idx.get_sources():
@@ -384,7 +384,7 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
             now = int(_t.time())
             item_id = idx.upsert_item(
                 source_id=src_row["id"], path=str(Path(dst)), rel=rel,
-                filename=dst.name, ext=ext, type=classify_ext(ext),
+                filename=dst.name, ext=ext, type=classify(ext, str(dst)),
                 size=int(st.st_size), mtime=mtime, taken_at=mtime, added_at=now,
             )
             return idx.get_item(item_id), True
@@ -414,6 +414,12 @@ _UI_IDLE_SECONDS = 5.0   # 🔴 2026-06-18 10→5 (사용자: "사용중엔 굽�
 def _mark_ui_activity(state) -> None:
     try:
         state._last_ui_activity = time.monotonic()
+    except Exception:
+        pass
+    # 🔵 굽기 동시성 idle 판정 — 활동 있으면 사용 중(2워커), 8초 무활동이면 idle(4워커).
+    try:
+        from backend import baking_power
+        baking_power.mark_activity()
     except Exception:
         pass
 
@@ -792,8 +798,9 @@ async def main_photo_skeleton(
     _disc, _cached = _filt if _filt else (set(), set())
     items = []
     for r in rows:
-        if _disc and r["source_id"] in _disc and str(r["id"]) not in _cached:
-            continue
+        _src_disc = bool(_disc and r["source_id"] in _disc)   # 이 항목 소스가 분리됨?
+        if _src_disc and str(r["id"]) not in _cached:
+            continue                                          # 분리 + 캐시없음 = 숨김
         d = {
             "id": str(r["id"]), "type": r["type"],
             "w": r["width"] or 0, "h": r["height"] or 0,
@@ -802,6 +809,9 @@ async def main_photo_skeleton(
             "nt": _needs_transcode({"type": r["type"], "vcodec": r["vcodec"]}),
             "pk": r["place_key"],
         }
+        # 🔵 2026-06-20 분리된 외장하드 항목(캐시 있어 표시 중) — 영상은 'Clip' 배지 + 5초 클립만 재생.
+        if _src_disc:
+            d["disc"] = 1
         # 출처 URL 은 _드물게만_ 존재 → 있을 때만 실어 스켈레톤 bloat 0 (대부분 NULL).
         su = r["src_url"] if "src_url" in r.keys() else None
         if su:
@@ -3246,10 +3256,11 @@ async def main_share_qr(request: Request, key: str = Query(...)):
 #   · 읽기전용: 즐겨찾기/삭제/업로드/소셜 없음. 보기 + 다운로드만.
 # ═════════════════════════════════════════════════════════════════
 
-def _box_item_to_dict(it: dict, key: str) -> dict:
-    """DB row → 게스트용 아이템 (URL 은 /api/box/{key}/* 로). path 안 노출."""
+def _box_item_to_dict(it: dict, key: str, disconnected: bool = False) -> dict:
+    """DB row → 게스트용 아이템 (URL 은 /api/box/{key}/* 로). path 안 노출.
+    disconnected=호스트의 외장하드 분리된 항목(캐시 있어 표시) → 영상 Clip 배지 + 5초 클립만 재생."""
     iid = it["id"]
-    return {
+    d = {
         "id": iid,
         "type": it["type"],
         "filename": it["filename"],
@@ -3263,9 +3274,13 @@ def _box_item_to_dict(it: dict, key: str) -> dict:
         "isFavorite": False,                 # 게스트엔 무의미
         "thumbUrl": f"/api/box/{key}/thumb?id={iid}",
         "previewUrl": f"/api/box/{key}/thumb?id={iid}&size=preview",
+        "clipUrl": f"/api/box/{key}/clip?id={iid}",
         "streamUrl": f"/api/box/{key}/stream?id={iid}",
         "downloadUrl": f"/api/box/{key}/stream?id={iid}&download=1",
     }
+    if disconnected:
+        d["disconnected"] = True
+    return d
 
 
 def _resolve_box(request: Request, key: str):
@@ -3486,9 +3501,13 @@ async def box_photos(
     total = len(items)
     offset = (page - 1) * limit
     page_items = items[offset:offset + limit]
+    # 🔵 호스트 외장하드 분리 판정 — 분리된 소스 영상은 Clip 배지 + 5초 클립만(원본 못 읽음).
+    _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
+    _disc = _filt[0] if _filt else set()
     return {
         "ok": True,
-        "items": [_box_item_to_dict(it, key) for it in page_items],
+        "items": [_box_item_to_dict(it, key, disconnected=(it.get("source_id") in _disc))
+                  for it in page_items],
         "page": page,
         "hasMore": offset + limit < total,
         "total": total,
@@ -3602,6 +3621,42 @@ async def box_stream(request: Request, key: str, id: int = Query(...), download:
     if not it:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     return await _serve_stream(request, it, download)
+
+
+@router.get("/box/{key}/clip")
+async def box_clip(request: Request, key: str, id: int = Query(...)):
+    """🔵 2026-06-20 게스트 박스 5초 미리보기 클립 — 호스트 외장하드 분리 시 _유일한_ 영상 재생 수단.
+    캐시된 클립(videos/, 경로해시)만 서빙 → 원본 없어도 OK. 없으면 404(프론트가 스틸 폴백)."""
+    s, ids, idx = _resolve_box(request, key)
+    if s is None:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if _box_locked(request, s):
+        return JSONResponse({"ok": False, "error": "needs_password"}, status_code=401)
+    if id not in ids:
+        return JSONResponse({"ok": False, "error": "not_in_box"}, status_code=403)
+    it = idx.get_item(id)
+    if not it or it.get("type") != "video":
+        return JSONResponse({"ok": False, "error": "not_video"}, status_code=404)
+    src = Path(it["path"])
+    cache_dir = _hub_cache_dir(request) / "videos"
+    cache_final = _hub_video_cache_path(cache_dir, src, 5)   # 경로해시 — 분리돼도 조회 가능
+    if cache_final.is_file() and cache_final.stat().st_size > 0:
+        return FileResponse(
+            str(cache_final), media_type="video/mp4",
+            headers={"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=86400",
+                     "X-CatchBox-Transcode": "clip"})
+    # 캐시 없음 + 원본 있으면 그때 생성(호스트 드라이브 연결 상태) → 다음부턴 캐시 히트.
+    if src.is_file():
+        from backend.api_share_video import _ffmpeg_paths
+        ffmpeg, _ = _ffmpeg_paths()
+        if ffmpeg:
+            cache_tmp = cache_final.with_name(f"{cache_final.stem}.{_next_tc_seq()}.part")
+            return StreamingResponse(
+                _progressive_video_stream(ffmpeg, src, cache_tmp, cache_final, 5,
+                                          it.get("duration")),
+                media_type="video/mp4",
+                headers={"Cache-Control": "no-store", "X-CatchBox-Transcode": "progressive"})
+    return JSONResponse({"ok": False, "error": "missing"}, status_code=404)
 
 
 @router.get("/box/{key}/zip")

@@ -76,7 +76,9 @@ export const thumbGridCell = {
            data-path="${_esc(p.path)}">
         ${imgTag}
         ${burstBadge}
-        ${isVideo ? `<div class="gv-duration">${p.duration ? _fmtDuration(p.duration) + ' ' : ''}▶</div>` : ''}
+        ${isVideo ? (p.disconnected
+          ? `<div class="gv-duration gv-clip" title="외장하드 분리 — 5초 클립만 재생">CLIP ▶</div>`
+          : `<div class="gv-duration">${p.duration ? _fmtDuration(p.duration) + ' ' : ''}▶</div>`) : ''}
         ${isAnim ? `<div class="gv-duration gv-anim">GIF</div>` : ''}
         ${selectMode ? `<div class="gv-check" aria-hidden="true">${selected ? '✓' : ''}</div>` : ''}
       </div>

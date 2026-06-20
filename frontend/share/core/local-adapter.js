@@ -171,6 +171,7 @@ export function installLocalAdapter() {
       srcUrl: it.u || null,      // 이미지에 박힌 출처 URL(삼성 인터넷 웹캡처 등) → 링크 버튼. 대부분 null.
       anim: it.anim || 0,        // 🔴 2026-06-17 움짤(애니 GIF/WebP) — 이걸 안 실어서 배지·hover 안 뜨던 버그.
       broken: !!it.b,            // 🩹 손상/열 수 없는 사진 → placeholder
+      disconnected: !!it.disc,   // 🔵 분리된 외장하드 항목 → 영상 Clip 배지 + 5초 클립만 재생
     }));
   };
 

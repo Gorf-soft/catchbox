@@ -367,53 +367,57 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float, low_priori
     import uuid as _uuid
     fmt_ext = "jpg" if is_jpg else "webp"
     tmp = dst.with_name(dst.name + f".{_uuid.uuid4().hex[:8]}.tmp.{fmt_ext}")
-    enc = (["-c:v", "mjpeg", "-q:v", "3", "-f", "mjpeg"] if is_jpg
-           else ["-c:v", "libwebp", "-quality", "85", "-f", "webp"])
-    cmd = [
-        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-threads", "2",                              # 🔴 2026-06-18 코어 점유 제한(PC 양보)
-        "-ss", f"{max(0.1, seek_sec):.2f}",
-        "-i", str(src),
-        "-map", "0:v:0",                              # 첫 video stream
-        "-an", "-sn", "-dn",                          # audio/sub/data 제거
-        "-frames:v", "1",
-        "-vf", "scale=640:-2:flags=lanczos",          # Fix #2: 짝수 높이 + lanczos
-        *enc,
-        str(tmp),
-    ]
-    try:
-        # 🔴 2026-06-18 (사용자: PC 먹통): 배경 포스터 ffmpeg 도 _저우선순위_ → 전경 양보. (옛날엔
-        #   _creation_flags() 만 써 NORMAL 우선순위로 12개가 떠 PC 프리즈. 클립은 이미 low_priority 였음.)
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore",
-            timeout=15, creationflags=_creation_flags(low_priority=low_priority),
-        )
-        if proc.returncode != 0:
-            # Fix #4: 실패 시 stderr 로그 (진단 가능)
-            logger.warning(
-                "[video-sprite] rc=%s src=%s seek=%.2f err=%s",
-                proc.returncode, src.name, seek_sec, (proc.stderr or "")[:400],
+    # 🔴 2026-06-20 mjpeg 인코더는 _full-range yuvj_ 픽셀포맷 필수(아이폰 등 tv-range yuv420p 거부:
+    #   "Non full-range YUV is non-standard") → `-pix_fmt yuvj420p`(출력옵션). 단일 정지화=`-update 1`
+    #   (`-c:v mjpeg` 명시 + 확장자 .jpg). (실측 회귀 fix: IMG_*.MOV 포스터 0바이트 → 정상)
+    if is_jpg:
+        enc = ["-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-q:v", "3", "-update", "1"]
+    else:
+        enc = ["-c:v", "libwebp", "-quality", "85", "-f", "webp"]
+    vf = "scale=640:-2:flags=lanczos"
+
+    def _build_cmd(seek):
+        return [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-threads", "2",                          # 🔴 2026-06-18 코어 점유 제한(PC 양보)
+            "-ss", f"{max(0.0, seek):.2f}",
+            "-i", str(src),
+            "-map", "0:v:0",                          # 첫 video stream
+            "-an", "-sn", "-dn",                      # audio/sub/data 제거
+            "-frames:v", "1",
+            "-vf", vf,
+            *enc,
+            str(tmp),
+        ]
+    cmd = _build_cmd(seek_sec)
+    # 🔵 2026-06-20 seek 안전: seek_sec 가 영상 길이를 넘으면(짧은 Live Photo 등) "No filtered frames" →
+    #   빈 포스터. 첫 시도 실패/빈출력 + seek>0.2 면 _seek=0(첫 프레임)_ 로 1회 재시도 → 어떤 영상이든 포스터 확보.
+    seeks = [seek_sec] if seek_sec <= 0.2 else [seek_sec, 0.0]
+    last_err = ""
+    for _attempt, _sk in enumerate(seeks):
+        try:
+            proc = subprocess.run(
+                _build_cmd(_sk), capture_output=True, text=True, encoding="utf-8", errors="ignore",
+                timeout=15, creationflags=_creation_flags(low_priority=low_priority),
             )
+            if proc.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 500:
+                tmp.replace(dst)
+                return True
+            last_err = (proc.stderr or "")[:400]
+            try: tmp.unlink(missing_ok=True)
+            except Exception: pass
+        except subprocess.TimeoutExpired:
+            logger.warning("[video-sprite] timeout src=%s seek=%.2f", src.name, _sk)
             try: tmp.unlink(missing_ok=True)
             except Exception: pass
             return False
-        if tmp.is_file() and tmp.stat().st_size > 500:
-            tmp.replace(dst)
-            return True
-        # 너무 작은 출력 — 손상
-        try: tmp.unlink(missing_ok=True)
-        except Exception: pass
-        return False
-    except subprocess.TimeoutExpired:
-        logger.warning("[video-sprite] timeout src=%s seek=%.2f", src.name, seek_sec)
-        try: tmp.unlink(missing_ok=True)
-        except Exception: pass
-        return False
-    except Exception as e:
-        logger.warning("[video-sprite] exception src=%s err=%s", src.name, e)
-        try: tmp.unlink(missing_ok=True)
-        except Exception: pass
-        return False
+        except Exception as e:
+            logger.warning("[video-sprite] exception src=%s err=%s", src.name, e)
+            try: tmp.unlink(missing_ok=True)
+            except Exception: pass
+            return False
+    logger.warning("[video-sprite] fail src=%s seeks=%s err=%s", src.name, seeks, last_err)
+    return False
 
 
 def _sprite_count_for_duration(duration: float) -> int:

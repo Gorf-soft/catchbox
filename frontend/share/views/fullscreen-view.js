@@ -101,6 +101,16 @@ function _photoOriginalUrl(p) {
 }
 // 호환 별칭
 function _photoUrl(p) { return _photoPreviewUrl(p); }
+// 🔵 오프라인(분리) 스틸/클립 URL — 어댑터 빌더 경유(hub=/main, 박스=/box/{key}). 보안+박스 클립 지원.
+function _stillUrl(p) {
+  try { return apiClient.getPhotoPreviewUrl(_state.get("token"), _state.get("key"), p.path); }
+  catch (_) { return `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`; }
+}
+function _clipUrl(p) {
+  if (typeof apiClient.getVideoPreviewClipUrl === "function")
+    return apiClient.getVideoPreviewClipUrl(_state.get("token"), _state.get("key"), p.path, 5);
+  return `/api/main/transcode?id=${encodeURIComponent(p.id)}&clip=5`;
+}
 
 // 2026-05-29: 사용자 명시 "하단 메뉴 지옥 같으니깐 없애버려"
 //   → 푸터 _전면 제거_. 액션은 헤더 우측에 통합.
@@ -1077,7 +1087,7 @@ function _showVideoStill(p) {
   if (_imgEl) {
     _imgEl.hidden = false;
     _imgEl.style.transform = "";
-    _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;   // 영상 포스터(캐시)
+    _imgEl.src = _stillUrl(p);   // 영상 포스터(캐시) — hub/박스 공용 빌더
   }
 }
 function _playOfflineClip(p) {
@@ -1090,13 +1100,13 @@ function _playOfflineClip(p) {
   _videoEl.hidden = false;
   _videoEl.loop = true;
   _videoEl.muted = true;
-  _videoEl.poster = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;
+  _videoEl.poster = _stillUrl(p);
   const _fb = function () {
     if (_photos[_idx] && _photos[_idx].id === p.id) _showVideoStill(p);
   };
   _videoEl.addEventListener("error", _fb, { once: true });
   try { _videoEl.pause(); } catch (_) {}
-  _videoEl.src = `/api/main/transcode?id=${encodeURIComponent(p.id)}&clip=5`;
+  _videoEl.src = _clipUrl(p);
   const pp = _videoEl.play();
   if (pp && pp.catch) pp.catch(function () {});
 }
@@ -1108,7 +1118,7 @@ function _showPhotoStill(p) {
   if (_imgEl) {
     _imgEl.hidden = false;
     _imgEl.style.transform = "";
-    _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;
+    _imgEl.src = _stillUrl(p);
   }
 }
 async function _refreshPreviewIcon(p) {

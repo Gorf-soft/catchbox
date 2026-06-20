@@ -27,13 +27,20 @@ _THUMB_PREWARM_LOCK = threading.Lock()
 # 🔴 2026-06-20 작은 썸네일 _최우선_: which="thumb" 패스가 도는 동안엔 프리뷰 eager 굽기(_kick_preview_bake)
 #   를 보류 → 작은 썸이 _전부_ 깔린 뒤 프리뷰가 따라옴. 외장하드 분리해도 작은 썸은 빠짐없이 있어 누락0.
 #   (사용자: "작은 썸 미완인데 프리뷰만 늘면 외장하드 뽑을 때 누락 사진 생긴다 → 작은 썸 최우선")
-_SMALL_THUMB_PASS_ACTIVE = 0
+_SMALL_THUMB_PASS_ACTIVE = 0   # which='thumb' 패스 진행 중 (작은썸 최우선 — 프리뷰 eager 게이트)
+_IMAGE_PASS_ACTIVE = 0         # which in ('thumb','preview') 진행 중 (영상 클립 ffmpeg 게이트)
 _SMALL_THUMB_FLAG_LOCK = threading.Lock()
 
 
 def small_thumb_pass_active() -> bool:
     """which='thumb'(작은 썸네일 전체) 패스가 현재 돌고 있는가. _kick_preview_bake 게이트용."""
     return _SMALL_THUMB_PASS_ACTIVE > 0
+
+
+def image_pass_active() -> bool:
+    """사진 굽기(작은썸 또는 2048 프리뷰) 패스가 도는 중인가 — 🔴 영상 클립(ffmpeg) 게이트용.
+    True면 클립 pregen 보류 → 클립 인코딩이 프리뷰 굽기와 _병렬로 안 돌아_ 영상 재생 끊김 방지(사용자)."""
+    return _IMAGE_PASS_ACTIVE > 0
 # 🔴 2026-06-18 영상 포스터 ffmpeg 동시성 캡(=1) — 워커 여러 개여도 영상 ffmpeg 은 _딱 1개_.
 #   2개는 느린 노트북에서 PC 가 불남(사용자 실측). 각 ffmpeg 은 짧은 subprocess 라 끝나면 메모리 즉시 반환.
 #   이미지 PIL 썸네일은 풀워커 유지(빠름). 클립 인코딩도 run_preview_pregen 에서 별도 직렬(=1).
@@ -82,11 +89,13 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
     if not _THUMB_PREWARM_LOCK.acquire(blocking=False):
         logger.debug("[thumb] prewarm already running — skip duplicate")
         return 0
-    # 🔴 작은 썸네일 패스 진행 표시 → 그 동안 프리뷰 eager 굽기 보류(작은 썸 최우선).
-    global _SMALL_THUMB_PASS_ACTIVE
-    if which == "thumb":
-        with _SMALL_THUMB_FLAG_LOCK:
+    # 🔴 패스 진행 표시: 작은썸=프리뷰 eager 게이트 / 이미지(썸+프리뷰)=영상 클립 ffmpeg 게이트.
+    global _SMALL_THUMB_PASS_ACTIVE, _IMAGE_PASS_ACTIVE
+    with _SMALL_THUMB_FLAG_LOCK:
+        if which == "thumb":
             _SMALL_THUMB_PASS_ACTIVE += 1
+        if which in ("thumb", "preview"):
+            _IMAGE_PASS_ACTIVE += 1
     try:
         total = 0
         for _ in range(64):   # 무한루프 안전망(드라이브를 64번 갈아끼울 일은 없음)
@@ -111,9 +120,11 @@ def run_thumb_prewarm(hub_index, data_dir, *, stop_check=None, arrival_check=Non
             bg_progress.clear(_pk)    # 모든 종료 경로에서 진행률 정리(패스별 키)
         except Exception:
             pass
-        if which == "thumb":
-            with _SMALL_THUMB_FLAG_LOCK:
+        with _SMALL_THUMB_FLAG_LOCK:
+            if which == "thumb":
                 _SMALL_THUMB_PASS_ACTIVE = max(0, _SMALL_THUMB_PASS_ACTIVE - 1)
+            if which in ("thumb", "preview"):
+                _IMAGE_PASS_ACTIVE = max(0, _IMAGE_PASS_ACTIVE - 1)
         _THUMB_PREWARM_LOCK.release()
 
 
@@ -190,12 +201,13 @@ def _worker_count(hub_index=None) -> int:
         #   동시 JPEG 디코드의 _메모리 대역폭 thrash_ 로 UI(WebView2/FastAPI)가 끊김(실측). CPU/대역폭에
         #   여유를 남겨 _늘 매끄럽게_ + idle-gate 없이 _쭉 완주_. 체감 속도는 on-demand(보는 것)가 좌우하지
         #   백그라운드 총시간이 아님. cpu//4 라 저사양도 자동 축소(8코어=2, 4코어=1).
-        from backend import baking_power        # 🔵 창 사용 중이면 워커 줄여 UI 우선(대형추가 먹통 fix)
+        # 🔵 2026-06-20: 이건 _풀 천장_(full)만 반환 — 실제 in-flight 상한은 루프가 baking_power.scale_workers
+        #   로 매 항목 재평가(사용 중=2 / idle·standby=full). 풀은 천장으로 만들고 동적으로 2↔full 램프.
         if spinning:
-            return baking_power.scale_workers(2)                        # 스피닝 HDD = 동시읽기 thrash 방지
+            return 2                        # 스피닝 HDD = 동시읽기 thrash 방지(천장도 2)
         if known_ssd:
-            return baking_power.scale_workers(max(2, min(cpu // 4, 4)))  # SSD: 16코어=4, 여유 충분
-        return baking_power.scale_workers(max(2, min(cpu // 4, 3)))      # 불명 = 더 보수적
+            return max(2, min(cpu // 4, 4))  # SSD: 16코어=4
+        return max(2, min(cpu // 4, 3))      # 불명 = 더 보수적
     except Exception:
         return 4
 
@@ -341,11 +353,12 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
             logger.debug("[thumb] gen skip", exc_info=True)
             return 0
 
-    N = _worker_count(hub_index)
+    from backend import baking_power
+    N = _worker_count(hub_index)   # 풀 천장(full). 실제 in-flight 상한은 매 항목 동적(사용중=2/idle=full).
     made = 0
     checked = 0
     # 🔴 2026-06-18 가시성: 시작/진행/완료 로그 (EXIF 처럼) — 콘솔에서 진척·완료 확인 가능.
-    logger.info("[thumb] %s prewarm start: %d to make / %d total (workers=%d)", which, len(rows), _universe, N)
+    logger.info("[thumb] %s prewarm start: %d to make / %d total (pool_max=%d)", which, len(rows), _universe, N)
     pool = _cf.ThreadPoolExecutor(max_workers=N)
     inflight = set()
 
@@ -383,17 +396,17 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
                 time.sleep(1.0)
             if stop_check and stop_check():
                 break
-            # 🔴 2026-06-18 idle-gate _완전 제거_ ("젠틀한 상시 백그라운드"): 워커 4개·below-normal 이라
-            #   상시 돌려도 UI 안 끊김 → 유휴 의존 없이 _쭉 완주_. (옛 게이트 = 멈춤·"안 끝남"·복잡성 원인.)
-            #   사용 중 양보는 _저동시성+저우선순위_ 가 담당. 전송 중 대기(arrival_check)는 위에서 유지.
-            #   idle_check 인자는 호환 위해 남기되 미사용.
+            # 🔵 2026-06-20 동적 in-flight 상한: 사용 중(창+최근활동)=2 / idle·standby=full(4).
+            #   멈추지 않고 _동시성만_ 2↔4 램프 → 사용 재개하면 즉시 2로 양보, 자리 비우면 4로 빨라짐.
+            #   (옛 idle-gate=완전 멈춤은 "안 끝남"으로 폐기했었음. 이건 멈춤 0, 동시성만 조절.)
             if (stop_check and stop_check()) or (restart_check and restart_check()):
                 break
-            # 백프레셔: in-flight ≤ N 유지
-            while len(inflight) >= N:
+            cap = baking_power.scale_workers(N)   # 매 항목 재평가
+            while len(inflight) >= cap:
                 done, inflight = _cf.wait(inflight, return_when=_cf.FIRST_COMPLETED)
                 inflight = set(inflight)
                 _reap(done)
+                cap = baking_power.scale_workers(N)   # 대기 중에도 재평가(사용 시작하면 즉시 좁힘)
             inflight.add(pool.submit(_gen, it))
         # 남은 작업 마무리
         _reap(list(inflight))

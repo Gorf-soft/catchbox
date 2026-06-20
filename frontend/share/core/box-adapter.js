@@ -239,6 +239,7 @@ export function installBoxAdapter(key) {
   };
 
   // ── 리스트 ──────────────────────────────────────────────
+  const _discIds = new Set();   // 🔵 호스트 외장하드 분리된 영상 id → Clip 배지 + 5초 클립만(itemExists=false)
   apiClient.getPhotos = async (token, key, opts = {}) => {
     const u = new URL(`${BASE}/photos`, location.origin);
     const f = _filter || {};
@@ -247,20 +248,24 @@ export function installBoxAdapter(key) {
     u.searchParams.set("limit", String(opts.limit || 50));
     const r = await fetch(u.toString(), { cache: "no-store" });
     const j = await r.json();
-    const photos = (j.items || []).map((it) => ({
-      id: String(it.id),       // ★ 문자열 통일 (DOM dataset 비교)
-      path: String(it.id),     // ★ path 자리에 id → URL 빌더가 ?id= 로 사용
-      type: it.type,
-      width: it.width,
-      height: it.height,
-      duration: it.duration,
-      size: it.size,
-      filename: it.filename,
-      isFavorite: false,
-      folder: _parentFolder(it.rel), // 📂 문서 리스트 동명 파일 구분용 (상위 폴더명만)
-      takenAt: it.takenAt,
-      addedAt: it.addedAt,
-    }));
+    const photos = (j.items || []).map((it) => {
+      if (it.disconnected) _discIds.add(String(it.id));
+      return {
+        id: String(it.id),       // ★ 문자열 통일 (DOM dataset 비교)
+        path: String(it.id),     // ★ path 자리에 id → URL 빌더가 ?id= 로 사용
+        type: it.type,
+        width: it.width,
+        height: it.height,
+        duration: it.duration,
+        size: it.size,
+        filename: it.filename,
+        isFavorite: false,
+        folder: _parentFolder(it.rel), // 📂 문서 리스트 동명 파일 구분용 (상위 폴더명만)
+        takenAt: it.takenAt,
+        addedAt: it.addedAt,
+        disconnected: !!it.disconnected,   // 🔵 분리 영상 → Clip 배지
+      };
+    });
     return { photos, hasMore: !!j.hasMore, total: j.total || 0 };
   };
 
@@ -277,6 +282,9 @@ export function installBoxAdapter(key) {
     `${BASE}/stream?id=${ID(path)}`;
   apiClient.getVideoSpriteUrl = (t, k, path) =>
     `${BASE}/thumb?id=${ID(path)}`;
+  // 🔵 2026-06-20 게스트 5초 클립 — hover/풀스크린이 이걸 쓰면 호스트 외장하드 분리돼도 클립 재생.
+  apiClient.getVideoPreviewClipUrl = (t, k, path) =>
+    `${BASE}/clip?id=${ID(path)}`;
 
   // ── 읽기전용: owner 액션 no-op (게스트는 박스만 봄) ──────
   apiClient.setFavorite = async () => ({ ok: false });
@@ -286,7 +294,9 @@ export function installBoxAdapter(key) {
   // 🔴 2026-06-17: 박스 항목은 _서버에 있음_ → 항상 true. 이게 없어서 풀스크린이 itemExists 를
   //   undefined 호출(동기 throw) → 영상 재생 블록이 통째로 죽어 _하이라이트 영상 전부 재생 안 됨_.
   //   (오프라인 클립은 로컬 전용 개념. 박스는 stream 시도 → 실패 시 _loadVideoWithStatus 에러카드.)
-  apiClient.itemExists = async () => true;
+  //   🔵 2026-06-20: 분리된 외장하드 영상만 false → 풀스크린이 _playOfflineClip(5초 클립) 분기.
+  //   나머지는 true(서버에 원본 있음). 분리 영상은 원본 못 읽으니 클립이 유일한 재생.
+  apiClient.itemExists = async (idLike) => !_discIds.has(String(idLike));
   //  downloadToDownloads/openFile/revealOriginal 는 _정의 안 함_
   //  → fullscreen 다운로드가 게스트 <a download> 경로(getPhotoUrlOriginal) 사용.
 

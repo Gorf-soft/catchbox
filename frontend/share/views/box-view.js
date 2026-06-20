@@ -69,9 +69,10 @@ const _ICO = {
   video: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"/></svg>',
   audio: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
   doc: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l4 4v14a0 0 0 0 1 0 0H6a0 0 0 0 1 0 0z"/><path d="M14 3v4h4"/></svg>',
-  star: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 17.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.9z"/></svg>',
-  share: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13.5l6-3M9 13.5a2.5 2.5 0 1 1-2.5-2.5M9 13.5a2.5 2.5 0 1 0-2.5 2.5M15 10.5a2.5 2.5 0 1 0 2.5-2.5M15 16.5a2.5 2.5 0 1 0 2.5 2.5M15 16.5l-6-3"/></svg>',
-  trash: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>',
+  // 🔵 2026-06-20 선택바(개 선택)와 _동일 아이콘_ — 공유박스=＋, 즐겨찾기=★, 삭제=🗑 (채워진 스타일).
+  star: '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zm3-9h2v7H9zm4 0h2v7h-2zM15.5 4l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
 };
 
 function _typeChips(counts) {
@@ -96,8 +97,8 @@ async function _renderRoot() {
         <div class="bx-chips">${_typeChips(s.counts)}</div>
       </div>
       <div class="bx-acts">
-        <button class="bx-fav" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더 전체를 즐겨찾기에 추가">${_ICO.star}</button>
         <button class="bx-share" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더를 공유박스로 만들기">${_ICO.share}</button>
+        <button class="bx-fav" data-id="${s.id}" data-label="${_esc(s.label)}" type="button" title="이 폴더 전체를 즐겨찾기에 추가">${_ICO.star}</button>
         ${s.isDefault ? "" : `<button class="bx-rm" data-id="${s.id}" type="button" title="연결 해제">${_ICO.trash}</button>`}
       </div>
     </div>`).join("");
