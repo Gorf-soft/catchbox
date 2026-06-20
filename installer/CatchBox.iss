@@ -75,9 +75,9 @@ Name: "autostart"; Description: "Windows 시작 시 자동 실행 (트레이에�
 Source: "..\dist\CatchBox\*"; DestDir: "{app}"; Excludes: "data\*,logs\*,data,logs"; \
   Flags: ignoreversion recursesubdirs createallsubdirs restartreplace uninsrestartdelete
 
-; 2. 광고 모듈 서비스(CatchBoxService.exe) 포함
-; [변경] CatchMongService → CatchBoxService.  v1 루트에서 가져옴.
-Source: "..\{#MyAppSvcName}"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
+; 2. 광고 모듈 서비스(CatchBoxService.exe) 포함 — 🔵 2026-06-20 _internal 안쪽에 설치(루트 노출 X).
+;     사용자에게 보여줄 이유 없는 내부 모듈이라 앱 본체처럼 _internal 로. schtasks /TR 경로도 맞춤.
+Source: "..\{#MyAppSvcName}"; DestDir: "{app}\_internal"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -93,7 +93,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 ; 2. 작업스케줄러에 광고 모듈 등록 — 윈도우 로그온 시 실행(HIGHEST, 30초 지연)
 ; [변경] CatchMongService → CatchBoxService
-Filename: "schtasks.exe"; Parameters: "/Create /F /TN ""CatchBoxService"" /TR ""\""{app}\{#MyAppSvcName}\"""" /SC ONLOGON /RL HIGHEST /DELAY 0000:30"; Flags: runhidden; StatusMsg: "서비스 등록 중..."
+Filename: "schtasks.exe"; Parameters: "/Create /F /TN ""CatchBoxService"" /TR ""\""{app}\_internal\{#MyAppSvcName}\"""" /SC ONLOGON /RL HIGHEST /DELAY 0000:30"; Flags: runhidden; StatusMsg: "서비스 등록 중..."
 
 ; 서비스 바로 시작
 Filename: "schtasks.exe"; Parameters: "/Run /TN ""CatchBoxService"""; Flags: runhidden; StatusMsg: "서비스 시작 중..."

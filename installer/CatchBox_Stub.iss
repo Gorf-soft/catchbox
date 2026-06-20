@@ -63,12 +63,8 @@ korean.FinishedLabelNoIcons=캐치박스가 설치되어 실행되었습니다.%
 
 ; ⑤ 페이로드(정품 설치본)를 _무인_ 으로 실행 — 스텁이 이미 관리자라 승격 상속(추가 UAC X),
 ;    설치창도 안 뜸(스텁 진행바가 단일 UI). 다운로드 성공 시에만(PayloadReady) 실행.
-[Run]
-; 페이로드를 _완전 무인_ 으로 실행(아무것도 안 물음). 스텁이 관리자라 승격 상속 →
-;   광고모듈(작업스케줄러)/방화벽까지 추가 UAC 없이 설치 + 설치직후 광고모듈 즉시 실행.
-;   앱 자동실행(HKCU Run)은 메인 설치본에서 기본 OFF 라 등록 안 됨.
-Filename: "{tmp}\CatchBox_payload.exe"; Parameters: "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"; \
-  StatusMsg: "캐치박스를 설치하는 중입니다..."; Flags: waituntilterminated; Check: PayloadReady
+; 🔵 2026-06-20 페이로드 실행은 _[Code] CurStepChanged 안_ 에서 — 무인 설치 동안 진행페이지를
+;   marquee(움직이는 막대)로 보여주려고. [Run] 은 진행바가 안 움직여(외부 프로세스 대기만) 멈춘 듯 보임.
 
 [Code]
 var
@@ -133,19 +129,22 @@ begin
   DownloadProgressPage := CreateOutputProgressPage('캐치박스 설치', '최신 설치 파일을 안전하게 받아 설치하고 있습니다…');
 end;
 
-// 🔵 2026-06-20 다운로드+서명검증+토큰을 _설치 단계(ssInstall)_ 에서 일괄 처리.
+// 🔵 2026-06-20 다운로드+서명검증+토큰+무인설치를 _설치 단계(ssInstall)_ 에서 일괄 처리.
 //   마법사 _페이지 이동이 전혀 없음_ → '약관으로 되돌아감'·'다운로드 또 물어봄' 재트리거 버그 원천 차단.
-//   흐름: 약관 동의 → [다음] → (여기서) 다운로드→검증→토큰 → [Run] 무인 설치 → 완료.
+//   흐름: 약관 동의 → [다음] → (여기서) 다운로드→검증→토큰→무인설치 → 완료.
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  RC: Integer;
 begin
   if CurStep <> ssInstall then Exit;
 
   // ① 파일명 → 키워드 귀속 토큰
   ClickToken := ExtractToken(ExpandConstant('{srcexe}'));
 
-  // ② GitHub 페이로드 다운로드 (페이지 전환 없이 진행페이지 게이지로 표시)
   DownloadProgressPage.Show;
   try
+    // ② GitHub 페이로드 다운로드 — 진행률 표시(normal 게이지).
+    DownloadProgressPage.ProgressBar.Style := npbstNormal;
     DownloadProgressPage.SetText('최신 설치 파일을 내려받는 중…', '');
     try
       DownloadTemporaryFile('{#PayloadUrl}', 'CatchBox_payload.exe', '', @OnDownloadProgress);
@@ -166,20 +165,26 @@ begin
              + #13#10 + '안전을 위해 공식 사이트에서 다시 받아 주세요.', mbCriticalError, MB_OK);
       Abort;
     end;
+
+    // ④ 키워드 귀속 토큰 기록(앱 first_run 이 읽음) — 무인 설치 _전_ 에 박아둠.
+    if ClickToken <> '' then
+      RegWriteStringValue(HKEY_CURRENT_USER, 'Software\CatchBox', 'ClickToken', ClickToken);
+
+    // ⑤ 페이로드 _무인 설치_ — 진행률을 모를 구간이라 marquee(움직이는 막대)로 "설치 중" 표시.
+    //   스텁이 관리자라 승격 상속(추가 UAC 없음) → 광고모듈/방화벽까지 한 번에. 끝날 때까지 대기.
+    DownloadProgressPage.ProgressBar.Style := npbstMarquee;
+    DownloadProgressPage.SetText('캐치박스를 설치하는 중…', '잠시만 기다려 주세요.');
+    if not Exec(PayloadPath, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
+                SW_HIDE, ewWaitUntilTerminated, RC) then
+    begin
+      DownloadProgressPage.Hide;
+      MsgBox('설치를 실행하지 못했습니다. 다시 시도해 주세요.', mbCriticalError, MB_OK);
+      Abort;
+    end;
   finally
+    DownloadProgressPage.ProgressBar.Style := npbstNormal;   // 원복(혹시 모를 재사용)
     DownloadProgressPage.Hide;
   end;
-
-  // ④ 키워드 귀속 토큰 기록 (앱이 first_run 때 HKCU\Software\CatchBox\ClickToken 읽음).
-  //    [Run](페이로드 무인 설치)은 이 직후 실행되므로 토큰이 먼저 박힘.
-  if ClickToken <> '' then
-    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\CatchBox', 'ClickToken', ClickToken);
-end;
-
-// [Run] 가드 — 다운로드+서명검증 통과해 페이로드가 준비됐을 때만 설치 실행.
-function PayloadReady: Boolean;
-begin
-  Result := (PayloadPath <> '') and FileExists(PayloadPath);
 end;
 
 // 약관 페이지 진입 시 '동의합니다'를 기본 선택(사용자는 [다음]만 누르면 됨).
