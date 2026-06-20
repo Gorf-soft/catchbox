@@ -115,7 +115,9 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행하기"; Fla
 [UninstallRun]
 ; 🔗 2026-06-19 파일연결 해제 — exe 삭제 _전_ 에 OpenWithProgids 73개 + 우클릭 메뉴 + 표시명 정리(메모리 의무).
 ;   (앱이 런타임 HKCU 에 쓴 거라 InnoSetup [Registry] 로는 못 지움 → exe 가 직접 unregister.)
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister-assoc"; Flags: runhidden runasoriginaluser
+; 🔵 2026-06-20: runasoriginaluser 는 [UninstallRun] 미지원(InnoSetup 6.7 컴파일 에러) → 제거.
+;   홈 사용자=본인이 관리자라 UAC elevate=같은 계정 → HKCU 그대로 = OpenWithProgids 정리 정상.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister-assoc"; Flags: runhidden
 ; 언인스톨 전 프로세스 종료 및 스케줄러 태스크 삭제
 ; [변경] CatchMong→CatchBox.  [제외] chrome-native-host.exe 종료(캐치박스엔 없는 프로세스 — 사용자 승인).
 Filename: "taskkill"; Parameters: "/IM {#MyAppExeName} /F /T"; Flags: runhidden
