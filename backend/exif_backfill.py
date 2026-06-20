@@ -1109,8 +1109,8 @@ def _exif_workers() -> int:
     try:
         import os as _os
         from backend import baking_power
-        full = max(2, min((_os.cpu_count() or 4) - 2, 6))
-        return baking_power.scale_workers(full)   # 🔵 창 사용 중이면 2로 줄여 UI 우선
+        full = max(2, min((_os.cpu_count() or 4) - 2, 4))   # 🔵 2026-06-20 6→4 캡(사용자 "max 4"): 썸/프리뷰와 일관 + 메모리 피크↓
+        return baking_power.scale_workers(full)   # 사용 중=2 / idle·standby=4
     except Exception:
         return 4
 

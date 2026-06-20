@@ -2614,7 +2614,10 @@ def _make_hub_window():
         #   '메인 격자 먼저 떴다가 풀스크린' 깜빡임 제거 + 격자 마운트 시간 절약(바로 뷰어).
         suffix = ""
         try:
-            if app_state.open_file_queue:
+            # 🔵 2026-06-20 콜드스타트 fix: --open 부팅은 _pending_open_path_ 만 세팅(resolve는 로드 후)
+            #   이라 open_file_queue 는 아직 비어 있음 → ?open=1 이 안 붙어 '메인 격자 먼저' 깜빡임이 남았음.
+            #   pending_open_path 도 보면 콜드스타트도 바로 풀스크린(격자 마운트 스킵).
+            if app_state.open_file_queue or app_state.pending_open_path:
                 suffix = "?open=1"
         except Exception:
             pass
