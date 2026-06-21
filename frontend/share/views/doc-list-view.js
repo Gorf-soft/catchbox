@@ -686,7 +686,7 @@ function _wireActions(box, tab) {
   } else if (kind === "hwp") {
     box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwp(item, pane));
     box.querySelector(".dl-pv-hwp-open")?.addEventListener("click", () => _hwpOpenFile(pane));
-    box.querySelector(".dl-pv-hwp-new")?.addEventListener("click", () => _hwpNewDoc(pane));
+    box.querySelector(".dl-pv-hwp-new")?.addEventListener("click", () => _hwpNewDoc());
     box.querySelector(".dl-pv-hwp-pdf")?.addEventListener("click", () => _exportHwpPdf(pane));
   }
 }
@@ -823,15 +823,10 @@ function _hwpOpenFile(pane) {
   document.body.appendChild(inp); inp.click();
 }
 
-// 📄 새 문서 — 빈 한글 문서(맑은고딕 템플릿)를 편집기에 로드.
-async function _hwpNewDoc(pane) {
-  const editor = pane && pane._rhwpEditor;
-  if (!editor) { _toast("편집기를 불러오는 중이에요 — 잠시 후"); return; }
-  try {
-    _toast("새 문서…");
-    const buf = await (await fetch("/rhwp/blank.hwp", { cache: "force-cache" })).arrayBuffer();
-    await editor.loadFile(buf, "새 문서.hwp");
-  } catch (e) { console.warn("[doclist] hwp new", e); _toast("새 문서 생성 실패"); }
+// 📄 새 문서 — 빈 한글 문서를 _새 탭_으로 연다(현재 탭 내용 유지). blank 템플릿은 _buildHwpPane(_newDoc)에서 로드.
+function _hwpNewDoc() {
+  const id = "__newhwp__" + (_newDocSeq++);
+  _openDocTab({ id, filename: "새 문서.hwp", _newDoc: true }, "hwp", _buildHwpPane);
 }
 
 // 🔤 로컬 글꼴 자동감지 — WebView2 는 window.queryLocalFonts(Local Font Access API)를 구현/허용하지
