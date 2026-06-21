@@ -41,6 +41,24 @@ let _gen = 0;
 let _chip = "all";
 let _q = "";              // 🆕 2026-06-18 검색어 (음악처럼 클라이언트 필터 — 파일명/폴더 매칭)
 let _sortKey = "date";   // date | name | size | type (MYBOX 식 정렬)
+let _newDocSeq = 1;      // HWP 새 문서 탭 고유 id 카운터
+
+// 🎨 2026-06-22 CatchBox 스타일 라인 아이콘(24x24·stroke=currentColor) — 뷰어 헤더 버튼용(이모지 대체).
+const _ICONS = {
+  open:   '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  newdoc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 11v6"/><path d="M9 14h6"/>',
+  print:  '<path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
+  save:   '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/>',
+  merge:  '<rect x="3" y="3" width="12" height="12" rx="2"/><rect x="9" y="9" width="12" height="12" rx="2"/>',
+  zip:    '<rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>',
+  split:  '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9"/><path d="M14.5 14.5 20 20"/><path d="M8.1 8.1 12 12"/>',
+  rotate: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>',
+  keep:   '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/>',
+};
+function _ic(name) {
+  return `<svg class="dl-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${_ICONS[name] || ""}</svg>`;
+}
 let _sortDir = "desc";   // desc(최신/큰/역순) | asc
 let _scrollHandler = null;
 let _audio = null;       // 공유 <audio> (음악 미리듣기)
@@ -246,15 +264,18 @@ function _render() {
   const pdfTool = pdfCount >= 1 ? `<button class="dl-pdftool" data-pdf-menu type="button" title="PDF 합치기·압축·나누기·회전">📄 PDF 도구 ▾</button>` : "";
   // 🔵 2026-06-19 ＋열기 = 네이티브 파일선택 → 뷰어로 열기(음악 ＋앨범추가처럼 우측 끝 주버튼). 음악탭엔 미표시.
   const openBtn = audioMode ? "" : `<button class="dl-open" data-open-file type="button">＋ 열기</button>`;
-  // 우측 그룹 순서: 정렬 · PDF도구 · 검색 · ＋열기 (음악 헤더 우측 그룹과 동일 정렬, ＋열기 최우측)
+  // 🆕 2026-06-22 HWP 새 문서 = 문서 안 열어도 빈 한글문서 바로 생성(편집기 새 탭). 음악탭엔 미표시.
+  const newHwpBtn = audioMode ? "" : `<button class="dl-newhwp" data-new-hwp type="button" title="새 한글(HWP) 문서 만들기">${_ic("newdoc")} 새 문서</button>`;
+  // 우측 그룹 순서: 검색 · 정렬 · PDF도구 · 새문서 · ＋열기 (＋열기 최우측)
   _container.innerHTML = `
     <div class="dl-view">
       <div class="dl-toolbar">
         ${chips || "<span></span>"}
         <div class="dl-tools">
+          ${search}
           ${sortCtl}
           ${pdfTool}
-          ${search}
+          ${newHwpBtn}
           ${openBtn}
         </div>
       </div>
@@ -329,6 +350,12 @@ function _bindShell() {
   if (pdfBtn) pdfBtn.addEventListener("click", (e) => { e.stopPropagation(); _openPdfMenu(pdfBtn); });
   const openBtn = _container.querySelector("[data-open-file]");
   if (openBtn) openBtn.addEventListener("click", _pickAndOpen);
+  const newHwpBtn = _container.querySelector("[data-new-hwp]");
+  if (newHwpBtn) newHwpBtn.addEventListener("click", () => {
+    // 문서 안 열어도 새 한글문서 생성 — 고유 id 로 매번 새 탭.
+    const id = "__newhwp__" + (_newDocSeq++);
+    _openDocTab({ id, filename: "새 문서.hwp", _newDoc: true }, "hwp", _buildHwpPane);
+  });
   const search = _container.querySelector(".dl-search");
   if (search) search.addEventListener("input", (e) => {
     _q = e.target.value;   // 전체가 이미 로드돼 있으므로 즉석 필터만.
@@ -545,26 +572,26 @@ function _actionsHTML(kind, item) {
   let tools = "";
   if (kind === "pdf" && !eph) {
     tools = `
-      <button class="dl-pv-tool" type="button" data-tool="merge" title="다른 PDF와 합치기">🔗 합치기</button>
-      <button class="dl-pv-tool" type="button" data-tool="compress" title="용량 줄이기">🗜 압축</button>
-      <button class="dl-pv-tool" type="button" data-tool="split" title="페이지 빼내기">✂️ 나누기</button>
-      <button class="dl-pv-tool" type="button" data-tool="rotate" title="회전">🔄 회전</button>`;
+      <button class="dl-pv-tool" type="button" data-tool="merge" title="다른 PDF와 합치기">${_ic("merge")} 합치기</button>
+      <button class="dl-pv-tool" type="button" data-tool="compress" title="용량 줄이기">${_ic("zip")} 압축</button>
+      <button class="dl-pv-tool" type="button" data-tool="split" title="페이지 빼내기">${_ic("split")} 나누기</button>
+      <button class="dl-pv-tool" type="button" data-tool="rotate" title="회전">${_ic("rotate")} 회전</button>`;
   } else if (kind === "hwp") {
-    // 🆕 2026-06-22 한글 편집기: 열기 · 새 문서 · 저장 (다운로드/담기는 저장과 중복이라 제거 — 혼동 방지).
+    // 🆕 2026-06-22 한글 편집기: 열기 · 새 문서 · 저장. 저장=편집기 내장 저장(저장 위치 선택 대화상자).
     tools = `
-      <button class="dl-pv-tool dl-pv-hwp-open" type="button" title="다른 HWP/HWPX 파일 열기">📂 열기</button>
-      <button class="dl-pv-tool dl-pv-hwp-new" type="button" title="새 한글 문서 만들기">📄 새 문서</button>
-      <button class="dl-pv-tool dl-pv-hwp-pdf" type="button" title="PDF로 내보내기 (인쇄 대화상자 → 'PDF로 저장')">🖨 PDF</button>
-      <button class="dl-pv-save" type="button" title="편집 내용을 새 파일(원본명_편집본.hwp)로 저장 — 원본은 안전">💾 저장</button>`;
+      <button class="dl-pv-tool dl-pv-hwp-open" type="button" title="다른 HWP/HWPX 파일 열기">${_ic("open")} 열기</button>
+      <button class="dl-pv-tool dl-pv-hwp-new" type="button" title="새 한글 문서 만들기">${_ic("newdoc")} 새 문서</button>
+      <button class="dl-pv-tool dl-pv-hwp-pdf" type="button" title="PDF로 내보내기 (인쇄 대화상자 → 'PDF로 저장')">${_ic("print")} PDF</button>
+      <button class="dl-pv-save" type="button" title="저장 (저장 위치 선택)">${_ic("save")} 저장</button>`;
   }
-  // 인쇄 — client-side 렌더 뷰어(워드/엑셀/텍스트)에 🖨. PDF=크로미움 내장 뷰어 / HWP=편집기 자체 인쇄(파일 메뉴) → 제외.
+  // 인쇄 — client-side 렌더 뷰어(워드/엑셀/텍스트)에 인쇄. PDF=크로미움 내장 뷰어 / HWP=편집기 자체 인쇄(파일 메뉴) → 제외.
   const printBtn = (kind === "office" || kind === "text")
-    ? `<button class="dl-pv-tool dl-pv-print" type="button" title="인쇄(프린터·PDF로 저장)">🖨 인쇄</button>` : "";
-  // 🆕 HWP 는 ⬇/담기 제거(저장으로 라이브러리에 새 파일이 들어감 — 중복·혼동 방지).
+    ? `<button class="dl-pv-tool dl-pv-print" type="button" title="인쇄(프린터·PDF로 저장)">${_ic("print")} 인쇄</button>` : "";
+  // 🆕 HWP 는 ⬇/담기 제거(저장으로 충분 — 중복·혼동 방지).
   const right = (kind === "hwp") ? ""
     : (eph
-        ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">📥 받은파일함에 담기</button>`
-        : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">⬇</button>`);
+        ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">${_ic("keep")} 받은파일함에 담기</button>`
+        : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">${_ic("download")}</button>`);
   return `${tools}${printBtn}${right}`;
 }
 
@@ -657,7 +684,7 @@ function _wireActions(box, tab) {
       else if (t === "rotate") _openPdfRotate(item.id);
     }));
   } else if (kind === "hwp") {
-    box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwpEdited(item, pane));
+    box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwp(item, pane));
     box.querySelector(".dl-pv-hwp-open")?.addEventListener("click", () => _hwpOpenFile(pane));
     box.querySelector(".dl-pv-hwp-new")?.addEventListener("click", () => _hwpNewDoc(pane));
     box.querySelector(".dl-pv-hwp-pdf")?.addEventListener("click", () => _exportHwpPdf(pane));
@@ -749,7 +776,8 @@ async function _saveHwpAsPdf(item, hostId) {
 // 🆕 2026-06-22 HWP = _뷰어 폐기, 풀 편집기(rhwp-studio)로 교체_ — 열면 바로 한컴-한글급 편집화면.
 //   자체 호스팅 studio(/rhwp/)를 iframe 임베드(오프라인·외부의존0). loadFile 로 문서 즉시 로드.
 async function _buildHwpPane(pane, item) {
-  const url = _streamUrl(item);  // ephemeral=경로 / 인덱싱=id 스트림 (원본 바이트)
+  // _newDoc = 빈 새 문서(blank 템플릿). 그 외는 원본 바이트 스트림(ephemeral=경로 / 인덱싱=id).
+  const url = (item && item._newDoc) ? "/rhwp/blank.hwp" : _streamUrl(item);
   pane.innerHTML = `<div class="dl-pv-hwp-host"><div class="dl-pv-msg">한글 편집기 불러오는 중…<br><span style="opacity:.7">(처음 한 번 엔진 로드 — 잠시만요)</span></div></div>`;
   const host = pane.querySelector(".dl-pv-hwp-host");
   try {
@@ -884,31 +912,35 @@ async function _exportHwpPdf(pane) {
   } catch (e) { console.warn("[doclist] hwp pdf", e); _toast("PDF 내보내기 실패"); }
 }
 
-// 💾 편집한 HWP 저장 — 🔴 _절대 원본 덮어쓰기 X_ → _새 파일_(원본명_편집본.hwp)로 저장(데이터 보호 규칙).
-//   exportHwpVerify(자기 재로드 검증)로 손상 여부 확인 후 저장. 인덱싱 항목은 원본 폴더(near_id)에, ephemeral 은 받은파일함에.
-async function _saveHwpEdited(item, pane) {
+// 💾 저장 — rhwp 내장 저장과 동일(showSaveFilePicker = 저장 위치 선택 대화상자). _편집본 접미사 없이 원본 파일명.
+//   🔒 사용자가 저장 위치/이름을 _직접_ 고르는 '다른 이름으로 저장' 흐름이라 데이터 보호 OK(자동 덮어쓰기 아님).
+async function _saveHwp(item, pane) {
   const editor = pane && pane._rhwpEditor;
   if (!editor) { _toast("편집기를 불러오는 중이에요 — 잠시 후 다시"); return; }
-  _toast("저장 중…");
   try {
-    let verify = null;
-    try { verify = await editor.exportHwpVerify(); } catch (_) {}
     const out = await editor.exportHwp();   // Uint8Array (HWP)
     if (!out || !out.length) { _toast("저장 실패(빈 결과)"); return; }
-    const base = (item.filename || "문서").replace(/\.hwpx?$/i, "");
-    const outName = base + "_편집본.hwp";
-    const fd = new FormData();
-    fd.append("file", new Blob([out], { type: "application/x-hwp" }), outName);
-    fd.append("filename", outName);
-    if (item && item.id != null) fd.append("near_id", String(item.id));   // 원본 폴더에(ephemeral=받은함 기본)
-    const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
-    const j = await r.json();
-    if (j && j.ok) {
-      const warn = (verify && verify.recovered === false) ? " ⚠️(검증 경고 — 한글에서 한번 확인 권장)" : "";
-      _toast(`저장됨 · ${j.name}${warn}`);
-      try { _reloadDocs(); } catch (_) {}
-    } else { _toast("저장 실패"); }
-  } catch (e) { console.warn("[doclist] hwp save failed", e); _toast("저장 실패"); }
+    const name = (item.filename || "문서.hwp").replace(/\.hwpx$/i, ".hwp");
+    const blob = new Blob([out], { type: "application/x-hwp" });
+    if (window.showSaveFilePicker) {   // 저장 위치 선택 대화상자(편집기 내장과 동일)
+      let handle;
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: name,
+          types: [{ description: "한글 문서", accept: { "application/x-hwp": [".hwp"] } }],
+        });
+      } catch (e) { if (e && e.name === "AbortError") return; throw e; }   // 취소
+      const w = await handle.createWritable();
+      await w.write(blob);
+      await w.close();
+      _toast("저장됨");
+    } else {   // 폴백: 다운로드
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (_) {} }, 5000);
+      _toast("저장됨");
+    }
+  } catch (e) { console.warn("[doclist] hwp save", e); _toast("저장 실패"); }
 }
 function _openHwpPreview(item) { _openDocTab(item, "hwp", _buildHwpPane); }
 
