@@ -14,3 +14,14 @@ done
 # 🔴 SW 무력화(임베드 시 불필요·iframe 충돌 방지)
 echo "/* CatchBox: rhwp-studio 임베드 — 서비스워커 비활성화 */" > "$DEST/registerSW.js"
 echo "미러 완료: $(du -sh "$DEST" | cut -f1)"
+# 🔴 다크모드 미완성(아이콘 묻힘) → 라이트 강제(CatchBox 임베드용). 위 미러가 원본 theme-init 을 받으므로 덮어씀.
+cat > "$DEST/theme-init.js" <<'TJS'
+(() => {
+  const root = document.documentElement;
+  root.dataset.themeMode = 'light'; root.dataset.themeEffective = 'light';
+  root.style.colorScheme = 'only light';
+  const m1 = document.querySelector('meta[name="color-scheme"]'); if (m1) m1.setAttribute('content','only light');
+  const m2 = document.querySelector('meta[name="theme-color"]'); if (m2) m2.setAttribute('content','#f5f5f5');
+  try { const s = JSON.parse(localStorage.getItem('rhwp-settings')||'{}'); s.theme=Object.assign({},s.theme,{mode:'light'}); localStorage.setItem('rhwp-settings',JSON.stringify(s)); } catch(e){}
+})();
+TJS

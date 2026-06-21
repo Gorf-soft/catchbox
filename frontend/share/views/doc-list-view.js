@@ -747,6 +747,13 @@ async function _buildHwpPane(pane, item) {
     if (!resp.ok) throw new Error("stream " + resp.status);
     const buf = await resp.arrayBuffer();
     if (!pane.isConnected) return;   // 로딩 중 탭/뷰어 닫힘 → 중단
+    // 🔴 2026-06-22 편집기 _라이트모드 강제_ — studio 다크모드 미완성(아이콘이 어두운 배경에 묻힘).
+    //   iframe(/rhwp/)은 같은 origin이라 localStorage 공유 → 부모에서 미리 시드해 두면 studio 가 라이트로 뜸.
+    try {
+      const s = JSON.parse(localStorage.getItem("rhwp-settings") || "{}");
+      s.theme = Object.assign({}, s.theme, { mode: "light" });
+      localStorage.setItem("rhwp-settings", JSON.stringify(s));
+    } catch (_) {}
     const { createEditor } = await import("../vendor/rhwp-editor/editor.js");
     host.innerHTML = "";
     const editor = await createEditor(host, { studioUrl: "/rhwp/" });
