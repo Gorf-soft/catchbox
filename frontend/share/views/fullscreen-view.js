@@ -121,6 +121,9 @@ function _renderShell(folderName) {
   // 🔵 2026-06-07: 우상단 1차 축소 — 즐겨찾기·확대·전체화면만 노출.
   //   선택·정보·삭제·다운로드·원본위치 = 더보기(⋯)로 이동(삭제 오클릭 방지). 게스트 버튼은 CSS로 숨김.
   const localActs = isLocal ? `
+          <button class="fs-act fs-act-keep" data-act="keep" aria-label="받은파일함에 담기" id="fs-act-keep" title="이 외부 파일을 받은파일함에 담아 목록에 추가" style="display:none">
+            <span class="fs-act-icon">📥</span>
+          </button>
           <button class="fs-act fs-act-fav" data-act="favorite" aria-label="즐겨찾기" id="fs-act-fav">
             <span class="fs-act-icon">☆</span>
           </button>
@@ -1017,7 +1020,35 @@ function _navZoneAt(clientX, clientY) {
 
 // Phase D-2b: 로컬 ⭐즐겨찾기/🗑삭제 버튼 상태 — 사진 전환마다 갱신.
 //   게스트엔 버튼이 없어 모두 no-op (id 못 찾음). 삭제함 뷰에선 🗑 → ↩(복구).
+// 🆕 2026-06-21 풀스크린 '받은파일함에 담기' — ephemeral 외부 사진/영상을 _그때_ 복사+인덱싱(의도적 추가).
+async function _fsKeepFile(p) {
+  if (!p || !p._ephemeralPath) return;
+  try {
+    const r = await fetch("/api/main/keep-file", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: p._ephemeralPath }),
+    });
+    const j = await r.json();
+    if (j && j.ok) {
+      _fsToast("받은파일함에 담았어요" + (j.name ? " · " + j.name : ""));
+      p._ephemeralPath = null;            // 더는 ephemeral 아님(중복 담기 방지)
+      if (j.id != null) p.id = j.id;
+      _updateLocalActs(p);                // 담기 버튼 숨기고 즐겨찾기/삭제 복원
+      try { window.cbxInvalidateGridCache?.(); } catch (_) {}
+    } else { _fsToast("담기 실패"); }
+  } catch (_) { _fsToast("담기 실패"); }
+}
+
 function _updateLocalActs(p) {
+  // 🆕 2026-06-21 ephemeral(외부 미인덱싱) = 라이브러리에 없음 → 즐겨찾기/삭제/선택 숨기고 '📥 담기'만.
+  const _eph = !!(p && p._ephemeralPath);
+  const keepBtn = document.getElementById("fs-act-keep");
+  if (keepBtn) keepBtn.style.display = _eph ? "" : "none";
+  ["fs-act-fav", "fs-act-trash", "fs-act-cart"].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.style.display = _eph ? "none" : "";
+  });
+  if (_eph) return;   // ephemeral 은 아래 id 기반 상태 갱신 불필요(버튼 숨김)
   const favBtn = document.getElementById("fs-act-fav");
   if (favBtn && p) {
     const on = !!p.isFavorite;
@@ -1451,6 +1482,13 @@ function _updateFsBtnIcon() {
 async function _onAction(act) {
   if (!_state) return;
   const p = _photos[_idx];
+
+  // 🆕 2026-06-21 ephemeral(외부 미인덱싱) '받은파일함에 담기' + 라이브러리 액션 가드.
+  if (act === "keep") { _fsKeepFile(p); return; }
+  if (p && p._ephemeralPath && (act === "favorite" || act === "trash" || act === "like" || act === "comment")) {
+    _fsToast("외부 파일이에요 — 📥 담기 후 사용할 수 있어요");
+    return;
+  }
 
   if (act === "close") {
     _mpvStop();   // 🔴 mpv 영상 정지 (← 닫기)
