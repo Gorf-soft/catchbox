@@ -39,4 +39,30 @@ if [ -n "$JS" ] && ! grep -q "__rhwpFonts" "$JS"; then
     echo "⚠️ 로컬글꼴 함수명 추출 실패 — doc-list-view _enableLocalFonts 가 작동하려면 수동 패치 필요"
   fi
 fi
+# 🔤 함초롬(CDN webfont) → CatchBox 번들 폰트 치환 + 대표글꼴 프리셋 교체(오프라인 OK + 함초롬 제거).
+#   재미러 시 빌드별로 패턴이 바뀔 수 있어 best-effort(0회면 경고).
+python - "$DEST" <<'PYEOF' || echo "⚠️ 폰트 치환 스킵(python 없음/패턴 변경) — 수동 확인 필요"
+import sys, glob
+d = sys.argv[1]
+js = glob.glob(d + "/assets/index-*.js")
+if not js: sys.exit(0)
+js = js[0]
+s = open(js, encoding='utf-8').read()
+repls = [
+  ('var M=`https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2104@1.0/HANBatang.woff`,N=`https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_four@1.0/HCRDotum.woff`',
+   'var M=`fonts/NanumMyeongjo-Regular.woff2`,N=`fonts/Pretendard-Regular.woff2`'),
+  ('file:M,format:`woff`', 'file:M,format:`woff2`'),
+  ('file:N,format:`woff`', 'file:N,format:`woff2`'),
+  ('{name:`함초롬`,korean:`함초롬바탕`,english:`함초롬바탕`,chinese:`함초롬바탕`,japanese:`함초롬바탕`,other:`함초롬바탕`,symbol:`함초롬바탕`,user:`함초롬바탕`}',
+   '{name:`나눔명조`,korean:`나눔명조`,english:`나눔명조`,chinese:`나눔명조`,japanese:`나눔명조`,other:`나눔명조`,symbol:`나눔명조`,user:`나눔명조`}'),
+  ('{name:`함초롬돋움`,korean:`함초롬돋움`,english:`함초롬돋움`,chinese:`함초롬돋움`,japanese:`함초롬돋움`,other:`함초롬돋움`,symbol:`함초롬돋움`,user:`함초롬돋움`}',
+   '{name:`Pretendard`,korean:`Pretendard`,english:`Pretendard`,chinese:`Pretendard`,japanese:`Pretendard`,other:`Pretendard`,symbol:`Pretendard`,user:`Pretendard`}'),
+]
+for old, new in repls:
+    if s.count(old) == 0:
+        print("  ⚠️ 폰트치환 패턴 0회:", old[:30])
+    s = s.replace(old, new)
+open(js, 'w', encoding='utf-8').write(s)
+print("  함초롬→CatchBox 폰트 치환 완료")
+PYEOF
 echo "미러 완료: $(du -sh "$DEST" | cut -f1)"
