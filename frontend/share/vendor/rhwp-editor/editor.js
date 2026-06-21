@@ -44,7 +44,9 @@ export async function createEditor(container, options = {}) {
   iframe.style.width = options.width || '100%';
   iframe.style.height = options.height || '100%';
   iframe.style.border = 'none';
-  iframe.allow = 'clipboard-read; clipboard-write';
+  // local-fonts = Local Font Access API(window.queryLocalFonts) 허용 → 편집기 '로컬 글꼴'(사용자 PC 설치 폰트) 표시.
+  //   HOP 처럼 시스템 폰트 전부 사용(번들 안 함 = 라이선스 0, 한컴 사용자는 함초롬도 자동 노출).
+  iframe.allow = 'clipboard-read; clipboard-write; local-fonts';
   el.appendChild(iframe);
 
   // iframe 로드 대기
