@@ -769,6 +769,7 @@ async function _buildHwpPane(pane, item) {
     const editor = await createEditor(host, { studioUrl: "/rhwp/" });
     if (!pane.isConnected) { try { editor.destroy(); } catch (_) {} return; }
     pane._rhwpEditor = editor;   // 💾 저장 시 사용 + 탭 닫을 때 정리
+    _enableLocalFonts(editor);   // 🔤 PC 설치 폰트 자동감지(HOP 방식 — 백엔드 GDI 열거를 폴리필 주입)
     await editor.loadFile(buf, item.filename || "document.hwp");
   } catch (err) {
     console.warn("[doclist] hwp editor failed", err);
@@ -800,6 +801,43 @@ async function _hwpNewDoc(pane) {
     const buf = await (await fetch("/rhwp/blank.hwp", { cache: "force-cache" })).arrayBuffer();
     await editor.loadFile(buf, "새 문서.hwp");
   } catch (e) { console.warn("[doclist] hwp new", e); _toast("새 문서 생성 실패"); }
+}
+
+// 🔤 로컬 글꼴 자동감지 — WebView2 는 window.queryLocalFonts(Local Font Access API)를 구현/허용하지
+//   않아 편집기가 PC 폰트를 못 봄(HOP 는 Tauri 네이티브로 열거). 동일하게 백엔드 GDI(`/main/local-fonts`)
+//   열거 목록을 편집기 iframe 에 queryLocalFonts _폴리필_ 로 주입 → studio 내장 감지(__rhwpFonts.detect)를
+//   자동 호출. 시스템 폰트는 OS 가 이름으로 렌더하므로 바이트 불필요(메타데이터만).
+function _enableLocalFonts(editor) {
+  const ifr = editor && editor.element;
+  const win = ifr && ifr.contentWindow;
+  if (!win) return;
+  win.queryLocalFonts = async function () {
+    try {
+      const r = await fetch("/main/local-fonts", { cache: "no-store" });
+      const list = await r.json();
+      return (list || []).map(function (f) {
+        return {
+          family: f.family,
+          fullName: f.fullName || f.family,
+          postscriptName: f.postscriptName || f.family,
+          style: f.style || "normal",
+        };
+      });
+    } catch (e) { console.warn("[doclist] local-fonts fetch", e); return []; }
+  };
+  // studio 내장 감지 자동 호출(번들이 window.__rhwpFonts.detect 노출). 로드 직후라 약간의 재시도.
+  let tries = 0;
+  const tick = function () {
+    tries++;
+    try {
+      if (win.__rhwpFonts && typeof win.__rhwpFonts.detect === "function") {
+        win.__rhwpFonts.detect().catch(function () {});
+        return;
+      }
+    } catch (_) {}
+    if (tries < 40) setTimeout(tick, 150);
+  };
+  setTimeout(tick, 100);
 }
 
 // 🖨 PDF 내보내기 — studio 자체 PDF 메뉴가 없어, 편집기의 각 페이지 SVG(getPageSvg)를 모아

@@ -477,6 +477,91 @@ async def main_open_file_stream(request: Request, path: str = Query("")):
     return FileResponse(str(p), content_disposition_type="inline")
 
 
+# 🆕 2026-06-22 로컬 글꼴 열거 — HWP 편집기(rhwp-studio)의 '로컬 글꼴 감지'용. WebView2 는
+#   window.queryLocalFonts(Local Font Access API)를 구현/허용하지 않아 빈 목록 → 편집기가 PC 폰트를
+#   못 봄. HOP(Tauri)는 OS 에서 직접 폰트를 열거함 → 동일하게 _네이티브 GDI_ 로 설치 폰트를 나열해
+#   편집기 iframe 에 queryLocalFonts 폴리필로 주입한다. 시스템 폰트는 OS 가 _이름으로_ 렌더하므로
+#   메타데이터(family/style)만 반환(폰트 바이트 불필요).
+_LOCAL_FONTS_CACHE = None
+
+
+def _enumerate_system_fonts():
+    import ctypes
+    from ctypes import wintypes
+    LF_FACESIZE = 32
+
+    class LOGFONT(ctypes.Structure):
+        _fields_ = [
+            ("lfHeight", wintypes.LONG), ("lfWidth", wintypes.LONG),
+            ("lfEscapement", wintypes.LONG), ("lfOrientation", wintypes.LONG),
+            ("lfWeight", wintypes.LONG), ("lfItalic", ctypes.c_byte),
+            ("lfUnderline", ctypes.c_byte), ("lfStrikeOut", ctypes.c_byte),
+            ("lfCharSet", ctypes.c_byte), ("lfOutPrecision", ctypes.c_byte),
+            ("lfClipPrecision", ctypes.c_byte), ("lfQuality", ctypes.c_byte),
+            ("lfPitchAndFamily", ctypes.c_byte),
+            ("lfFaceName", ctypes.c_wchar * LF_FACESIZE),
+        ]
+
+    class ENUMLOGFONTEX(ctypes.Structure):
+        _fields_ = [
+            ("elfLogFont", LOGFONT),
+            ("elfFullName", ctypes.c_wchar * 64),
+            ("elfStyle", ctypes.c_wchar * 32),
+            ("elfScript", ctypes.c_wchar * 32),
+        ]
+
+    fams = {}
+    FONTENUMPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_int, ctypes.POINTER(ENUMLOGFONTEX), ctypes.c_void_p,
+        wintypes.DWORD, wintypes.LPARAM,
+    )
+
+    def _cb(lpelfe, lpntme, fonttype, lparam):
+        try:
+            if fonttype & 0x0001:    # RASTER_FONTTYPE — 비트맵 옛 폰트(System/Terminal 등) 제외
+                return 1
+            elf = lpelfe.contents
+            face = elf.elfLogFont.lfFaceName
+            if face and not face.startswith("@") and face not in fams:  # '@' = 세로쓰기 변형 제외
+                full = elf.elfFullName or face
+                fams[face] = {
+                    "family": face, "fullName": full,
+                    "postscriptName": full, "style": elf.elfStyle or "normal",
+                }
+        except Exception:
+            pass
+        return 1
+
+    gdi32 = ctypes.windll.gdi32
+    user32 = ctypes.windll.user32
+    hdc = user32.GetDC(0)
+    try:
+        lf = LOGFONT()
+        lf.lfCharSet = 1          # DEFAULT_CHARSET → 모든 글자셋/패밀리 열거
+        lf.lfFaceName = ""
+        gdi32.EnumFontFamiliesExW(hdc, ctypes.byref(lf), FONTENUMPROC(_cb), 0, 0)
+    finally:
+        user32.ReleaseDC(0, hdc)
+    return list(fams.values())
+
+
+@router.get("/main/local-fonts")
+def main_local_fonts(request: Request):
+    """PC 설치 폰트 목록(HWP 편집기 로컬 글꼴 주입용). 🔒 loopback 전용."""
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        return JSONResponse([], status_code=403)
+    global _LOCAL_FONTS_CACHE
+    if _LOCAL_FONTS_CACHE is None:
+        try:
+            _LOCAL_FONTS_CACHE = _enumerate_system_fonts()
+            logger.info(f"[local-fonts] {len(_LOCAL_FONTS_CACHE)}개 시스템 폰트 열거")
+        except Exception:
+            logger.debug("[local-fonts] enumerate failed", exc_info=True)
+            _LOCAL_FONTS_CACHE = []
+    return _LOCAL_FONTS_CACHE
+
+
 # 🔴 2026-06-13 P0-3: idle 게이트. 사용자가 스크롤/탐색 중(썸네일·목록 요청 빈발)이면 무거운
 #   배치(썸네일 prewarm·영상/오디오 EXIF·HEVC 클립)를 양보·일시정지, 손 떼면(idle) 재개.
 #   사진 EXIF(가볍고 정렬에 필수)는 idle 무관 계속. _serve_thumb·skeleton 핸들러가 활동 시각 갱신.

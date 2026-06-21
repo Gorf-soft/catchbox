@@ -25,4 +25,18 @@ cat > "$DEST/theme-init.js" <<'TJS'
   try{const s=JSON.parse(localStorage.getItem('rhwp-settings')||'{}');s.theme=Object.assign({},s.theme,{mode:'light'});localStorage.setItem('rhwp-settings',JSON.stringify(s));}catch(e){}
 })();
 TJS
+# 🔤 로컬 글꼴 — studio 내장 감지함수(detect/get/supported, 빌드별 난독화 이름)를 window.__rhwpFonts 로
+#   노출(CatchBox 가 queryLocalFonts 폴리필 주입 후 자동감지 호출). 재미러 시 이름이 바뀌므로 _동적 추출_.
+JS=$(ls "$DEST"/assets/index-*.js 2>/dev/null | head -1)
+if [ -n "$JS" ] && ! grep -q "__rhwpFonts" "$JS"; then
+  DET=$(grep -oE "async function [A-Za-z0-9_$]+\(\)\{if\([A-Za-z0-9_$]+\)return [A-Za-z0-9_$]+;if\(!" "$JS" | grep -oE "function [A-Za-z0-9_$]+" | sed 's/function //' | head -1)
+  GET=$(grep -oE "function [A-Za-z0-9_$]+\(\)\{return [A-Za-z0-9_$]+\?\?\[\]\}" "$JS" | grep -oE "function [A-Za-z0-9_$]+" | sed 's/function //' | head -1)
+  SUP=$(grep -oE "function [A-Za-z0-9_$]+\(\)\{return typeof window.queryLocalFonts==" "$JS" | grep -oE "function [A-Za-z0-9_$]+" | sed 's/function //' | head -1)
+  if [ -n "$DET" ] && [ -n "$GET" ] && [ -n "$SUP" ]; then
+    printf '\n;try{window.__rhwpFonts={detect:%s,get:%s,supported:%s}}catch(e){}\n' "$DET" "$GET" "$SUP" >> "$JS"
+    echo "로컬글꼴 노출 패치: detect=$DET get=$GET supported=$SUP"
+  else
+    echo "⚠️ 로컬글꼴 함수명 추출 실패 — doc-list-view _enableLocalFonts 가 작동하려면 수동 패치 필요"
+  fi
+fi
 echo "미러 완료: $(du -sh "$DEST" | cut -f1)"
