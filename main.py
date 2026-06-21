@@ -1342,9 +1342,9 @@ def _on_open_file_request(path: str) -> None:
 
 
 def _submit_paths_to_hub(paths: list) -> dict:
-    """HUB 드롭 — 🔴 2026-06-18 (사용자 결정): 파일 드롭 = _뷰어로 열기_(C안), 채팅 아님.
-    폴더 = 라이브러리 출처 등록(/main/drop-add, 복사 0). 파일 = /main/open-file 로 인덱싱 후
-    첫 아이템을 뷰어로 엶(등록폴더 밖이면 받은함에 그 파일만 복사). 채팅 드롭은 채팅 iframe 별도 처리."""
+    """HUB 드롭 — 파일 드롭 = _뷰어로 열기_(채팅 아님). 폴더 = 라이브러리 출처 등록(/main/drop-add, 복사 0).
+    🆕 2026-06-21 파일 = /main/open-file → _뷰어 전용(ephemeral)_: 외부 파일은 복사·인덱싱 0, 경로로 바로 봄
+       (사진정리 안 흐트러뜨림). '받은파일함에 담기'로만 정식 추가. 채팅 드롭은 채팅 iframe 별도 처리."""
     import os as _os
     if not paths:
         return {"ok": False, "error": "no_paths"}
@@ -1448,9 +1448,14 @@ def _bind_hub_drop_handler(window) -> None:
                     open_items = (res or {}).get("open_items") or []
                     if open_items:
                         # 🔗 2026-06-19 드롭=뷰어: _먼저 즉시 열고_ → 격자 갱신은 그 뒤(열기 지연 제거).
-                        window.evaluate_js("window.cbxOpenFile && window.cbxOpenFile("
-                                           + _json.dumps(open_items[0]) + ")")
-                        window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
+                        # 🆕 2026-06-21 드롭한 파일 _전부_ 열기(문서=탭 누적). 미디어는 순서대로(마지막 풀스크린).
+                        for _oi in open_items:
+                            window.evaluate_js("window.cbxOpenFile && window.cbxOpenFile("
+                                               + _json.dumps(_oi) + ")")
+                        # 🆕 2026-06-21 ephemeral(복사·인덱싱 0)만이면 rescan 불필요 — 라이브러리 안 변함(가볍게).
+                        #   받은함 복사된 항목(오디오 등)이 하나라도 있으면 그때만 격자 갱신.
+                        if any(not (_oi or {}).get("ephemeral") for _oi in open_items):
+                            window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
                     else:
                         # 폴더 등록만 등 = 격자 갱신 + 결과 토스트(시각 피드백).
                         window.evaluate_js("window.cbxArrivalFlush && window.cbxArrivalFlush()")
