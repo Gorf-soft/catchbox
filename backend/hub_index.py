@@ -55,6 +55,30 @@ def drive_root_of(path) -> Optional[str]:
         return None
 
 
+# 🆕 2026-06-21 마운트된 드라이브 글자 — GetLogicalDrives 비트마스크(디스크를 _찔러보지 않고_ 즉시).
+#   분리 판정을 os.path.isdir(경로) 로 하면 분리된 외장하드 경로를 _직접 접근 시도_ 해 느려질 수 있음
+#   ("D:\\ 를 찾으러 감"). 마운트 글자 집합만 보면 디스크 접근 0 → 분리 드라이브는 글자 부재로 즉시 판별.
+_MOUNTED_CACHE = {"t": 0.0, "letters": None}
+def mounted_drive_letters():
+    """현재 마운트된 드라이브 글자 set (예: {'C','D'}). 실패 시 None(감지 불가 → 호출측이 폴백).
+    2초 캐시 — 격자/스캔에서 매번 불려도 부담 0."""
+    import time as _t
+    c = _MOUNTED_CACHE
+    now = _t.monotonic()
+    if c["letters"] is not None and (now - c["t"]) < 2.0:
+        return c["letters"]
+    s = None
+    try:
+        import ctypes, string as _string
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        s = {l for i, l in enumerate(_string.ascii_uppercase) if bitmask & (1 << i)}
+    except Exception:
+        s = None
+    c["t"] = now
+    c["letters"] = s
+    return s
+
+
 def volume_serial_of(path) -> Optional[str]:
     """경로가 놓인 _마운트된_ 드라이브의 볼륨 일련번호(8자리 hex). 윈도우 전용, 실패 시 None.
     🔴 드라이브가 _연결돼 있어야_ 읽힘(분리 상태면 None) → 식별은 '꽂혀 있을 때' 기록해 둔다."""
@@ -886,19 +910,29 @@ class HubIndex:
 
     # ── EXIF 후작업 백필 (촬영일 타임라인 + GPS, DB 캐시) ─────────
     def _disconnected_source_ids(self) -> set:
-        """🔵 2026-06-19 지금 _도달불가_(드라이브 분리 등, path 가 디렉토리 아님)인 source id.
+        """🔵 2026-06-19 지금 _도달불가_(드라이브 분리 등)인 source id.
         EXIF pending/재큐에서 제외 → 분리된 외장하드 사진을 매 부팅 재읽기/재시도 안 함.
-        재연결되면 path 가 다시 디렉토리 → 자동으로 pending 에 포함(이어서 처리)."""
+        재연결되면 자동으로 pending 에 포함(이어서 처리).
+        🆕 2026-06-21 판정 = 마운트 글자 집합(GetLogicalDrives) — 분리 드라이브 경로를 _직접 찔러보지 않음_
+           (os.path.isdir(D:\\) 가 분리 시 느려지던 것 제거). 글자 못 뽑는 경로(UNC 등)만 isdir 폴백."""
         import os as _os
+        mounted = mounted_drive_letters()
         out = set()
         try:
             for s in self.get_sources():
                 p = s.get("path") or ""
-                try:
-                    if p and not _os.path.isdir(p):
-                        out.add(int(s["id"]))
-                except Exception:
-                    pass
+                if not p:
+                    continue
+                drv = p[0].upper() if len(p) >= 2 and p[1] == ":" else None
+                if drv and mounted is not None:
+                    if drv not in mounted:
+                        out.add(int(s["id"]))            # 글자 부재 = 분리 (디스크 접근 0)
+                else:
+                    try:
+                        if not _os.path.isdir(p):
+                            out.add(int(s["id"]))         # UNC 등 폴백
+                    except Exception:
+                        pass
         except Exception:
             pass
         return out

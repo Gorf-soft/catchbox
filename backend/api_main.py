@@ -99,14 +99,24 @@ def _disconnected_render_filter(idx, cache_dir: Path):
         sources = idx.get_sources()
     except Exception:
         return None
+    # 🆕 2026-06-21 분리 판정 = 마운트 글자 집합(디스크 안 찔러봄). 매 /list·/meta 호출 부담 0.
+    from backend.hub_index import mounted_drive_letters
+    mounted = mounted_drive_letters()
     disc = set()
     for s in sources:
         p = s.get("path") or ""
-        try:
-            if p and not Path(p).is_dir():
+        if not p:
+            continue
+        drv = p[0].upper() if len(p) >= 2 and p[1] == ":" else None
+        if drv and mounted is not None:
+            if drv not in mounted:
                 disc.add(s["id"])
-        except Exception:
-            pass
+        else:
+            try:
+                if not Path(p).is_dir():    # UNC 등 폴백
+                    disc.add(s["id"])
+            except Exception:
+                pass
     if not disc:
         return None
     import os as _os
@@ -974,7 +984,17 @@ async def _serve_thumb(request: Request, it: dict, size: str, local: bool = True
     iid = it["id"]
     abs_path = Path(it["path"])
     cache_dir = _hub_cache_dir(request)
-    original_exists = abs_path.is_file()
+    # 🆕 2026-06-21 분리 드라이브 항목이면 원본을 _찔러보지 않고_(is_file 생략) 캐시로 직행.
+    #   썸네일 hot path 에서 disconnected D:\ 경로를 매번 접근 시도하던 것 제거("D:\\ 안 찾음").
+    #   마운트 글자 부재 = 분리 → original 없음으로 간주 → 아래 캐시 폴백이 그림.
+    from backend.hub_index import mounted_drive_letters as _mdl
+    _mset = _mdl()
+    _pstr = str(abs_path)
+    _pdrv = _pstr[0].upper() if len(_pstr) >= 2 and _pstr[1] == ":" else None
+    if _pdrv and _mset is not None and _pdrv not in _mset:
+        original_exists = False
+    else:
+        original_exists = abs_path.is_file()
     # 🔴 2026-06-16 오프라인 감상: 원본 없어도(외장하드 분리/이동) _캐시된 썸네일/프리뷰_ 있으면 보여줌.
     #   옛 철학 "원본 없으면 404"를 뒤집음 — 외장하드를 PC 사진관처럼 늘 감상(차별점). 캐시도 없을 때만 404.
 
@@ -2527,10 +2547,31 @@ async def main_rescan(request: Request):
     # 🔴 2026-06-13 P0-1: os.scandir+stat walk 를 _스레드로_ 분리 → uvicorn 단일 이벤트 루프
     #   블로킹 제거. 대형 소스(C:\ 등) walk 중에도 /main/list·thumb·채팅 등 다른 API 가 응답.
     #   (DB 쓰기는 hub_index._conn 의 lock 으로 직렬화 — 스레드 안전. 배치커밋만 짧게 점유.)
+    # 🆕 2026-06-21 분리/건너뛰기 드라이브는 _찾으러 가지 않음_ (디스크 접근 0).
+    #   - 분리(마운트 글자 부재) → 스캔 스킵. C:만 켜져 있으면 C:만 동작, D: 안 찾음.
+    #   - declined('이 드라이브 안 묻기'=건너뛰기) → _연결돼 있어도_ 스캔 스킵(사용자 명시).
+    #   캐시된 썸네일은 _disconnected_render_filter 가 계속 보여줌(오프라인 감상 유지).
+    from backend.hub_index import mounted_drive_letters as _mdl
+    _mounted = _mdl()
+    try:
+        _declined = set(request.app.state.app_state.config.get("declined_drive_serials", []) or [])
+    except Exception:
+        _declined = set()
+    def _skip_scan(s):
+        p = s.get("path") or ""
+        drv = p[0].upper() if len(p) >= 2 and p[1] == ":" else None
+        if drv and _mounted is not None and drv not in _mounted:
+            return True
+        if s.get("volume_serial") and s.get("volume_serial") in _declined:
+            return True
+        return False
+
     def _do_rescan():
         sc = rm = 0
         for s in sources:
             try:
+                if _skip_scan(s):
+                    continue
                 if not Path(s["path"]).is_dir():
                     continue
                 # user 소스면 CatchBox 앱폴더 제외 (기본소스와 이중소유 방지). 2026-06-02
@@ -2591,9 +2632,19 @@ async def main_rescan(request: Request):
                 run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑦ 영상 5초 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
-        # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
-        threading.Timer(3.0, lambda: threading.Thread(
-            target=_maintenance, name="hub-maintenance-rescan", daemon=True).start()).start()
+        # 🆕 2026-06-21 #1: 사소한 rescan(새 항목 0 · 재연결 0)은 _전체 유지보수 재가동 안 함_.
+        #   파일 하나 추가/포커스 복귀마다 EXIF·prewarm·클립 패스를 통째로 다시 띄우던 부담 제거.
+        #   재가동 조건 = (a) 새 항목 추가됨  또는  (b) 외장하드가 _방금 재연결_ 됨(남은 굽기 이어서).
+        _prev_mounted = getattr(_ast, "_last_mounted_letters", None)
+        _reconnected = bool(_mounted and _prev_mounted is not None and (_mounted - _prev_mounted))
+        try:
+            _ast._last_mounted_letters = _mounted
+        except Exception:
+            pass
+        if added or _reconnected:
+            # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
+            threading.Timer(3.0, lambda: threading.Thread(
+                target=_maintenance, name="hub-maintenance-rescan", daemon=True).start()).start()
     except Exception:
         logger.debug("[rescan] exif/pregen skipped", exc_info=True)
     return {

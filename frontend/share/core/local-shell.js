@@ -593,6 +593,9 @@ try {
   window.cbxOpenFile = (item) => {
     try {
       if (!item || item.id == null) return;
+      // 🆕 2026-06-21 "방금 파일 뷰어를 열었다" 표식 — 드래그앤드롭이 풀스크린/문서 뷰어를 여는 동시에
+      //   도착 플러시(cbxArrivalFlush)가 최근추가로 _튕기는_ 것 차단(레이스 무관). 드롭 = 풀스크린만.
+      try { window.__cbxViewerOpenedAt = Date.now(); } catch (_) {}
       // 🔴 로컬 모드 규칙(local-adapter): URL 빌더가 _path 자리를 id_ 로 사용(getPhotos 도 path:String(id)).
       //   백엔드가 실제 파일경로를 주면 ?id=<경로>로 깨지므로 _id 로 정규화_. filename 은 확장자 판별용.
       const it = {
@@ -1464,8 +1467,18 @@ export function installLocalShell() {
       _types = (j && j.types) || [];
     } catch (_) {}
     const _nav = (id) => aside.querySelector(`.cbx-nav-item[data-id="${id}"]`);
+    // 🆕 2026-06-21 사용자가 _뭔가 보고 있는 중_이면 도착 분류로 _이동하지 않음_:
+    //   ① 문서 탭 뷰어(#dl-pv)  ② 사진/영상 풀스크린(.fs-root / view=fullscreen)
+    //   ③ 방금(≤6초) cbxOpenFile 로 연 뷰어(드롭→풀스크린과 플러시의 레이스 차단).
+    //   → 드래그앤드롭으로 파일 추가하면 _풀스크린만_ 뜨고 최근추가로 튕기지 않음.
+    //     (보던 게 없을 때만 = 모바일 전송처럼만 최근추가/문서/음악으로 안내.)
+    const _docViewerOpen = (() => { const ov = document.getElementById("dl-pv"); return !!ov && ov.style.display !== "none"; })();
+    const _fullscreenOpen = (() => { try { return stateStore.get("view") === "fullscreen" || !!document.querySelector(".fs-root"); } catch (_) { return false; } })();
+    const _justOpenedViewer = (() => { try { return (Date.now() - (window.__cbxViewerOpenedAt || 0)) < 6000; } catch (_) { return false; } })();
+    const _viewerOpen = _docViewerOpen || _fullscreenOpen || _justOpenedViewer;
     try {
-      if (_types.includes("photo") || _types.includes("video")) _nav("recent")?.click();
+      if (_viewerOpen) { /* 보는 중 — 이동하지 않음 */ }
+      else if (_types.includes("photo") || _types.includes("video")) _nav("recent")?.click();
       else if (_types.includes("doc")) _nav("doc")?.click();
       else if (_types.includes("audio")) _nav("audio")?.click();
       else if (stateStore.get("view") === "grid") await viewRouter.switch("grid");

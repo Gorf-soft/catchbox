@@ -33,6 +33,10 @@ function _clean(fn){
 }
 // 표시 제목 = 메타 제목 우선(없으면 파일명), 둘 다 불필요 문구 정리.
 function _disp(it){ return _clean((it && (it.title || it.filename)) || ""); }
+// 🆕 2026-06-21 앨범아트 폴백 — 아트 없으면 _시커먼 사각형_ 대신 음표 + 제목(한두 글자라도) 보이게.
+//   커버 맨 뒤(z-index:0)에 깔고, 아트 img 가 로드되면 그 위(z-index:1)를 덮음. 실패(onerror=opacity:0)면 폴백이 비침.
+const _NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+function _coverFb(label){ return `<div class="ml-cover-fb">${_NOTE_SVG}<span class="ml-fb-t">${_esc(label||"")}</span></div>`; }
 // 파일명(확장자만 제거) — 곡 탭 첫 줄. 검색이 무엇에 걸렸는지 보이도록 원본 유지.
 function _stripExt(fn){ return String(fn||"").replace(/\.[^.]+$/,""); }
 // 곡이 검색어에 매칭? 파일명/메타 곡명/가수 모두 대상.
@@ -157,7 +161,7 @@ function _renderMain(){
       const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
       return `<div class="ml-card${_sel===g.key?" sel":""}" data-key="${_esc(g.key)}">
         <button class="ml-more ml-card-more" type="button" data-malbum="${_esc(g.key)}" title="메뉴">${_KEBAB}</button>
-        <div class="ml-cover"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
+        <div class="ml-cover">${_coverFb(g.label)}<img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
           <span class="ml-count">♪ ${g.items.length}곡</span>
           <button class="ml-play-fab" data-pf="${_esc(g.key)}" aria-label="재생"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>
         <div class="ml-card-name" title="${_esc(g.label)}">${_esc(g.label)}</div>
@@ -193,7 +197,7 @@ function _renderMain(){
     main.innerHTML = list.length ? `<div class="ml-grid">` + list.map(g=>{
       const cover=g.items[0]?`/api/main/albumart?id=${g.items[0].id}`:"";
       return `<div class="ml-card ml-card-artist${_selArtist===g.key?" sel":""}" data-akey="${_esc(g.key)}">
-        <div class="ml-cover ml-cover-round"><img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
+        <div class="ml-cover ml-cover-round">${_coverFb(g.label)}<img loading="lazy" src="${cover}" onerror="this.style.opacity=0">
           <button class="ml-play-fab" data-pa="${_esc(g.key)}" aria-label="재생"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>
         <div class="ml-card-name" title="${_esc(g.label)}">${_esc(g.label)}</div>
         <div class="ml-card-sub">${g.items.length}곡</div>

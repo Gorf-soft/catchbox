@@ -658,6 +658,44 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   background: rgba(0, 0, 0, 0.55);
   display: flex; flex-direction: column;
 }
+/* 🆕 2026-06-21 문서 풀스크린 _탭_ — 여러 문서를 띄워놓고 왔다갔다 비교(브라우저식). */
+.dl-pv-tabs {
+  flex: 0 0 auto; display: flex; align-items: stretch; gap: 3px;
+  padding: 7px 8px 0; background: var(--rail-bg);
+  border-bottom: 1px solid var(--rail-border);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+}
+.dl-pv-tab {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 7px;
+  height: 36px; max-width: 240px; padding: 0 4px 0 11px;
+  background: transparent; color: var(--rail-text); opacity: .62;
+  border: 1px solid transparent; border-bottom: 0;
+  border-radius: 9px 9px 0 0; cursor: pointer; font-size: 12.5px;
+  transition: background .12s ease, opacity .12s ease;
+}
+.dl-pv-tab:hover { opacity: .85; background: var(--rail-hover-bg); }
+.dl-pv-tab.active {
+  opacity: 1; background: var(--rail-hover-bg);
+  border-color: var(--rail-border); box-shadow: inset 0 2px 0 #5558D9;
+}
+.dl-pv-tab-badge {
+  flex: 0 0 auto; font-size: 9.5px; font-weight: 800; letter-spacing: .02em;
+  padding: 2px 5px; border-radius: 5px;
+  background: rgba(85, 88, 217, .16); color: #8d8ff0;
+}
+.dl-pv-tab-name {
+  flex: 1 1 auto; min-width: 0; max-width: 150px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600;
+}
+.dl-pv-tab-x {
+  flex: 0 0 auto; width: 22px; height: 22px; border: 0; background: transparent;
+  color: inherit; opacity: .6; cursor: pointer; font-size: 12px; line-height: 1; border-radius: 6px;
+}
+.dl-pv-tab-x:hover { opacity: 1; background: rgba(255, 255, 255, .14); }
+.dl-pv-panes { flex: 1 1 auto; position: relative; min-height: 0; }
+.dl-pv-pane { position: absolute; inset: 0; display: none; flex-direction: column; min-height: 0; }
+.dl-pv-pane.active { display: flex; }
+.dl-pv-spacer { flex: 1 1 auto; }
 .dl-pv-bar {
   flex: 0 0 auto; height: 48px; display: flex; align-items: center; gap: 12px;
   padding: 0 12px; background: var(--rail-bg); color: var(--rail-text);
@@ -1629,7 +1667,15 @@ body.cbx-mbar .dl-list { padding-bottom: 80px; }
 .ml-card.sel .ml-cover { outline:2px solid var(--ml-accent,#5558D9); outline-offset:-1px; }
 /* 🔴 클리핑을 img(border-radius:inherit)로 옮김 — overflow:hidden 제거해야 hover 플레이 FAB(특히 원형 커버)가 안 잘림 */
 .ml-cover { position:relative; aspect-ratio:1; border-radius:6px; background:#282828; box-shadow:0 8px 16px rgba(0,0,0,.4); }
-.ml-cover img { width:100%; height:100%; object-fit:cover; position:absolute; inset:0; border-radius:inherit; }
+.ml-cover img { width:100%; height:100%; object-fit:cover; position:absolute; inset:0; border-radius:inherit; z-index:1; }
+/* 🆕 2026-06-21 앨범아트 폴백(음표 + 제목) — 아트 없을 때 시커먼 사각형 방지. 아트 img 가 z-index:1 로 위를 덮음. */
+.ml-cover-fb { position:absolute; inset:0; z-index:0; border-radius:inherit; overflow:hidden;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px;
+  padding:10px; box-sizing:border-box; text-align:center;
+  background:linear-gradient(150deg,#3b3b45,#26262e); color:#c9ccd6; }
+.ml-cover-fb svg { width:32px; height:32px; opacity:.6; flex:0 0 auto; }
+.ml-cover-fb .ml-fb-t { font-size:12px; font-weight:700; line-height:1.3; max-width:100%;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; word-break:break-all; }
 .ml-card-name { font-size:14px; font-weight:700; margin-top:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ml-card-sub { font-size:12px; color:var(--rail-sub,#999); margin-top:4px; }
 /* 유튜브뮤직식 곡수 뱃지(앨범아트 위, 우하단). 평소 노출 → hover 시 재생 FAB 와 교차 */
