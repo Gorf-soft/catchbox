@@ -757,6 +757,10 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   white-space: pre-wrap; word-break: break-word; tab-size: 4;
 }
 /* 🆕 한글(HWP) 미리보기 — 페이지별 SVG 를 회색 배경에 흰 페이지 카드로 세로 스크롤. */
+/* 🆕 2026-06-22 HWP = rhwp-studio 풀 편집기 iframe 호스트(뷰어 폐기) — 화면 꽉 채움. */
+.dl-pv-hwp-host { flex: 1 1 auto; min-height: 0; background: #fff; display: flex; }
+.dl-pv-hwp-host iframe { flex: 1 1 auto; width: 100%; height: 100%; border: 0; display: block; }
+.dl-pv-hwp-host .dl-pv-msg { margin: auto; }
 .dl-pv-hwp {
   flex: 1 1 auto; overflow: auto; background: #5f5f66;
   padding: 20px 16px; text-align: center;

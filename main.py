@@ -2055,6 +2055,15 @@ def create_app():
     # Serve assets (logo images, sounds, etc.)
     app.mount("/assets", StaticFiles(directory=str(BUNDLE_DIR / "assets")), name="assets")
 
+    # 🆕 2026-06-22 rhwp-studio(한글 편집기) 자체 호스팅 — 배포본이 절대경로 /rhwp/ 를 써서
+    #   전용 마운트. 오프라인·외부의존0(edwardkim.github.io 안 씀). HWP 뷰어가 iframe(/rhwp/)으로 임베드.
+    try:
+        _studio_dir = FRONTEND_DIR / "share" / "vendor" / "rhwp-studio"
+        if _studio_dir.is_dir():
+            app.mount("/rhwp", StaticFiles(directory=str(_studio_dir), html=True), name="rhwp-studio")
+    except Exception:
+        logger.debug("[rhwp] studio mount skipped", exc_info=True)
+
     # 2026-05-29: 이미지 사이즈/품질 비교 sample 페이지 — 테스트 완료 후 폐기.
     #   외부 LAN 모두 열려있어 보안 우려로 mount + middleware whitelist 모두 제거.
     #   frontend/sample/ 파일 자체는 보존 (사용자 파일 절대 삭제 금지 규칙).

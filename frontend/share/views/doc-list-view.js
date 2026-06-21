@@ -503,6 +503,7 @@ function _closeDocTab(id) {
   const i = _tabs.findIndex(t => t.id === id);
   if (i < 0) return;
   const [t] = _tabs.splice(i, 1);
+  try { t.paneEl?._rhwpEditor?.destroy?.(); } catch (_) {}   // 한글 편집기 iframe·리스너 정리
   t.paneEl?.remove();                    // iframe/렌더 즉시 해제
   if (!_tabs.length) { _destroyDocOverlay(); return; }   // 마지막 탭 → 완전 종료
   if (_activeTab === id) _activeTab = _tabs[Math.min(i, _tabs.length - 1)].id;  // 이웃으로 전환
@@ -549,10 +550,10 @@ function _actionsHTML(kind, item) {
       <button class="dl-pv-tool" type="button" data-tool="split" title="페이지 빼내기">✂️ 나누기</button>
       <button class="dl-pv-tool" type="button" data-tool="rotate" title="회전">🔄 회전</button>`;
   } else if (kind === "hwp") {
-    tools = `<button class="dl-pv-save" type="button" title="PDF로 저장(한글 없이도 보임)">📄 PDF로 저장</button>`;
+    tools = `<button class="dl-pv-save" type="button" title="편집 내용을 _새 파일_(원본명_편집본.hwp)로 저장 — 원본은 안전">💾 저장</button>`;
   }
-  // 인쇄 — client-side 렌더 뷰어(HWP/워드/엑셀/텍스트)에 🖨 (PDF 는 크로미움 내장 뷰어가 자체 인쇄).
-  const printBtn = (kind === "hwp" || kind === "office" || kind === "text")
+  // 인쇄 — client-side 렌더 뷰어(워드/엑셀/텍스트)에 🖨. PDF=크로미움 내장 뷰어 / HWP=편집기 자체 인쇄(파일 메뉴) → 제외.
+  const printBtn = (kind === "office" || kind === "text")
     ? `<button class="dl-pv-tool dl-pv-print" type="button" title="인쇄(프린터·PDF로 저장)">🖨 인쇄</button>` : "";
   const right = eph
     ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">📥 받은파일함에 담기</button>`
@@ -649,8 +650,7 @@ function _wireActions(box, tab) {
       else if (t === "rotate") _openPdfRotate(item.id);
     }));
   } else if (kind === "hwp") {
-    const hostId = pane && pane.querySelector(".dl-pv-hwp") ? pane.querySelector(".dl-pv-hwp").id : null;
-    box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwpAsPdf(item, hostId));
+    box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwpEdited(item, pane));
   }
 }
 
@@ -663,6 +663,7 @@ function _openPreview(item) { _openDocTab(item, "pdf", _buildPdfPane); }
 // 완전 종료 — 모든 탭/오버레이 제거(마지막 탭 닫힘 / 외부에서 다른 파일 열기 / 프로그램 종료).
 function _destroyDocOverlay() {
   if (_onPvKey) { window.removeEventListener("keydown", _onPvKey); _onPvKey = null; }
+  try { _tabs.forEach(t => { try { t.paneEl?._rhwpEditor?.destroy?.(); } catch (_) {} }); } catch (_) {}
   document.getElementById("dl-pv")?.remove();
   _tabs = []; _activeTab = null;
 }
@@ -735,23 +736,54 @@ async function _saveHwpAsPdf(item, hostId) {
   }
 }
 
+// 🆕 2026-06-22 HWP = _뷰어 폐기, 풀 편집기(rhwp-studio)로 교체_ — 열면 바로 한컴-한글급 편집화면.
+//   자체 호스팅 studio(/rhwp/)를 iframe 임베드(오프라인·외부의존0). loadFile 로 문서 즉시 로드.
 async function _buildHwpPane(pane, item) {
   const url = _streamUrl(item);  // ephemeral=경로 / 인덱싱=id 스트림 (원본 바이트)
-  // 탭별 유니크 host id(여러 HWP 동시 표시·PDF저장 대상 식별) — 탭 키 기반(특수문자 인코딩).
-  const hostId = "dl-pv-hwp-" + encodeURIComponent(pane.dataset.tab || item._ephemeralPath || String(item.id));
-  pane.innerHTML = `<div class="dl-pv-hwp" id="${_esc(hostId)}"><div class="dl-pv-msg">한글 문서 불러오는 중…</div></div>`;
-  const host = pane.querySelector(".dl-pv-hwp");
+  pane.innerHTML = `<div class="dl-pv-hwp-host"><div class="dl-pv-msg">한글 편집기 불러오는 중…<br><span style="opacity:.7">(처음 한 번 엔진 로드 — 잠시만요)</span></div></div>`;
+  const host = pane.querySelector(".dl-pv-hwp-host");
   try {
     const resp = await fetch(url, { cache: "no-store" });
     if (!resp.ok) throw new Error("stream " + resp.status);
     const buf = await resp.arrayBuffer();
     if (!pane.isConnected) return;   // 로딩 중 탭/뷰어 닫힘 → 중단
-    const { renderHwp } = await import("../vendor/rhwp/hwp-preview.js");
-    await renderHwp(buf, host);
+    const { createEditor } = await import("../vendor/rhwp-editor/editor.js");
+    host.innerHTML = "";
+    const editor = await createEditor(host, { studioUrl: "/rhwp/" });
+    if (!pane.isConnected) { try { editor.destroy(); } catch (_) {} return; }
+    pane._rhwpEditor = editor;   // 💾 저장 시 사용 + 탭 닫을 때 정리
+    await editor.loadFile(buf, item.filename || "document.hwp");
   } catch (err) {
-    console.warn("[doclist] hwp preview failed", err);
-    if (host) host.innerHTML = `<div class="dl-pv-msg">이 한글 문서는 미리보기를 못했어요.<br>⬇ 로 받아서 한글에서 열어보세요.</div>`;
+    console.warn("[doclist] hwp editor failed", err);
+    if (host) host.innerHTML = `<div class="dl-pv-msg">한글 편집기를 불러오지 못했어요.<br>⬇ 로 받아서 한글에서 열어보세요.</div>`;
   }
+}
+
+// 💾 편집한 HWP 저장 — 🔴 _절대 원본 덮어쓰기 X_ → _새 파일_(원본명_편집본.hwp)로 저장(데이터 보호 규칙).
+//   exportHwpVerify(자기 재로드 검증)로 손상 여부 확인 후 저장. 인덱싱 항목은 원본 폴더(near_id)에, ephemeral 은 받은파일함에.
+async function _saveHwpEdited(item, pane) {
+  const editor = pane && pane._rhwpEditor;
+  if (!editor) { _toast("편집기를 불러오는 중이에요 — 잠시 후 다시"); return; }
+  _toast("저장 중…");
+  try {
+    let verify = null;
+    try { verify = await editor.exportHwpVerify(); } catch (_) {}
+    const out = await editor.exportHwp();   // Uint8Array (HWP)
+    if (!out || !out.length) { _toast("저장 실패(빈 결과)"); return; }
+    const base = (item.filename || "문서").replace(/\.hwpx?$/i, "");
+    const outName = base + "_편집본.hwp";
+    const fd = new FormData();
+    fd.append("file", new Blob([out], { type: "application/x-hwp" }), outName);
+    fd.append("filename", outName);
+    if (item && item.id != null) fd.append("near_id", String(item.id));   // 원본 폴더에(ephemeral=받은함 기본)
+    const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
+    const j = await r.json();
+    if (j && j.ok) {
+      const warn = (verify && verify.recovered === false) ? " ⚠️(검증 경고 — 한글에서 한번 확인 권장)" : "";
+      _toast(`저장됨 · ${j.name}${warn}`);
+      try { _reloadDocs(); } catch (_) {}
+    } else { _toast("저장 실패"); }
+  } catch (e) { console.warn("[doclist] hwp save failed", e); _toast("저장 실패"); }
 }
 function _openHwpPreview(item) { _openDocTab(item, "hwp", _buildHwpPane); }
 
