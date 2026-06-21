@@ -813,7 +813,7 @@ function _enableLocalFonts(editor) {
   if (!win) return;
   win.queryLocalFonts = async function () {
     try {
-      const r = await fetch("/main/local-fonts", { cache: "no-store" });
+      const r = await fetch("/api/main/local-fonts", { cache: "no-store" });
       const list = await r.json();
       return (list || []).map(function (f) {
         return {

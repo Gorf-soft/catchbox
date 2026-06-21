@@ -521,6 +521,8 @@ def _enumerate_system_fonts():
             if fonttype & 0x0001:    # RASTER_FONTTYPE — 비트맵 옛 폰트(System/Terminal 등) 제외
                 return 1
             elf = lpelfe.contents
+            if elf.elfLogFont.lfCharSet == 2:   # SYMBOL_CHARSET — 기호 폰트(Marlett/Wingdings 등) 제외
+                return 1
             face = elf.elfLogFont.lfFaceName
             if face and not face.startswith("@") and face not in fams:  # '@' = 세로쓰기 변형 제외
                 full = elf.elfFullName or face
