@@ -530,15 +530,62 @@ function _pvBarHTML(kind, item) {
   } else if (kind === "hwp") {
     tools = `<button class="dl-pv-save" type="button" title="PDF로 저장(한글 없이도 보임)">📄 PDF로 저장</button>`;
   }
+  // 🆕 2026-06-21 인쇄 — client-side 렌더 뷰어(HWP/워드/엑셀/텍스트)에 🖨 (PDF 는 크로미움 내장 뷰어가 자체 인쇄).
+  const printBtn = (kind === "hwp" || kind === "office" || kind === "text")
+    ? `<button class="dl-pv-tool dl-pv-print" type="button" title="인쇄(프린터·PDF로 저장)">🖨 인쇄</button>` : "";
   const right = eph
     ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">📥 받은파일함에 담기</button>`
     : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">⬇</button>`;
   return `<div class="dl-pv-bar">
       <button class="dl-pv-close" type="button" aria-label="문서 뷰어 닫기" title="문서 뷰어 닫기">←</button>
-      ${tools}
+      ${tools}${printBtn}
       <span class="dl-pv-spacer"></span>
       ${right}
     </div>`;
+}
+
+// 🆕 2026-06-21 인쇄 — rhwp(공식 인쇄 API 없음·README 권장: SVG 를 DOM 에 넣고 브라우저 인쇄 + 인쇄 CSS).
+//   숨김 iframe 에 렌더된 콘텐츠(HWP=SVG 페이지 / 워드·엑셀·텍스트=HTML)만 복제 후 인쇄 → 뷰어 UI 안 섞임.
+//   WebView2 에서 window.open 팝업보다 iframe.print() 가 안정적.
+function _printPane(pane, title) {
+  const host = pane && pane.querySelector(".dl-pv-hwp, .dl-pv-office, .dl-pv-code-host");
+  if (!host || !host.innerHTML.trim() || host.querySelector(".dl-pv-msg")) {
+    _toast("아직 불러오는 중이에요 — 잠시 후 다시"); return;
+  }
+  document.getElementById("dl-print-frame")?.remove();
+  const ifr = document.createElement("iframe");
+  ifr.id = "dl-print-frame";
+  ifr.setAttribute("aria-hidden", "true");
+  ifr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
+  document.body.appendChild(ifr);
+  const d = ifr.contentDocument || (ifr.contentWindow && ifr.contentWindow.document);
+  if (!d) { _toast("인쇄 준비 실패"); ifr.remove(); return; }
+  d.open();
+  d.write(
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _esc(title || "문서") + '</title>' +
+    '<style>' +
+      '@page{margin:10mm}' +
+      'html,body{margin:0;padding:0;background:#fff;color:#111;font-family:"Malgun Gothic","맑은 고딕",Pretendard,sans-serif}' +
+      '.hwp-page{display:block;margin:0 auto 0;page-break-after:always;break-after:page}' +
+      '.hwp-page:last-child{page-break-after:auto;break-after:auto}' +
+      '.hwp-page svg{display:block;width:100%;height:auto}' +
+      'img{max-width:100%;height:auto}' +
+      '.xl-tabs{display:none}.xl-sheet{display:block!important;margin:0 0 14px}' +
+      'table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #ccc;padding:4px 8px;font-size:12px}' +
+      'pre,.dl-code{white-space:pre-wrap;word-break:break-word;font-family:Consolas,"D2Coding",monospace;font-size:12px;margin:0}' +
+      '.hljs-ln-numbers{display:none}' +   /* 줄번호는 인쇄서 제외(가독성) */
+    '</style></head><body>' + host.innerHTML + '</body></html>'
+  );
+  d.close();
+  let done = false;
+  const run = () => {
+    if (done) return; done = true;
+    try { ifr.contentWindow.focus(); ifr.contentWindow.print(); }
+    catch (e) { console.warn("[doclist] print failed", e); _toast("인쇄를 열 수 없어요"); }
+  };
+  try { ifr.contentWindow.onload = run; } catch (_) {}
+  setTimeout(run, 500);                                  // load 못 받아도 폴백 인쇄
+  setTimeout(() => { try { ifr.remove(); } catch (_) {} }, 60000);   // 인쇄 후 정리
 }
 
 async function _pvDownload(item) {
@@ -575,6 +622,7 @@ function _wirePaneBar(pane, item, kind, hostId) {
   pane.querySelector(".dl-pv-dl")?.addEventListener("click", () => _pvDownload(item));
   const _keepBtn = pane.querySelector(".dl-pv-keep");
   if (_keepBtn) _keepBtn.addEventListener("click", () => _keepFile(item, _keepBtn));
+  pane.querySelector(".dl-pv-print")?.addEventListener("click", () => _printPane(pane, item && item.filename));
   if (kind === "pdf") {
     pane.querySelectorAll(".dl-pv-tool").forEach(b => b.addEventListener("click", () => {
       const t = b.dataset.tool;
