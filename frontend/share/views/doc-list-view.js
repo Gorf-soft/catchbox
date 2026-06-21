@@ -554,6 +554,7 @@ function _actionsHTML(kind, item) {
     tools = `
       <button class="dl-pv-tool dl-pv-hwp-open" type="button" title="다른 HWP/HWPX 파일 열기">📂 열기</button>
       <button class="dl-pv-tool dl-pv-hwp-new" type="button" title="새 한글 문서 만들기">📄 새 문서</button>
+      <button class="dl-pv-tool dl-pv-hwp-pdf" type="button" title="PDF로 내보내기 (인쇄 대화상자 → 'PDF로 저장')">🖨 PDF</button>
       <button class="dl-pv-save" type="button" title="편집 내용을 새 파일(원본명_편집본.hwp)로 저장 — 원본은 안전">💾 저장</button>`;
   }
   // 인쇄 — client-side 렌더 뷰어(워드/엑셀/텍스트)에 🖨. PDF=크로미움 내장 뷰어 / HWP=편집기 자체 인쇄(파일 메뉴) → 제외.
@@ -659,6 +660,7 @@ function _wireActions(box, tab) {
     box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwpEdited(item, pane));
     box.querySelector(".dl-pv-hwp-open")?.addEventListener("click", () => _hwpOpenFile(pane));
     box.querySelector(".dl-pv-hwp-new")?.addEventListener("click", () => _hwpNewDoc(pane));
+    box.querySelector(".dl-pv-hwp-pdf")?.addEventListener("click", () => _exportHwpPdf(pane));
   }
 }
 
@@ -798,6 +800,47 @@ async function _hwpNewDoc(pane) {
     const buf = await (await fetch("/rhwp/blank.hwp", { cache: "force-cache" })).arrayBuffer();
     await editor.loadFile(buf, "새 문서.hwp");
   } catch (e) { console.warn("[doclist] hwp new", e); _toast("새 문서 생성 실패"); }
+}
+
+// 🖨 PDF 내보내기 — studio 자체 PDF 메뉴가 없어, 편집기의 각 페이지 SVG(getPageSvg)를 모아
+//   인쇄 대화상자로(→ 'PDF로 저장' 선택 = PDF 내보내기, 또는 실제 프린터). 페이지 렌더는 편집기 자체 출력.
+async function _exportHwpPdf(pane) {
+  const editor = pane && pane._rhwpEditor;
+  if (!editor) { _toast("편집기를 불러오는 중이에요 — 잠시 후"); return; }
+  try {
+    _toast("PDF 준비 중…");
+    const pc = await editor.pageCount();
+    const n = (typeof pc === "number") ? pc : ((pc && pc.pageCount) || 0);
+    if (!n) { _toast("페이지를 읽을 수 없어요"); return; }
+    const pages = [];
+    for (let i = 0; i < n; i++) {
+      let svg = await editor.getPageSvg(i);
+      if (svg && typeof svg !== "string") svg = svg.svg || svg.data || "";
+      if (svg) pages.push(svg);
+    }
+    if (!pages.length) { _toast("PDF 내보내기 실패"); return; }
+    const ifr = document.createElement("iframe");
+    ifr.setAttribute("aria-hidden", "true");
+    ifr.style.cssText = "position:fixed;left:-99999px;top:0;width:1px;height:1px;border:0;";
+    document.body.appendChild(ifr);
+    const d = ifr.contentDocument;
+    d.open();
+    d.write(
+      '<!DOCTYPE html><html><head><meta charset="utf-8"><title>PDF</title><style>' +
+      "@page{margin:0}html,body{margin:0;padding:0}" +
+      ".pg{page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}" +
+      ".pg svg{display:block;width:100%;height:auto}" +
+      "</style></head><body>" +
+      pages.map(function (s) { return '<div class="pg">' + s + "</div>"; }).join("") +
+      "</body></html>"
+    );
+    d.close();
+    setTimeout(function () {
+      try { ifr.contentWindow.focus(); ifr.contentWindow.print(); }
+      catch (e) { console.warn("[doclist] pdf print", e); }
+      setTimeout(function () { try { ifr.remove(); } catch (_) {} }, 60000);
+    }, 400);
+  } catch (e) { console.warn("[doclist] hwp pdf", e); _toast("PDF 내보내기 실패"); }
 }
 
 // 💾 편집한 HWP 저장 — 🔴 _절대 원본 덮어쓰기 X_ → _새 파일_(원본명_편집본.hwp)로 저장(데이터 보호 규칙).

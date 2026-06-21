@@ -3757,6 +3757,38 @@ def start():
         webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = True
     except Exception as _e:
         logger.debug(f"[v4] DRAG_REGION_SELECTOR set failed: {_e}")
+
+    # 🔤 2026-06-22 로컬 글꼴 — 편집기(rhwp-studio) 환경설정의 '로컬 글꼴 감지하기'는 내장 기능이지만,
+    #   그 내부 window.queryLocalFonts(Local Font Access API)를 WebView2 가 기본 차단(프롬프트조차 안 뜸).
+    #   → CoreWebView2.PermissionRequested 에서 LocalFonts 권한을 _자동 허용_ 해야 내장 감지가 PC 폰트를
+    #   읽음(HOP 동작과 동일). webview.start 전(클래스 패치)에 해두면 이후 모든 창에 적용.
+    try:
+        from webview.platforms import edgechromium as _edge
+        from Microsoft.Web.WebView2.Core import (
+            CoreWebView2PermissionKind as _CB_PK,
+            CoreWebView2PermissionState as _CB_PS,
+        )
+        if not getattr(_edge.EdgeChrome, "_cb_localfonts_patched", False):
+            _cb_orig_ready = _edge.EdgeChrome.on_webview_ready
+            def _cb_ready_with_perms(self, sender, args, _o=_cb_orig_ready):
+                _o(self, sender, args)
+                try:
+                    def _on_perm(s, e):
+                        try:
+                            if e.PermissionKind == _CB_PK.LocalFonts:
+                                e.State = _CB_PS.Allow   # 'PC에 설치된 글꼴 감지' 허용
+                        except Exception:
+                            pass
+                    self._cb_perm_handler = _on_perm     # GC 방지(델리게이트 참조 유지)
+                    sender.CoreWebView2.PermissionRequested += _on_perm
+                except Exception:
+                    logger.debug("[localfonts] PermissionRequested hook failed", exc_info=True)
+            _edge.EdgeChrome.on_webview_ready = _cb_ready_with_perms
+            _edge.EdgeChrome._cb_localfonts_patched = True
+            logger.info("[localfonts] WebView2 LocalFonts 권한 자동허용 활성화")
+    except Exception as _e:
+        logger.debug(f"[localfonts] patch skipped: {_e}")
+
     _icon_path = str(BUNDLE_DIR / "assets" / "v2" / "system" / "app.ico")
 
     # shutdown hooks (1회) — Windows shutdown/logoff/Ctrl+C 시 KV OFFLINE 신호.
