@@ -762,6 +762,9 @@ async function _buildHwpPane(pane, item) {
     try {
       const s = JSON.parse(localStorage.getItem("rhwp-settings") || "{}");
       s.theme = Object.assign({}, s.theme, { mode: "light" });
+      // 🔤 최근 사용 글꼴 누적 OFF — 드롭다운 하단에 쌓이고 열 때 스크롤이 하단으로 가는 불편 제거.
+      //   끄면 현재 선택 글꼴 위치로 열림(사용자: 최근글꼴 기능 불필요).
+      s.font = Object.assign({}, s.font, { showRecentFonts: false });
       localStorage.setItem("rhwp-settings", JSON.stringify(s));
     } catch (_) {}
     const { createEditor } = await import("../vendor/rhwp-editor/editor.js");
