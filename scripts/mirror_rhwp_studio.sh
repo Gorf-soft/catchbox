@@ -57,6 +57,9 @@ repls = [
    '{name:`나눔명조`,korean:`나눔명조`,english:`나눔명조`,chinese:`나눔명조`,japanese:`나눔명조`,other:`나눔명조`,symbol:`나눔명조`,user:`나눔명조`}'),
   ('{name:`함초롬돋움`,korean:`함초롬돋움`,english:`함초롬돋움`,chinese:`함초롬돋움`,japanese:`함초롬돋움`,other:`함초롬돋움`,symbol:`함초롬돋움`,user:`함초롬돋움`}',
    '{name:`Pretendard`,korean:`Pretendard`,english:`Pretendard`,chinese:`Pretendard`,japanese:`Pretendard`,other:`Pretendard`,symbol:`Pretendard`,user:`Pretendard`}'),
+  # 로컬글꼴 optgroup 을 대표글꼴 바로 뒤가 아니라 _맨 끝_에 append (정적 한글폰트가 상단에 오게 — 드롭다운이 하단으로 안 감)
+  ('let n=this.fontName.querySelector(`optgroup[label="대표 글꼴"]`);n?.nextSibling?this.fontName.insertBefore(t,n.nextSibling):this.fontName.insertBefore(t,this.fontName.firstChild)',
+   'this.fontName.appendChild(t)'),
 ]
 for old, new in repls:
     if s.count(old) == 0:
