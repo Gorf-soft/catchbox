@@ -409,16 +409,17 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
         }
         return {"ok": True, "item": item, "copied": False}
 
-    # 🆕 2026-06-21 미인덱싱(외부) 문서/기타 = _뷰어 전용(ephemeral)_: 복사·인덱싱 0, 경로로 바로 열기.
-    #   '받은파일함에 담기'(/main/keep-file) 누를 때만 정식 추가. (사진/영상/오디오는 Phase 1 복사 유지)
+    # 🆕 2026-06-21 미인덱싱(외부) = _뷰어 전용(ephemeral)_: 복사·인덱싱 0, 경로로 바로 열기.
+    #   '받은파일함에 담기'(/main/keep-file) 누를 때만 정식 추가 → 사진정리 안 흐트러뜨림.
+    #   문서/기타(Phase 1) + 사진/영상(Phase 2) 모두 ephemeral. 오디오만 복사(음악창은 id 기반 재생).
     from backend.hub_scan import classify
     ftype = classify(p.suffix.lower(), str(p))
-    if ftype not in ("photo", "video", "audio"):
+    if ftype != "audio":
         item = {"ephemeral": True, "path": str(p), "type": ftype, "filename": p.name}
         logger.info("[open-file] %s -> ephemeral type=%s (no copy)", norm, ftype)
         return {"ok": True, "item": item, "copied": False, "ephemeral": True}
 
-    # 외부 사진/영상/오디오 → 받은파일함 복사+인덱싱 (기존 동작)
+    # 외부 오디오 → 받은파일함 복사+인덱싱 (음악 플레이어 창이 id 로 재생)
     it, copied = await asyncio.to_thread(_copy_to_inbox_and_index, idx, p)
     if not it:
         return {"ok": False, "error": "index_failed"}

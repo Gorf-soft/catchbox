@@ -599,10 +599,17 @@ try {
       //   최근추가로 _튕기는_ 것 차단(레이스 무관). 드롭 = 풀스크린/뷰어만.
       try { window.__cbxViewerOpenedAt = Date.now(); } catch (_) {}
       // 🔴 로컬 모드 규칙: 인덱싱 항목은 URL 빌더가 _path 자리를 id_ 로 사용 → id 로 정규화.
-      //   🆕 ephemeral 은 _실제 디스크 경로_(_ephemeralPath)로 경로 스트림(open-file-stream) 사용.
-      const it = _eph
-        ? { _ephemeralPath: String(item.path), path: String(item.path), type: item.type, filename: item.filename || "", ephemeral: true }
-        : { id: String(item.id), path: String(item.id), type: item.type, filename: item.filename || "" };
+      //   🆕 ephemeral: path="eph:<디스크경로>" 센티넬 → 어댑터 URL 빌더가 open-file-stream 으로 라우팅(사진/영상).
+      //      _ephemeralPath=실경로(문서 뷰어가 직접 사용). 미디어는 previewUrl 등도 명시(직접 id= 쓰는 곳 대비).
+      let it;
+      if (_eph) {
+        const _real = String(item.path);
+        const _ephUrl = "/api/main/open-file-stream?path=" + encodeURIComponent(_real);
+        it = { _ephemeralPath: _real, path: "eph:" + _real, type: item.type, filename: item.filename || "", ephemeral: true,
+               previewUrl: _ephUrl, thumbUrl: _ephUrl, streamUrl: _ephUrl, downloadUrl: _ephUrl };
+      } else {
+        it = { id: String(item.id), path: String(item.id), type: item.type, filename: item.filename || "" };
+      }
       if (it.type === "photo" || it.type === "video") {
         // 🔵 새 파일을 풀스크린으로 열 때 _기존 문서 오버레이 숨김_ — 안 그러면 풀스크린이 문서 뒤에 가려짐.
         //   (문서를 열 땐 숨기지 않음 — openItem 이 _탭으로 추가_ 하므로.)

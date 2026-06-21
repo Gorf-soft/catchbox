@@ -491,7 +491,8 @@ function _closeDocTab(id) {
 
 // 새 문서 탭 열기(또는 이미 열린 문서면 그 탭으로 전환). buildFn(pane, item) = 종류별 pane 채우기.
 function _openDocTab(item, kind, buildFn) {
-  const id = String(item.id);
+  // 🆕 2026-06-21 ephemeral(외부 미인덱싱)은 id 가 없어 _경로_ 를 탭 키로(여러 외부 문서 동시 열기 시 충돌 방지).
+  const id = item && item._ephemeralPath ? "eph:" + item._ephemeralPath : String(item.id);
   const ov = _ensureDocOverlay();
   if (_tabs.some(t => t.id === id)) { _switchTab(id); _renderTabStrip(); return; }
   const pane = document.createElement("div");

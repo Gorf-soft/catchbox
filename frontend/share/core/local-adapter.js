@@ -211,29 +211,37 @@ export function installLocalAdapter() {
   };
 
   // ── URL 빌더 (path 자리 = item_id) ─────────────────────
+  // 🆕 2026-06-21 ephemeral(외부 미인덱싱) 항목 = path 가 "eph:<디스크경로>" 센티넬 → 경로 스트림(open-file-stream)
+  //   으로 라우팅(복사·인덱싱 0). 썸네일/프리뷰/포스터도 _원본_ 으로 서빙(단일 풀스크린이라 충분). loopback 전용.
+  const _EPH = (path) => {
+    const s = String(path == null ? "" : path);
+    return s.startsWith("eph:")
+      ? "/api/main/open-file-stream?path=" + encodeURIComponent(s.slice(4))
+      : null;
+  };
   apiClient.getThumbUrl = (t, k, path, size = 400) =>
-    `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;
+    _EPH(path) || `/api/main/thumb?id=${ID(path)}${size === "preview" ? "&size=preview" : ""}`;
   apiClient.getPhotoPreviewUrl = (t, k, path) =>
-    `/api/main/thumb?id=${ID(path)}&size=preview`;   // 1600px — 즉시 표시용(깜빡임 0)
+    _EPH(path) || `/api/main/thumb?id=${ID(path)}&size=preview`;   // 1600px — 즉시 표시용(깜빡임 0)
   // 🔴 2026-06-02: 'inline 보기 원본' = _진짜 원본_ stream (로컬=디스크라 즉시).
   //   브라우저가 못 여는 HEIC 등은 백엔드 stream 이 풀해상도 webp 로 자동 변환(api_main).
   //   → fullscreen 기계장치(preview 즉시 → 원본 자동 swap, 데스크탑 한정)가
   //     _진짜 원본_ 으로 작동. 폰은 데스크탑 게이트로 preview 유지(원본 자동로드 X).
   //   (옛 설계: 원본 inline 을 preview 로 흡수 → PC 주인이 자기 원본 못 보던 모순. 폐기.)
   apiClient.getPhotoUrl = (t, k, path) =>
-    `/api/main/stream?id=${ID(path)}`;
+    _EPH(path) || `/api/main/stream?id=${ID(path)}`;
   // 다운로드(attachment)는 raw 원본 파일 그대로 (HEIC 도 .heic 원본).
   apiClient.getPhotoUrlOriginal = (t, k, path) =>
-    `/api/main/stream?id=${ID(path)}&download=1`;
+    _EPH(path) || `/api/main/stream?id=${ID(path)}&download=1`;
   apiClient.getVideoUrl = (t, k, path) =>
-    `/api/main/stream?id=${ID(path)}`;
+    _EPH(path) || `/api/main/stream?id=${ID(path)}`;
   // 🔴 progressive 변환 폴백 URL (HEVC 등 이 머신이 디코드 못 하는 영상 _전용_).
   //   raw 우선 — fullscreen 이 '소리만/프레임 0' 실측했을 때만 이 src 로 전환. 기본 src 아님.
   apiClient.getVideoTranscodeUrl = (t, k, path) =>
-    `/api/main/transcode?id=${ID(path)}`;
+    _EPH(path) || `/api/main/transcode?id=${ID(path)}`;
   // 긴 영상 hover 미리보기 = 앞 5초만 변환한 _클립_ (작아서 금방 + 통째로 캐시).
   apiClient.getVideoPreviewClipUrl = (t, k, path, sec = 5) =>
-    `/api/main/transcode?id=${ID(path)}&clip=${sec}`;
+    _EPH(path) || `/api/main/transcode?id=${ID(path)}&clip=${sec}`;
   // 캐시 용량 조회 / 비우기 (설정)
   apiClient.getCacheInfo = async () => {
     const r = await fetch("/api/main/cache-info", { cache: "no-store" });
@@ -252,7 +260,7 @@ export function installLocalAdapter() {
     return r.json();
   };
   // 영상 포스터 = /api/main/thumb (라우트가 video 면 ffmpeg 첫프레임 추출 → webp 캐시).
-  apiClient.getVideoSpriteUrl = (t, k, path) => `/api/main/thumb?id=${ID(path)}`;
+  apiClient.getVideoSpriteUrl = (t, k, path) => _EPH(path) || `/api/main/thumb?id=${ID(path)}`;
 
   // ── 로컬 액션 (즐겨찾기/삭제) — item_id POST (Phase D-2b) ──
   apiClient.setFavorite = async (id, value) => {
