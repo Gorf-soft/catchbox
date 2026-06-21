@@ -67,5 +67,15 @@ for old, new in repls:
     s = s.replace(old, new)
 open(js, 'w', encoding='utf-8').write(s)
 print("  함초롬→CatchBox 폰트 치환 완료")
+# index.html 정적 옵션에서 함초롬바탕/돋움 제거(상업이용 불가 — 기본 선택목록 제외, 설치자만 로컬글꼴로)
+import os
+idx = os.path.join(d, "index.html")
+if os.path.exists(idx):
+    ih = open(idx, encoding='utf-8').read()
+    for opt in ['        <option value="함초롬바탕">함초롬바탕</option>\n',
+                '        <option value="함초롬돋움">함초롬돋움</option>\n']:
+        ih = ih.replace(opt, '')
+    open(idx, 'w', encoding='utf-8').write(ih)
+    print("  index.html 함초롬 기본옵션 제거")
 PYEOF
 echo "미러 완료: $(du -sh "$DEST" | cut -f1)"
