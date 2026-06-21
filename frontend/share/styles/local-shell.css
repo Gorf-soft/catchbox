@@ -658,25 +658,30 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   background: rgba(0, 0, 0, 0.55);
   display: flex; flex-direction: column;
 }
-/* 🆕 2026-06-21 문서 풀스크린 _탭_ — 여러 문서를 띄워놓고 왔다갔다 비교(브라우저식). */
-.dl-pv-tabs {
-  flex: 0 0 auto; display: flex; align-items: stretch; gap: 3px;
-  padding: 7px 8px 0; background: var(--rail-bg);
+/* 🆕 2026-06-21 문서 풀스크린 _탭_ — 여러 문서를 띄워놓고 왔다갔다 비교(브라우저식).
+   단일 상단바: [← 뒤로] [탭들] ──── [활성 탭 액션(PDF저장·인쇄·⬇/담기)] — 한 줄. */
+.dl-pv-topbar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; background: var(--rail-bg); color: var(--rail-text);
   border-bottom: 1px solid var(--rail-border);
+}
+.dl-pv-tabs {
+  flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 3px;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
 }
+.dl-pv-actions { flex: 0 0 auto; display: flex; align-items: center; }
 .dl-pv-tab {
   flex: 0 0 auto; display: flex; align-items: center; gap: 7px;
-  height: 36px; max-width: 240px; padding: 0 4px 0 11px;
+  height: 34px; max-width: 240px; padding: 0 4px 0 11px;
   background: transparent; color: var(--rail-text); opacity: .62;
-  border: 1px solid transparent; border-bottom: 0;
-  border-radius: 9px 9px 0 0; cursor: pointer; font-size: 12.5px;
+  border: 1px solid transparent;
+  border-radius: 8px; cursor: pointer; font-size: 12.5px;
   transition: background .12s ease, opacity .12s ease;
 }
 .dl-pv-tab:hover { opacity: .85; background: var(--rail-hover-bg); }
 .dl-pv-tab.active {
   opacity: 1; background: var(--rail-hover-bg);
-  border-color: var(--rail-border); box-shadow: inset 0 2px 0 #5558D9;
+  border-color: #5558D9; box-shadow: inset 0 0 0 1px #5558D9;
 }
 .dl-pv-tab-badge {
   flex: 0 0 auto; font-size: 9.5px; font-weight: 800; letter-spacing: .02em;

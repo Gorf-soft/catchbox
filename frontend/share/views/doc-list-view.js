@@ -437,8 +437,16 @@ function _ensureDocOverlay() {
   if (ov) { ov.style.display = ""; return ov; }   // 숨겨둔 뷰어 복원(탭 그대로)
   ov = document.createElement("div");
   ov.className = "dl-pv"; ov.id = "dl-pv";
-  ov.innerHTML = `<div class="dl-pv-tabs" role="tablist"></div><div class="dl-pv-panes"></div>`;
+  // 🆕 2026-06-21 단일 상단바: [← 뒤로] [탭들] ──── [활성 탭 액션(PDF저장·인쇄·⬇/담기)]
+  ov.innerHTML = `<div class="dl-pv-topbar">
+      <button class="dl-pv-close" type="button" aria-label="문서 뷰어 닫기" title="목록으로 (탭 유지)">←</button>
+      <div class="dl-pv-tabs" role="tablist"></div>
+      <span class="dl-pv-spacer"></span>
+      <div class="dl-pv-actions"></div>
+    </div>
+    <div class="dl-pv-panes"></div>`;
   document.body.appendChild(ov);
+  ov.querySelector(".dl-pv-close").addEventListener("click", _hideDocOverlay);
   ov.addEventListener("click", (e) => { if (e.target === ov) _hideDocOverlay(); });
   _onPvKey = (e) => { if (e.key === "Escape" && ov.style.display !== "none") _hideDocOverlay(); };
   window.addEventListener("keydown", _onPvKey);
@@ -476,6 +484,19 @@ function _switchTab(id) {
   if (!ov) return;
   ov.querySelectorAll(".dl-pv-pane").forEach(p => p.classList.toggle("active", p.dataset.tab === id));
   ov.querySelectorAll(".dl-pv-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === id));
+  _renderActions();   // 우측 액션(PDF저장·인쇄·⬇/담기)을 활성 탭 종류에 맞게 갱신
+}
+
+// 상단바 우측 액션 영역 = _활성 탭_ 의 종류별 버튼(도구·인쇄·⬇/담기). 탭 전환마다 갱신.
+function _renderActions() {
+  const ov = document.getElementById("dl-pv");
+  if (!ov) return;
+  const box = ov.querySelector(".dl-pv-actions");
+  if (!box) return;
+  const tab = _tabs.find(t => t.id === _activeTab);
+  if (!tab) { box.innerHTML = ""; return; }
+  box.innerHTML = _actionsHTML(tab.kind, tab.item);
+  _wireActions(box, tab);
 }
 
 function _closeDocTab(id) {
@@ -516,9 +537,9 @@ function _streamUrl(item) {
   return apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);
 }
 
-// pane 헤더 바(← 닫기 + 종류별 도구 + ⬇/담기). 파일명은 탭에 있으니 바엔 없음.
+// 🆕 2026-06-21 상단바 우측 _액션 버튼들_(종류별 도구 + 인쇄 + ⬇/담기). 닫기·탭은 상단바에 따로 있음.
 //   ephemeral = 아직 라이브러리에 없음 → ⬇ 대신 '📥 받은파일함에 담기'. PDF 도구(id 필요)는 숨김.
-function _pvBarHTML(kind, item) {
+function _actionsHTML(kind, item) {
   const eph = _isEphemeral(item);
   let tools = "";
   if (kind === "pdf" && !eph) {
@@ -530,18 +551,13 @@ function _pvBarHTML(kind, item) {
   } else if (kind === "hwp") {
     tools = `<button class="dl-pv-save" type="button" title="PDF로 저장(한글 없이도 보임)">📄 PDF로 저장</button>`;
   }
-  // 🆕 2026-06-21 인쇄 — client-side 렌더 뷰어(HWP/워드/엑셀/텍스트)에 🖨 (PDF 는 크로미움 내장 뷰어가 자체 인쇄).
+  // 인쇄 — client-side 렌더 뷰어(HWP/워드/엑셀/텍스트)에 🖨 (PDF 는 크로미움 내장 뷰어가 자체 인쇄).
   const printBtn = (kind === "hwp" || kind === "office" || kind === "text")
     ? `<button class="dl-pv-tool dl-pv-print" type="button" title="인쇄(프린터·PDF로 저장)">🖨 인쇄</button>` : "";
   const right = eph
     ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">📥 받은파일함에 담기</button>`
     : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">⬇</button>`;
-  return `<div class="dl-pv-bar">
-      <button class="dl-pv-close" type="button" aria-label="문서 뷰어 닫기" title="문서 뷰어 닫기">←</button>
-      ${tools}${printBtn}
-      <span class="dl-pv-spacer"></span>
-      ${right}
-    </div>`;
+  return `${tools}${printBtn}${right}`;
 }
 
 // 🆕 2026-06-21 인쇄 — rhwp(공식 인쇄 API 없음·README 권장: SVG 를 DOM 에 넣고 브라우저 인쇄 + 인쇄 CSS).
@@ -617,14 +633,15 @@ async function _keepFile(item, btn) {
   }
 }
 
-function _wirePaneBar(pane, item, kind, hostId) {
-  pane.querySelector(".dl-pv-close")?.addEventListener("click", _hideDocOverlay);
-  pane.querySelector(".dl-pv-dl")?.addEventListener("click", () => _pvDownload(item));
-  const _keepBtn = pane.querySelector(".dl-pv-keep");
+// 상단바 우측 액션 버튼 배선 — box=.dl-pv-actions, tab={item,kind,paneEl}.
+function _wireActions(box, tab) {
+  const item = tab.item, kind = tab.kind, pane = tab.paneEl;
+  box.querySelector(".dl-pv-dl")?.addEventListener("click", () => _pvDownload(item));
+  const _keepBtn = box.querySelector(".dl-pv-keep");
   if (_keepBtn) _keepBtn.addEventListener("click", () => _keepFile(item, _keepBtn));
-  pane.querySelector(".dl-pv-print")?.addEventListener("click", () => _printPane(pane, item && item.filename));
+  box.querySelector(".dl-pv-print")?.addEventListener("click", () => _printPane(pane, item && item.filename));
   if (kind === "pdf") {
-    pane.querySelectorAll(".dl-pv-tool").forEach(b => b.addEventListener("click", () => {
+    box.querySelectorAll(".dl-pv-tool[data-tool]").forEach(b => b.addEventListener("click", () => {
       const t = b.dataset.tool;
       if (t === "merge") _openPdfMerge();
       else if (t === "compress") _openPdfCompress(item.id);
@@ -632,16 +649,15 @@ function _wirePaneBar(pane, item, kind, hostId) {
       else if (t === "rotate") _openPdfRotate(item.id);
     }));
   } else if (kind === "hwp") {
-    pane.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwpAsPdf(item, hostId));
+    const hostId = pane && pane.querySelector(".dl-pv-hwp") ? pane.querySelector(".dl-pv-hwp").id : null;
+    box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwpAsPdf(item, hostId));
   }
 }
 
 // PDF·텍스트 인앱 미리보기 (Chromium 내장 뷰어 — 외부앱 X). src = /main/stream (raw inline). 게스트도 동일.
 function _buildPdfPane(pane, item) {
   const url = _streamUrl(item);
-  pane.innerHTML = _pvBarHTML("pdf", item) +
-    `<iframe class="dl-pv-frame" src="${_esc(url)}" title="${_esc(item.filename)}"></iframe>`;
-  _wirePaneBar(pane, item, "pdf");
+  pane.innerHTML = `<iframe class="dl-pv-frame" src="${_esc(url)}" title="${_esc(item.filename)}"></iframe>`;
 }
 function _openPreview(item) { _openDocTab(item, "pdf", _buildPdfPane); }
 // 완전 종료 — 모든 탭/오버레이 제거(마지막 탭 닫힘 / 외부에서 다른 파일 열기 / 프로그램 종료).
@@ -659,9 +675,7 @@ try { window.cbxCloseDocOverlay = _hideDocOverlay; } catch (_) {}
 //   인 경우가 많아 UTF-8 디코드 실패 시 euc-kr 로 폴백(둘 다 Chromium 내장). 빈 화면/모지바케 방지.
 async function _buildTextPane(pane, item) {
   const url = _streamUrl(item);
-  pane.innerHTML = _pvBarHTML("text", item) +
-    `<div class="dl-pv-code-host"><div class="dl-pv-msg">불러오는 중…</div></div>`;
-  _wirePaneBar(pane, item, "text");
+  pane.innerHTML = `<div class="dl-pv-code-host"><div class="dl-pv-msg">불러오는 중…</div></div>`;
   const host = pane.querySelector(".dl-pv-code-host");
   try {
     const resp = await fetch(url, { cache: "no-store" });
@@ -723,10 +737,9 @@ async function _saveHwpAsPdf(item, hostId) {
 
 async function _buildHwpPane(pane, item) {
   const url = _streamUrl(item);  // ephemeral=경로 / 인덱싱=id 스트림 (원본 바이트)
-  const hostId = `dl-pv-hwp-${item._ephemeralPath ? "eph" : item.id}`;   // 탭별 유니크
-  pane.innerHTML = _pvBarHTML("hwp", item) +
-    `<div class="dl-pv-hwp" id="${_esc(hostId)}"><div class="dl-pv-msg">한글 문서 불러오는 중…</div></div>`;
-  _wirePaneBar(pane, item, "hwp", hostId);
+  // 탭별 유니크 host id(여러 HWP 동시 표시·PDF저장 대상 식별) — 탭 키 기반(특수문자 인코딩).
+  const hostId = "dl-pv-hwp-" + encodeURIComponent(pane.dataset.tab || item._ephemeralPath || String(item.id));
+  pane.innerHTML = `<div class="dl-pv-hwp" id="${_esc(hostId)}"><div class="dl-pv-msg">한글 문서 불러오는 중…</div></div>`;
   const host = pane.querySelector(".dl-pv-hwp");
   try {
     const resp = await fetch(url, { cache: "no-store" });
@@ -746,9 +759,7 @@ function _openHwpPreview(item) { _openDocTab(item, "hwp", _buildHwpPane); }
 async function _buildOfficePane(pane, item, kind) {
   const url = _streamUrl(item);  // ephemeral=경로 / 인덱싱=id 스트림 (원본 바이트)
   const loading = kind === "csv" ? "표로 불러오는 중…" : kind === "xlsx" ? "엑셀 문서 불러오는 중…" : "워드 문서 불러오는 중…";
-  pane.innerHTML = _pvBarHTML("office", item) +
-    `<div class="dl-pv-office"><div class="dl-pv-msg">${loading}</div></div>`;
-  _wirePaneBar(pane, item, "office");
+  pane.innerHTML = `<div class="dl-pv-office"><div class="dl-pv-msg">${loading}</div></div>`;
   const host = pane.querySelector(".dl-pv-office");
   try {
     const resp = await fetch(url, { cache: "no-store" });
