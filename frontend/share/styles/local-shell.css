@@ -727,6 +727,15 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   transition: filter .12s ease;
 }
 .dl-pv-save:hover { filter: brightness(1.08); }
+/* 🆕 2026-06-21 '받은파일함에 담기' — ephemeral(뷰어 전용) 외부 파일을 의도적으로 목록에 추가. 코랄 강조. */
+.dl-pv-keep {
+  flex: 0 0 auto; height: 32px; padding: 0 14px; border: 1px solid #FF8A65;
+  background: #FF8A65; color: #fff; cursor: pointer; border-radius: 8px;
+  font-size: 12.5px; font-weight: 700; margin-left: 6px; white-space: nowrap;
+  transition: filter .12s ease;
+}
+.dl-pv-keep:hover { filter: brightness(1.06); }
+.dl-pv-keep:disabled { opacity: .6; cursor: default; filter: none; }
 .dl-pv-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
 /* 🔴 2026-06-18 문서 미리보기 = _드래그 선택·복사 허용_ (사용자: "그림처럼 보기만 말고 복사까지").
    허브 전역/WebView2 기본이 막을 수 있어 미리보기 콘텐츠엔 명시적으로 text 선택 강제. */

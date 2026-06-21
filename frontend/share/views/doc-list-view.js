@@ -505,10 +505,22 @@ function _openDocTab(item, kind, buildFn) {
   _switchTab(id);
 }
 
-// pane 헤더 바(← 닫기 + 종류별 도구 + ⬇). 파일명은 탭에 있으니 바엔 없음.
-function _pvBarHTML(kind) {
+// 🆕 2026-06-21 ephemeral(외부 미인덱싱) 판정 — _ephemeralPath 있으면 경로 뷰어 전용 항목.
+function _isEphemeral(item) { return !!(item && item._ephemeralPath); }
+// 스트림 URL — ephemeral 이면 경로 기반(open-file-stream·loopback), 아니면 id 기반(getVideoUrl).
+function _streamUrl(item) {
+  if (item && item._ephemeralPath) {
+    return "/api/main/open-file-stream?path=" + encodeURIComponent(item._ephemeralPath);
+  }
+  return apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);
+}
+
+// pane 헤더 바(← 닫기 + 종류별 도구 + ⬇/담기). 파일명은 탭에 있으니 바엔 없음.
+//   ephemeral = 아직 라이브러리에 없음 → ⬇ 대신 '📥 받은파일함에 담기'. PDF 도구(id 필요)는 숨김.
+function _pvBarHTML(kind, item) {
+  const eph = _isEphemeral(item);
   let tools = "";
-  if (kind === "pdf") {
+  if (kind === "pdf" && !eph) {
     tools = `
       <button class="dl-pv-tool" type="button" data-tool="merge" title="다른 PDF와 합치기">🔗 합치기</button>
       <button class="dl-pv-tool" type="button" data-tool="compress" title="용량 줄이기">🗜 압축</button>
@@ -517,11 +529,14 @@ function _pvBarHTML(kind) {
   } else if (kind === "hwp") {
     tools = `<button class="dl-pv-save" type="button" title="PDF로 저장(한글 없이도 보임)">📄 PDF로 저장</button>`;
   }
+  const right = eph
+    ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">📥 받은파일함에 담기</button>`
+    : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">⬇</button>`;
   return `<div class="dl-pv-bar">
       <button class="dl-pv-close" type="button" aria-label="문서 뷰어 닫기" title="문서 뷰어 닫기">←</button>
       ${tools}
       <span class="dl-pv-spacer"></span>
-      <button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">⬇</button>
+      ${right}
     </div>`;
 }
 
@@ -531,9 +546,34 @@ async function _pvDownload(item) {
   catch (_) { _toast("다운로드 실패"); }
 }
 
+// 🆕 2026-06-21 '받은파일함에 담기' — ephemeral 로 보던 외부 파일을 _그때_ 복사+인덱싱(의도적 추가).
+async function _keepFile(item, btn) {
+  if (!item || !item._ephemeralPath) return;
+  if (btn) { btn.disabled = true; btn.textContent = "담는 중…"; }
+  try {
+    const r = await fetch("/api/main/keep-file", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: item._ephemeralPath }),
+    });
+    const j = await r.json();
+    if (j && j.ok) {
+      _toast("받은파일함에 담았어요" + (j.name ? " · " + j.name : ""));
+      item._ephemeralPath = null;            // 더는 ephemeral 아님(중복 담기 방지)
+      if (btn) { btn.textContent = "✓ 담김"; btn.disabled = true; }
+      try { _reloadDocs(); } catch (_) {}    // 문서 목록에 새로 뜨게(NEW)
+    } else {
+      _toast("담기 실패"); if (btn) { btn.disabled = false; btn.textContent = "📥 받은파일함에 담기"; }
+    }
+  } catch (_) {
+    _toast("담기 실패"); if (btn) { btn.disabled = false; btn.textContent = "📥 받은파일함에 담기"; }
+  }
+}
+
 function _wirePaneBar(pane, item, kind, hostId) {
   pane.querySelector(".dl-pv-close")?.addEventListener("click", _hideDocOverlay);
   pane.querySelector(".dl-pv-dl")?.addEventListener("click", () => _pvDownload(item));
+  const _keepBtn = pane.querySelector(".dl-pv-keep");
+  if (_keepBtn) _keepBtn.addEventListener("click", () => _keepFile(item, _keepBtn));
   if (kind === "pdf") {
     pane.querySelectorAll(".dl-pv-tool").forEach(b => b.addEventListener("click", () => {
       const t = b.dataset.tool;
@@ -549,8 +589,8 @@ function _wirePaneBar(pane, item, kind, hostId) {
 
 // PDF·텍스트 인앱 미리보기 (Chromium 내장 뷰어 — 외부앱 X). src = /main/stream (raw inline). 게스트도 동일.
 function _buildPdfPane(pane, item) {
-  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);
-  pane.innerHTML = _pvBarHTML("pdf") +
+  const url = _streamUrl(item);
+  pane.innerHTML = _pvBarHTML("pdf", item) +
     `<iframe class="dl-pv-frame" src="${_esc(url)}" title="${_esc(item.filename)}"></iframe>`;
   _wirePaneBar(pane, item, "pdf");
 }
@@ -569,8 +609,8 @@ try { window.cbxCloseDocOverlay = _hideDocOverlay; } catch (_) {}
 // 🔴 2026-06-18: 텍스트 인앱 미리보기 — iframe 대신 직접 fetch → <pre> 렌더. 한글 txt 가 cp949/euc-kr
 //   인 경우가 많아 UTF-8 디코드 실패 시 euc-kr 로 폴백(둘 다 Chromium 내장). 빈 화면/모지바케 방지.
 async function _buildTextPane(pane, item) {
-  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);
-  pane.innerHTML = _pvBarHTML("text") +
+  const url = _streamUrl(item);
+  pane.innerHTML = _pvBarHTML("text", item) +
     `<div class="dl-pv-code-host"><div class="dl-pv-msg">불러오는 중…</div></div>`;
   _wirePaneBar(pane, item, "text");
   const host = pane.querySelector(".dl-pv-code-host");
@@ -621,7 +661,7 @@ async function _saveHwpAsPdf(item, hostId) {
     const fd = new FormData();
     fd.append("file", new Blob([out], { type: "application/pdf" }), outName);
     fd.append("filename", outName);
-    fd.append("near_id", String(item.id));   // 원본 폴더에 저장
+    if (item && item.id != null) fd.append("near_id", String(item.id));   // 원본 폴더에 저장(ephemeral=id없음→받은함 기본)
     const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
     const j = await r.json();
     _toast(j && j.ok ? `PDF로 저장됨 · ${j.name}` : "변환 실패");
@@ -633,9 +673,9 @@ async function _saveHwpAsPdf(item, hostId) {
 }
 
 async function _buildHwpPane(pane, item) {
-  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);  // /stream (원본 바이트)
-  const hostId = `dl-pv-hwp-${item.id}`;   // 탭별 유니크(여러 HWP 동시 표시 대비)
-  pane.innerHTML = _pvBarHTML("hwp") +
+  const url = _streamUrl(item);  // ephemeral=경로 / 인덱싱=id 스트림 (원본 바이트)
+  const hostId = `dl-pv-hwp-${item._ephemeralPath ? "eph" : item.id}`;   // 탭별 유니크
+  pane.innerHTML = _pvBarHTML("hwp", item) +
     `<div class="dl-pv-hwp" id="${_esc(hostId)}"><div class="dl-pv-msg">한글 문서 불러오는 중…</div></div>`;
   _wirePaneBar(pane, item, "hwp", hostId);
   const host = pane.querySelector(".dl-pv-hwp");
@@ -655,9 +695,9 @@ function _openHwpPreview(item) { _openDocTab(item, "hwp", _buildHwpPane); }
 
 // 🆕 오피스(docx/xlsx/csv) 인앱 미리보기 — 탭 pane + lazy-load OSS 렌더.
 async function _buildOfficePane(pane, item, kind) {
-  const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);  // /stream 원본 바이트
+  const url = _streamUrl(item);  // ephemeral=경로 / 인덱싱=id 스트림 (원본 바이트)
   const loading = kind === "csv" ? "표로 불러오는 중…" : kind === "xlsx" ? "엑셀 문서 불러오는 중…" : "워드 문서 불러오는 중…";
-  pane.innerHTML = _pvBarHTML("office") +
+  pane.innerHTML = _pvBarHTML("office", item) +
     `<div class="dl-pv-office"><div class="dl-pv-msg">${loading}</div></div>`;
   _wirePaneBar(pane, item, "office");
   const host = pane.querySelector(".dl-pv-office");

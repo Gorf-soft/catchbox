@@ -592,22 +592,21 @@ function _openShareCreate(idsArg, defaultName) {
 try {
   window.cbxOpenFile = (item) => {
     try {
-      if (!item || item.id == null) return;
-      // 🆕 2026-06-21 "방금 파일 뷰어를 열었다" 표식 — 드래그앤드롭이 풀스크린/문서 뷰어를 여는 동시에
-      //   도착 플러시(cbxArrivalFlush)가 최근추가로 _튕기는_ 것 차단(레이스 무관). 드롭 = 풀스크린만.
+      // 🆕 2026-06-21 ephemeral(외부 미인덱싱) = id 없이 _path_ 만. 인덱싱 항목만 id 필수.
+      const _eph = !!item.ephemeral;
+      if (!_eph && item.id == null) return;
+      // "방금 파일 뷰어를 열었다" 표식 — 드롭이 풀스크린/문서 뷰어를 여는 동시에 cbxArrivalFlush 가
+      //   최근추가로 _튕기는_ 것 차단(레이스 무관). 드롭 = 풀스크린/뷰어만.
       try { window.__cbxViewerOpenedAt = Date.now(); } catch (_) {}
-      // 🔴 로컬 모드 규칙(local-adapter): URL 빌더가 _path 자리를 id_ 로 사용(getPhotos 도 path:String(id)).
-      //   백엔드가 실제 파일경로를 주면 ?id=<경로>로 깨지므로 _id 로 정규화_. filename 은 확장자 판별용.
-      const it = {
-        id: String(item.id),
-        path: String(item.id),
-        type: item.type,
-        filename: item.filename || "",
-      };
-      // 🔵 2026-06-19 새 파일을 열 때 _기존 문서 오버레이 닫기_ — 안 그러면 새 풀스크린/문서가
-      //   문서 뒤에 가려짐(사용자 보고). 오버레이 없으면 no-op.
-      try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
+      // 🔴 로컬 모드 규칙: 인덱싱 항목은 URL 빌더가 _path 자리를 id_ 로 사용 → id 로 정규화.
+      //   🆕 ephemeral 은 _실제 디스크 경로_(_ephemeralPath)로 경로 스트림(open-file-stream) 사용.
+      const it = _eph
+        ? { _ephemeralPath: String(item.path), path: String(item.path), type: item.type, filename: item.filename || "", ephemeral: true }
+        : { id: String(item.id), path: String(item.id), type: item.type, filename: item.filename || "" };
       if (it.type === "photo" || it.type === "video") {
+        // 🔵 새 파일을 풀스크린으로 열 때 _기존 문서 오버레이 숨김_ — 안 그러면 풀스크린이 문서 뒤에 가려짐.
+        //   (문서를 열 땐 숨기지 않음 — openItem 이 _탭으로 추가_ 하므로.)
+        try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
         // 🔵 2026-06-19 풀스크린은 _뷰 전환_ 이라, standby 새 창의 _초기 grid 마운트_ 와 레이스 →
         //   grid 가 덮어 '첫화면만' 뜨던 버그. 풀스크린(.fs-root)이 뜰 때까지 짧게 재시도(self-heal).
         const _go = () => { try { viewRouter.switch("fullscreen", { items: [it], startIdx: 0, returnView: "grid" }); } catch (_) {} };

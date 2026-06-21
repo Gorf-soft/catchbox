@@ -320,17 +320,77 @@ async def main_upload(request: Request, files: list[UploadFile] = File(...)):
     return {"ok": True, "saved": saved}
 
 
+def _copy_to_inbox_and_index(idx, p: Path):
+    """🆕 2026-06-21 외부 파일을 받은파일함에 _복사 후 단일 upsert 인덱싱_. 반환 (item_dict, True).
+    이미 같은 사본이 있으면 (그 item, False). open-file(사진/영상) + keep-file(담기) 공용."""
+    import shutil, os as _os, time as _t
+    from backend.hub_scan import classify, add_and_scan
+    try:
+        from backend.mobile_transfer import get_transfer_base
+        inbox = Path(get_transfer_base("default"))
+    except Exception:
+        inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
+    inbox.mkdir(parents=True, exist_ok=True)
+    dst = inbox / p.name
+    if dst.exists():
+        try:    # 같은 크기 사본이 이미 있으면 재사용(중복 복사 방지)
+            if dst.stat().st_size == p.stat().st_size:
+                ex = idx.get_item_by_path(str(dst))
+                if ex:
+                    return ex, False
+        except Exception:
+            pass
+        stem, suf = dst.stem, dst.suffix
+        n = 1
+        while (inbox / f"{stem} ({n}){suf}").exists():
+            n += 1
+        dst = inbox / f"{stem} ({n}){suf}"
+    shutil.copy2(str(p), str(dst))
+
+    def _under(child, parent: str) -> bool:
+        try:
+            Path(child).resolve().relative_to(Path(parent).resolve())
+            return True
+        except Exception:
+            return False
+    src_row = None
+    for s in idx.get_sources():
+        try:
+            if str(Path(s["path"]).resolve()) == str(inbox.resolve()) or _under(inbox, s["path"]):
+                src_row = s
+                break
+        except Exception:
+            pass
+    if src_row:
+        root_str = str(Path(src_row["path"]))
+        try:
+            rel = _os.path.relpath(str(dst), root_str).replace("\\", "/")
+        except ValueError:
+            rel = dst.name
+        st = dst.stat()
+        ext = dst.suffix.lower()
+        mtime = int(st.st_mtime)
+        now = int(_t.time())
+        item_id = idx.upsert_item(
+            source_id=src_row["id"], path=str(Path(dst)), rel=rel,
+            filename=dst.name, ext=ext, type=classify(ext, str(dst)),
+            size=int(st.st_size), mtime=mtime, taken_at=mtime, added_at=now,
+        )
+        return idx.get_item(item_id), True
+    # 소스 미등록(최초 1회) → 등록+스캔(받은함이 소스 목록에 없을 때만)
+    add_and_scan(idx, str(inbox), label="받은파일함")
+    return idx.get_item_by_path(str(dst)), True
+
+
 @router.post("/main/open-file")
 async def main_open_file(request: Request, payload: dict = Body(...)):
-    """🔗 2026-06-18 파일연결/드롭(C안) — 등록폴더 _밖_ 파일은 받은파일함에 복사 후 인덱싱,
-    _안_ 이면 그대로. 결국 _인덱싱된 아이템_ 을 반환 → 프론트 window.cbxOpenFile 이 뷰어로 엶.
+    """🔗 2026-06-18 파일연결/드롭 — 결국 _뷰어용 아이템_ 을 반환 → 프론트 window.cbxOpenFile 이 엶.
+    🆕 2026-06-21 _뷰어 전용_ 원칙: 등록 소스 _안_=id 그대로 / 외부 문서=ephemeral(복사·인덱싱 0, 경로 뷰어)
+       / 외부 사진·영상·오디오=받은파일함 복사+인덱싱(Phase 1 유지, Phase 2 전환 예정).
     🔒 loopback(127.0.0.1) 만 — 외부 게스트가 임의 path 못 열게."""
-    import shutil
     client_host = (request.client.host if request.client else "") or ""
     if client_host not in ("127.0.0.1", "::1", "localhost"):
         return JSONResponse({"ok": False, "error": "loopback_only"}, status_code=403)
-    # 🔵 2026-06-19 (사용자 결정) 파일 열기 시 굽기/EXIF 양보 _안 함_. 멈췄다 재개가 불안정하고,
-    #   몇 분이면 굽기 끝나 계속 빨라지므로 얻는 것보다 잃는 게 큼. 굽기는 굽기대로 계속 진행.
     raw = str((payload or {}).get("path") or "").strip().strip('"')
     p = Path(raw) if raw else None
     if not p or not p.is_file():
@@ -338,71 +398,28 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
     idx = _get_index(request)
     norm = str(p)
 
-    def _under(child: Path, parent: str) -> bool:
-        try:
-            Path(child).resolve().relative_to(Path(parent).resolve())
-            return True
-        except Exception:
-            return False
+    # 이미 인덱싱된 파일(등록 소스 안) → id 기반 그대로 열기 (복사·재인덱싱 0).
+    existing = await asyncio.to_thread(idx.get_item_by_path, norm)
+    if existing:
+        item = {
+            "id": existing.get("id"),
+            "type": existing.get("type"),
+            "path": existing.get("path"),
+            "filename": existing.get("name") or p.name,
+        }
+        return {"ok": True, "item": item, "copied": False}
 
-    def _resolve():
-        it = idx.get_item_by_path(norm)
-        if it:
-            return it, False
-        # 등록폴더 밖 → 받은파일함에 _그 파일만_ 복사 후 인덱싱 (폴더 통째 등록 X)
-        try:
-            from backend.mobile_transfer import get_transfer_base
-            inbox = Path(get_transfer_base("default"))
-        except Exception:
-            inbox = Path.home() / "Downloads" / "CatchBox" / "받은파일함"
-        inbox.mkdir(parents=True, exist_ok=True)
-        dst = inbox / p.name
-        if dst.exists():
-            try:    # 같은 크기 사본이 이미 있으면 재사용(중복 복사 방지)
-                if dst.stat().st_size == p.stat().st_size:
-                    ex = idx.get_item_by_path(str(dst))
-                    if ex:
-                        return ex, False
-            except Exception:
-                pass
-            stem, suf = dst.stem, dst.suffix
-            n = 1
-            while (inbox / f"{stem} ({n}){suf}").exists():
-                n += 1
-            dst = inbox / f"{stem} ({n}){suf}"
-        shutil.copy2(str(p), str(dst))
-        # 받은파일함 소스 찾기 → _단일 파일만 upsert_ (폴더 전체 walk 회피 = 즉시 열림).
-        from backend.hub_scan import classify_ext, classify, add_and_scan
-        import os as _os, time as _t
-        src_row = None
-        for s in idx.get_sources():
-            try:
-                if str(Path(s["path"]).resolve()) == str(inbox.resolve()) or _under(inbox, s["path"]):
-                    src_row = s
-                    break
-            except Exception:
-                pass
-        if src_row:
-            root_str = str(Path(src_row["path"]))
-            try:
-                rel = _os.path.relpath(str(dst), root_str).replace("\\", "/")
-            except ValueError:
-                rel = dst.name
-            st = dst.stat()
-            ext = dst.suffix.lower()
-            mtime = int(st.st_mtime)
-            now = int(_t.time())
-            item_id = idx.upsert_item(
-                source_id=src_row["id"], path=str(Path(dst)), rel=rel,
-                filename=dst.name, ext=ext, type=classify(ext, str(dst)),
-                size=int(st.st_size), mtime=mtime, taken_at=mtime, added_at=now,
-            )
-            return idx.get_item(item_id), True
-        # 소스 미등록(최초 1회) → 등록+스캔(받은함이 소스 목록에 없을 때만)
-        add_and_scan(idx, str(inbox), label="받은파일함")
-        return idx.get_item_by_path(str(dst)), True
+    # 🆕 2026-06-21 미인덱싱(외부) 문서/기타 = _뷰어 전용(ephemeral)_: 복사·인덱싱 0, 경로로 바로 열기.
+    #   '받은파일함에 담기'(/main/keep-file) 누를 때만 정식 추가. (사진/영상/오디오는 Phase 1 복사 유지)
+    from backend.hub_scan import classify
+    ftype = classify(p.suffix.lower(), str(p))
+    if ftype not in ("photo", "video", "audio"):
+        item = {"ephemeral": True, "path": str(p), "type": ftype, "filename": p.name}
+        logger.info("[open-file] %s -> ephemeral type=%s (no copy)", norm, ftype)
+        return {"ok": True, "item": item, "copied": False, "ephemeral": True}
 
-    it, copied = await asyncio.to_thread(_resolve)
+    # 외부 사진/영상/오디오 → 받은파일함 복사+인덱싱 (기존 동작)
+    it, copied = await asyncio.to_thread(_copy_to_inbox_and_index, idx, p)
     if not it:
         return {"ok": False, "error": "index_failed"}
     item = {
@@ -413,6 +430,50 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
     }
     logger.info("[open-file] %s -> id=%s type=%s copied=%s", norm, item["id"], item["type"], copied)
     return {"ok": True, "item": item, "copied": copied}
+
+
+@router.post("/main/keep-file")
+async def main_keep_file(request: Request, payload: dict = Body(...)):
+    """🆕 2026-06-21 '받은파일함에 담기' — ephemeral(뷰어 전용)로 보던 외부 파일을 _그때_ 복사+인덱싱.
+    🔒 loopback 전용."""
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        return JSONResponse({"ok": False, "error": "loopback_only"}, status_code=403)
+    raw = str((payload or {}).get("path") or "").strip().strip('"')
+    p = Path(raw) if raw else None
+    if not p or not p.is_file():
+        return {"ok": False, "error": "not_a_file"}
+    idx = _get_index(request)
+    existing = await asyncio.to_thread(idx.get_item_by_path, str(p))
+    if existing:
+        return {"ok": True, "already": True, "name": p.name,
+                "id": existing.get("id")}
+    it, copied = await asyncio.to_thread(_copy_to_inbox_and_index, idx, p)
+    if not it:
+        return {"ok": False, "error": "keep_failed"}
+    return {"ok": True, "name": it.get("name") or it.get("filename") or p.name,
+            "id": it.get("id"), "copied": copied}
+
+
+@router.get("/main/open-file-stream")
+async def main_open_file_stream(request: Request, path: str = Query("")):
+    """🆕 2026-06-21 외부(미인덱싱) 파일을 _경로로_ inline 서빙 — ephemeral 뷰어가 바이트를 읽어 렌더.
+    PDF=iframe 내장 뷰어(inline), 그 외 문서=프론트가 fetch 후 client-side 렌더.
+    🔒 loopback 전용 — 게스트/LAN 은 접근 불가(임의 디스크 파일 읽기 방지)."""
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        return JSONResponse({"ok": False, "error": "loopback_only"}, status_code=403)
+    raw = (path or "").strip().strip('"')
+    if not raw:
+        return JSONResponse({"ok": False, "error": "no_path"}, status_code=400)
+    try:
+        p = Path(raw)
+        if not p.is_file():
+            return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    except Exception:
+        return JSONResponse({"ok": False, "error": "bad_path"}, status_code=400)
+    from starlette.responses import FileResponse
+    return FileResponse(str(p), content_disposition_type="inline")
 
 
 # 🔴 2026-06-13 P0-3: idle 게이트. 사용자가 스크롤/탐색 중(썸네일·목록 요청 빈발)이면 무거운
