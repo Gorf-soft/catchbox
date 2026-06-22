@@ -572,11 +572,17 @@ function _isPortraitKind(kind, item) {
   if (kind === "office") { const e = _ext(item && item.filename); return e === "docx" || e === "doc"; }
   return false;
 }
-function _winPortraitEnter() {
-  try { window.pywebview && window.pywebview.api && window.pywebview.api.doc_portrait_enter && window.pywebview.api.doc_portrait_enter(); } catch (_) {}
+async function _winPortraitEnter() {
+  try {
+    const api = window.pywebview && window.pywebview.api;
+    if (!api || !api.doc_portrait_enter) return;
+    const ok = await api.doc_portrait_enter();   // 최대화·설정OFF면 false → 패딩 안 줌
+    if (ok) document.getElementById("dl-pv")?.classList.add("portrait");   // 본문 양옆 여백(가로 숨통)
+  } catch (_) {}
 }
 function _winPortraitExit() {
-  try { window.pywebview && window.pywebview.api && window.pywebview.api.doc_portrait_exit && window.pywebview.api.doc_portrait_exit(); } catch (_) {}
+  try { document.getElementById("dl-pv")?.classList.remove("portrait"); } catch (_) {}
+  try { const api = window.pywebview && window.pywebview.api; api && api.doc_portrait_exit && api.doc_portrait_exit(); } catch (_) {}
 }
 
 // 🆕 2026-06-21 ephemeral(외부 미인덱싱) 판정 — _ephemeralPath 있으면 경로 뷰어 전용 항목.

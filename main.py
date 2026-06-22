@@ -824,15 +824,16 @@ class _V4WindowBridge:
     #   본문 영역이 정확히 A4가 되도록 _상단 헤더(타이틀바+탭바+도구막대)만큼_ 높이를 더한다.
     #   닫기/뒤로 시 doc_portrait_exit 가 _원래 가로 창_(크기·위치·최대화)을 그대로 복원.
     #   설정 doc_portrait(기본 ON)로 끌 수 있음. JS(pywebview.api)에서 호출.
-    def doc_portrait_enter(self):
+    def _portrait_enter(self, ratio, header, side_extra):
+        """본문 비율 ratio(높이/폭)로 창을 세로 전환. header=상단 크롬(논리), side_extra=가로 여유(논리).
+        🆕 최대화 중엔 전환 안 함. 🆕 _첫 진입만_ 현재(가로) 창 상태 저장 → 수동 리사이즈 후 재진입해도
+        원본 가로로 복원되고, 매번 세로 크기는 다시 적용(창 옮긴 뒤에도 자동 전환됨)."""
         try:
             if not bool(app_state.config.get("doc_portrait", True)):
                 return False
-            if self._doc_portrait_saved is not None:
-                return True   # 이미 세로 — 중복 호출 무시
             if self._is_maximized:
-                self._doc_portrait_saved = {"max": True}
-            else:
+                return False   # 🆕 최대화 상태면 세로 전환 안 함(사용자 요청)
+            if self._doc_portrait_saved is None:
                 self._doc_portrait_saved = {"max": False, "geo": self.get_geometry()}
             sc = _get_dpi_scale() or 1.0
             wa = _get_primary_workarea()
@@ -840,27 +841,23 @@ class _V4WindowBridge:
             wa_y = (wa[1] / sc) if wa else 0.0
             wa_w = (wa[2] / sc) if wa else 1340.0
             wa_h = (wa[3] / sc) if wa else 980.0
-            HEADER = 116.0          # 논리: 타이틀바 + 문서 탭바 + 도구막대 (본문 A4 위 영역)
-            A4 = 1.41421            # 297/210
             max_h = wa_h - 8.0
-            w_l = min(780.0, (max_h - HEADER) / A4)   # 화면 높이에 맞춰 폭 산출(A4 본문 기준)
-            w_l = max(520.0, w_l)
-            h_l = w_l * A4 + HEADER
-            if h_l > max_h:                            # 화면보다 길면 높이 clamp 후 폭 재산출
+            body_w = min(820.0, (max_h - header) / ratio)   # 본문 폭(화면 높이에 맞춤)
+            body_w = max(420.0, body_w)
+            h_l = body_w * ratio + header
+            if h_l > max_h:                                  # 화면보다 길면 높이 clamp 후 폭 재산출
                 h_l = max_h
-                w_l = max(420.0, (h_l - HEADER) / A4)
-            x_l = wa_x + (wa_w - w_l) / 2.0            # 작업영역 중앙
+                body_w = max(360.0, (h_l - header) / ratio)
+            w_l = min(body_w + side_extra, wa_w - 8.0)       # 🆕 가로 여유(상단탭·본문 양옆 숨통). CSS .portrait 패딩이 본문을 ratio 로 유지.
+            x_l = wa_x + (wa_w - w_l) / 2.0                  # 작업영역 중앙
             y_l = wa_y + (wa_h - h_l) / 2.0
-            try:
-                w = self._w()
-                if self._is_maximized and w:
-                    w.restore()                        # 최대화 해제 먼저(후속 resize 먹통 방지)
-            except Exception:
-                logger.debug("portrait pre-restore failed", exc_info=True)
             return self.resize_and_move(int(x_l * sc), int(y_l * sc), int(w_l * sc), int(h_l * sc))
         except Exception:
-            logger.debug("doc_portrait_enter failed", exc_info=True)
+            logger.debug("_portrait_enter failed", exc_info=True)
             return False
+
+    def doc_portrait_enter(self):
+        return self._portrait_enter(1.41421, 116.0, 120.0)   # A4 본문 + 헤더(타이틀바+탭바+도구막대) + 가로 여유
 
     def doc_portrait_exit(self):
         try:
