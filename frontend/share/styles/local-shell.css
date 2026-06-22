@@ -716,11 +716,9 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 .dl-pv-panes { flex: 1 1 auto; position: relative; min-height: 0; }
 .dl-pv-pane { position: absolute; inset: 0; display: none; flex-direction: column; min-height: 0; }
 .dl-pv-pane.active { display: flex; }
-/* 🆕 2026-06-23 세로(A4) 모드 = 창을 가로로 +80px 넓혀 상단탭·본문에 숨통을 주고, 본문(iframe)은
-   양옆 40px 패딩으로 줄여 _본문 비율(A4)_ 은 그대로 유지(border-box).
-   🔴 배경 _불투명_(기본은 반투명이라 양옆 여백으로 뒤 허브 '열기' 버튼이 비쳐 붕 떠 보였음). */
-.dl-pv.portrait { background: #1c1c20; }
-.dl-pv.portrait .dl-pv-pane { box-sizing: border-box; padding-left: 40px; padding-right: 40px; }
+/* 🆕 2026-06-23 세로(A4) 모드 = 창 _자체_ 를 넓혀(main.py min_w=900) 메뉴바가 안 접히게.
+   ❌ 본문 패딩(여백)은 편집기 iframe 을 줄여 메뉴를 접히게 하므로 _주지 않는다_ — 빈 공간은 창이
+   커지면서 자연 발생. (옛 패딩/불투명 규칙 제거.) */
 .dl-pv-spacer { flex: 1 1 auto; }
 .dl-pv-bar {
   flex: 0 0 auto; height: 48px; display: flex; align-items: center; gap: 12px;

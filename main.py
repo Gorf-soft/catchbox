@@ -836,10 +836,12 @@ class _V4WindowBridge:
             logger.debug("IsZoomed check failed", exc_info=True)
         return bool(self._is_maximized)
 
-    def _portrait_enter(self, ratio, header, side_extra):
-        """본문 비율 ratio(높이/폭)로 창을 세로 전환. header=상단 크롬(논리), side_extra=가로 여유(논리).
+    def _portrait_enter(self, ratio, header, min_w):
+        """본문 비율 ratio(높이/폭)로 창을 세로 전환. header=상단 크롬(논리), min_w=최소 창 너비(논리).
         🆕 최대화 중엔 전환 안 함. 🆕 _첫 진입만_ 현재(가로) 창 상태 저장 → 수동 리사이즈 후 재진입해도
-        원본 가로로 복원되고, 매번 세로 크기는 다시 적용(창 옮긴 뒤에도 자동 전환됨)."""
+        원본 가로로 복원되고, 매번 세로 크기는 다시 적용(창 옮긴 뒤에도 자동 전환됨).
+        🔴 2026-06-23 본문 여백(패딩) 금지 — 패딩은 편집기 iframe 을 줄여 메뉴바를 접히게 함. 대신
+           _창 자체_ 를 min_w 이상으로 넓혀 편집기가 풀폭을 쓰게 한다(빈 공간은 창이 커지며 자연 발생)."""
         try:
             if not bool(app_state.config.get("doc_portrait", True)):
                 return False
@@ -860,7 +862,7 @@ class _V4WindowBridge:
             if h_l > max_h:                                  # 화면보다 길면 높이 clamp 후 폭 재산출
                 h_l = max_h
                 body_w = max(360.0, (h_l - header) / ratio)
-            w_l = min(body_w + side_extra, wa_w - 8.0)       # 🆕 가로 여유(상단탭·본문 양옆 숨통). CSS .portrait 패딩이 본문을 ratio 로 유지.
+            w_l = min(max(body_w, min_w), wa_w - 16.0)       # 🆕 메뉴 안 접히는 최소 너비 보장(작은 화면=min_w / 큰 화면=A4 폭)
             x_l = wa_x + (wa_w - w_l) / 2.0                  # 작업영역 중앙
             y_l = wa_y + (wa_h - h_l) / 2.0
             return self.resize_and_move(int(x_l * sc), int(y_l * sc), int(w_l * sc), int(h_l * sc))
@@ -869,7 +871,7 @@ class _V4WindowBridge:
             return False
 
     def doc_portrait_enter(self):
-        return self._portrait_enter(1.41421, 116.0, 80.0)   # A4 본문 + 헤더(타이틀바+탭바+도구막대) + 가로 여유(작게)
+        return self._portrait_enter(1.41421, 116.0, 900.0)   # A4 세로 + 메뉴바 안 접히는 최소 너비(900)
 
     def doc_portrait_exit(self):
         try:
