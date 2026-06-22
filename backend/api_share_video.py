@@ -361,6 +361,10 @@ def _build_sprite(ffmpeg: str, src: Path, dst: Path, seek_sec: float, low_priori
     """
     if dst.is_file() and dst.stat().st_size > 0:
         return True
+    # 🆕 2026-06-22 출력 폴더 보장 — 캐시 폴더 삭제/유실(사용자 정리·백신·디스크정리) 시 자가복구.
+    #   없으면 ffmpeg 가 tmp 못 써서 "No such file or directory" 로 _모든 영상 포스터_ 실패(이미지 썸은 이미 mkdir 함).
+    try: dst.parent.mkdir(parents=True, exist_ok=True)
+    except Exception: pass
     # 🔴 2026-06-20: 출력 포맷 = dst 확장자로 추론. .jpg→mjpeg(허브 영상 포스터·빠름·범용),
     #   그 외(.webp)→libwebp(게스트/박스 기존). tmp 도 같은 확장자라야 ffmpeg 가 포맷 인식.
     is_jpg = dst.suffix.lower() in (".jpg", ".jpeg")
