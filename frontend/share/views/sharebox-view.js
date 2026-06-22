@@ -70,7 +70,7 @@ function _shareCardHtml(s) {
     </div>`;
 }
 function _hlCardHtml(c) {
-  const cover = c.coverId != null ? `/api/main/thumb?id=${c.coverId}&size=preview` : "";
+  const cover = c.coverId != null ? `/api/main/thumb?id=${c.coverId}` : "";  // 🆕 작은 썸(2048 불필요·C: 프리뷰 생성 방지)
   // data-id/key 는 아직 없음(클릭/메뉴 시 materialize 로 채움). 항목 id 는 data-ids 에 보관.
   return `
     <div class="sb-card sb-card-hl" data-kind="hl" data-pub="0" data-story="${_esc(c.storyId)}" data-name="${_esc(c.name)}"

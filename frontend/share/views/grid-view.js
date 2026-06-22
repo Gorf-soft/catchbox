@@ -1444,7 +1444,7 @@ function _renderHighlights(container, groups) {
     let cards = "";
     for (const s of g.stories) {
       _hlStories[s.id] = { title: s.title, itemIds: s.itemIds };
-      const cover = (s.coverIds && s.coverIds[0]) ? `/api/main/thumb?id=${s.coverIds[0]}&size=preview` : "";
+      const cover = (s.coverIds && s.coverIds[0]) ? `/api/main/thumb?id=${s.coverIds[0]}` : "";  // 🆕 작은 썸(2048 불필요·C: 프리뷰 생성 방지)
       cards += `<button class="gv-hl-card" type="button" data-story="${_esc(s.id)}">
         <img class="gv-hl-cover" loading="lazy" src="${cover}" onerror="this.style.opacity=0">
         <div class="gv-hl-grad"></div>
@@ -1470,7 +1470,7 @@ function _renderMemories(container, cards) {
   let html = "";
   for (const c of cards) {
     _memStories[c.id] = { title: c.title, itemIds: c.itemIds };
-    const cover = (c.coverIds && c.coverIds[0]) ? `/api/main/thumb?id=${c.coverIds[0]}&size=preview` : "";
+    const cover = (c.coverIds && c.coverIds[0]) ? `/api/main/thumb?id=${c.coverIds[0]}` : "";  // 🆕 작은 썸(2048 불필요·C: 프리뷰 생성 방지)
     html += `<button class="gv-hl-card" type="button" data-story="${_esc(c.id)}">
       <img class="gv-hl-cover" loading="lazy" src="${cover}" onerror="this.style.opacity=0">
       <div class="gv-hl-grad"></div>

@@ -1244,9 +1244,9 @@ function _goTo(newIdx) {
       _imgEl.onerror = () => {
         const cur = _photos[_idx];
         if (!cur || cur.type === "video" || _imgEl.dataset.fb === "1") return;
-        _imgEl.dataset.fb = "1";   // 한 번만 폴백(프리뷰·썸네일 다 없으면 더 안 바꿈)
-        // 🔴 2026-06-17: 폴백도 size=preview (2048 우선, 백엔드가 없으면 400 으로 폴백) — 작은썸네일 강등 방지.
-        _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(cur.id)}&size=preview`;
+        _imgEl.dataset.fb = "1";   // 한 번만 폴백
+        // 🆕 2026-06-22: 원본 로드 실패 시 폴백 = _작은 썸_(이미 있음) — 프리뷰(2048) on-demand 생성 방지(로컬 굽기 폐지).
+        _imgEl.src = `/api/main/thumb?id=${encodeURIComponent(cur.id)}`;
       };
       const previewUrl = _photoPreviewUrl(p);
       // 🔴 2026-06-17: _항상 프리뷰(캐시 2048) 먼저_ 표시. 원본 업그레이드는 _ensureOriginalLoaded 가
@@ -1960,7 +1960,7 @@ function _loadImg(src) {
 // 🖼️ EXIF 카드 캔버스 렌더 → PNG blob. 사진(2048 프리뷰) + EXIF + CatchBox 로고. GPS 제외.
 async function _renderExifCard(p, info) {
   const card = info.exifCard || {};
-  const previewUrl = (p && p.previewUrl) || `/api/main/thumb?id=${encodeURIComponent(p.id)}&size=preview`;
+  const previewUrl = _photoPreviewUrl(p) || `/api/main/thumb?id=${encodeURIComponent(p.id)}`;  // 🆕 로컬=원본(프리뷰 생성 방지)
   let img;
   try { img = await _loadImg(previewUrl); }
   catch (_) {

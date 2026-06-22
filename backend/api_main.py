@@ -2779,7 +2779,14 @@ async def main_rescan(request: Request):
                 from backend.exif_backfill import run_exif_backfill, run_preview_pregen
                 from backend.thumb_prewarm import run_thumb_prewarm
                 from backend.geocode_backfill import run_geocode_backfill
-                run_exif_backfill(idx, types=("photo",), stop_check=_stop)                           # ① 사진 EXIF
+                # 🆕 2026-06-22 ④ 작은 썸네일을 EXIF와 _병렬_ 시작 — 썸 이미지는 EXIF 불필요라 외장 연결/폴더
+                #   추가 _즉시_ 격자가 채워짐(사용자: "연결되면 바로 굽기 시작"). EXIF는 가로세로/날짜를 뒤이어 채움.
+                #   (옛 순서=EXIF 다 끝난 뒤 썸 → 외장 7천장 EXIF 7분간 썸 안 떠 "굽기 안 함"으로 보였음.)
+                _t_thumb = threading.Thread(
+                    target=lambda: run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="thumb"),
+                    name="hub-thumb-fast", daemon=True)
+                _t_thumb.start()                                                                      # ④ 작은 썸(병렬)
+                run_exif_backfill(idx, types=("photo",), stop_check=_stop)                            # ① 사진 EXIF
                 run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop, idle_check=_idle)  # ② 영상/오디오 EXIF
                 def _geo():                                                                          # ③ 장소(병렬·논블로킹)
                     try:
@@ -2787,13 +2794,10 @@ async def main_rescan(request: Request):
                     except Exception:
                         logger.debug("[rescan] geocode failed", exc_info=True)
                 threading.Thread(target=_geo, name="hub-geocode-rescan", daemon=True).start()
-                # 🔴 `if added` 게이트 없음(재연결 시 added 판정 안 걸려 D: prewarm 멈추던 버그). _needs 가
-                #   이미 캐시된 건 건너뛰니 항상 돌려도 다 구웠으면 빠른 no-op → 재연결/추가 후 남은 것만.
-                # 🔴 2026-06-18 이미지 먼저 _전부_ → 영상 ffmpeg 는 맨 뒤(사용자: ffmpeg 가 이미지 굽기
-                #   중간에 끼어들어 버벅임). ④사진 작은썸 → ⑤사진 2048 → ⑥영상 포스터(ffmpeg) → ⑦영상 클립.
-                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="thumb")    # ④ 사진 작은 썸네일 전체
-                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="preview")  # ⑤ 사진 2048 프리뷰 전체
-                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="vthumb")   # ⑥ 영상 포스터(ffmpeg, 사진 다 굽고)
+                _t_thumb.join()   # 작은 썸 완료 후 무거운 패스(prewarm 락 경합 방지). _needs 캐시된 건 빠른 no-op.
+                # 🔴 ⑤2048은 C: 스킵(1a)→외장만. ⑥영상포스터/⑦클립은 ffmpeg라 맨 뒤(이미지 굽기 중간 끼면 버벅).
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="preview")  # ⑤ 2048 프리뷰(외장만)
+                run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="vthumb")   # ⑥ 영상 포스터(ffmpeg)
                 run_preview_pregen(idx, _ast.data_dir, arrival_check=_arr, idle_check=_idle)      # ⑦ 영상 5초 클립
             except Exception:
                 logger.debug("[rescan] maintenance failed", exc_info=True)
