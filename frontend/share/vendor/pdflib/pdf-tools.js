@@ -130,6 +130,36 @@ export async function compressPdf(buffer, { scale = 1.5, quality = 0.62, onProgr
   return out.save();
 }
 
+// ── PDF → JPG (페이지마다 JPEG 1장) ──────────────────────────────
+//   🆕 2026-06-22 네이버 'PDFJPG변환' PC 22,400/월 — 전면 기능. pdf.js 로 각 페이지를 캔버스에 렌더
+//   → JPEG blob. 반환 [{page, blob, w, h}]. scale=화질 배율(2=선명·인쇄급), quality=JPEG 품질.
+export async function pdfToJpegs(buffer, { scale = 2.0, quality = 0.92, onProgress } = {}) {
+  const pdfjsLib = await _loadPdfJs();
+  const task = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
+  const pdf = await task.promise;
+  const n = pdf.numPages;
+  const out = [];
+  try {
+    for (let i = 1; i <= n; i++) {
+      const page = await pdf.getPage(i);
+      const vp = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);  // JPEG=불투명 흰 배경
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
+      if (blob) out.push({ page: i, blob, w: canvas.width, h: canvas.height });
+      canvas.width = canvas.height = 0;                   // 비트맵 즉시 해제(메모리 누적 방지)
+      if (onProgress) onProgress(i, n);
+    }
+  } finally {
+    try { await pdf.cleanup(); } catch (_) {}
+  }
+  return out;
+}
+
 // ── SVG 페이지 → PDF (HWP/HWPX → PDF 변환) ───────────────────────
 //   rhwp 가 페이지별로 렌더한 <svg> 요소들을 흰 배경 캔버스에 래스터(시스템 폰트 사용)→
 //   JPEG → pdf-lib 페이지로 조립. 🔴 글자가 _그림_ 이 됨(선택/검색 X)이지만, 한글 미설치 PC 에서도

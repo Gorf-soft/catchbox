@@ -55,6 +55,7 @@ const _ICONS = {
   rotate: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>',
   keep:   '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/>',
+  image:  '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
 };
 function _ic(name) {
   return `<svg class="dl-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${_ICONS[name] || ""}</svg>`;
@@ -591,7 +592,10 @@ function _actionsHTML(kind, item) {
   const right = (kind === "hwp") ? ""
     : (eph
         ? `<button class="dl-pv-keep" type="button" title="이 파일을 받은파일함에 담아 목록에 추가">${_ic("keep")} 받은파일함에 담기</button>`
-        : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">${_ic("download")}</button>`);
+        // 🆕 2026-06-22 PDF = 저장버튼을 _JPG 저장_(PDF→JPG 변환, 네이버 22.4k 수요)으로. 원본은 라이브러리에 있음.
+        : (kind === "pdf"
+            ? `<button class="dl-pv-tojpg" type="button" title="이 PDF를 JPG 이미지로 저장 (페이지마다 1장 · 원본과 같은 폴더)">${_ic("image")} JPG 저장</button>`
+            : `<button class="dl-pv-dl" type="button" aria-label="다운로드" title="원본 다운로드">${_ic("download")}</button>`));
   return `${tools}${printBtn}${right}`;
 }
 
@@ -683,6 +687,7 @@ function _wireActions(box, tab) {
       else if (t === "split") _openPdfSplit(item.id);
       else if (t === "rotate") _openPdfRotate(item.id);
     }));
+    box.querySelector(".dl-pv-tojpg")?.addEventListener("click", (e) => _pdfToJpgConvert(item, e.currentTarget));   // 🆕 PDF→JPG
   } else if (kind === "hwp") {
     box.querySelector(".dl-pv-save")?.addEventListener("click", () => _saveHwp(item, pane));
     box.querySelector(".dl-pv-hwp-open")?.addEventListener("click", () => _hwpOpenFile(pane));
@@ -1192,6 +1197,94 @@ async function _doCompress() {
   }
 }
 
+// 🆕 2026-06-22 PDF → JPG 변환 — 각 페이지를 JPEG 래스터 → _원본 PDF와 같은 폴더_ 저장(near_id →
+//   문서/사진 목록에 즉시 NEW). 1페이지=1장, 여러 페이지면 _p1,_p2…. (네이버 'PDFJPG변환' PC 22.4k)
+//   반환 = 저장된 장수(0=실패). btn 있으면 진행률 표시.
+async function _pdfToJpgConvert(item, btn) {
+  if (!item || !item.id) return 0;
+  const orig = btn ? btn.innerHTML : "";
+  const busy = (t) => { if (btn) { btn.disabled = true; btn.innerHTML = t; } };
+  busy("변환 중…");
+  try {
+    const url = apiClient.getVideoUrl(_state.get("token"), _state.get("key"), item.path);
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error("fetch " + resp.status);
+    const buf = await resp.arrayBuffer();
+    const { pdfToJpegs } = await import("../vendor/pdflib/pdf-tools.js");
+    const pages = await pdfToJpegs(buf, { scale: 2.0, quality: 0.92,
+      onProgress: (i, n) => busy(`변환 중… ${i}/${n}`) });
+    if (!pages.length) throw new Error("no pages");
+    const base = (item.filename || "문서.pdf").replace(/\.pdf$/i, "");
+    const multi = pages.length > 1;
+    let saved = 0;
+    for (const pg of pages) {
+      const name = multi ? `${base}_p${pg.page}.jpg` : `${base}.jpg`;
+      const fd = new FormData();
+      fd.append("file", pg.blob, name);
+      fd.append("filename", name);
+      fd.append("near_id", String(item.id));   // 원본 PDF 폴더에 저장 → 목록/사진에 즉시
+      try {
+        const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
+        const j = await r.json();
+        if (j && j.ok) saved++;
+      } catch (_) {}
+      if (btn) busy(`저장 중… ${saved}/${pages.length}`);
+    }
+    _toast(saved ? `JPG ${saved}장 저장됨 · 원본과 같은 폴더에서 확인하세요` : "변환 실패");
+    if (saved) _reloadDocs();
+    return saved;
+  } catch (err) {
+    console.warn("[doclist] pdf→jpg failed", err);
+    _toast("JPG 변환 실패 — PDF가 손상됐거나 암호가 걸렸을 수 있어요");
+    return 0;
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+  }
+}
+
+// 🆕 PDF → JPG 변환 — 드롭다운/문서메뉴용 PDF 선택 다이얼로그(압축 패턴 재사용, 단일 선택).
+function _openPdfToJpg(presetId) {
+  document.getElementById("dl-pdf")?.remove();
+  let sel = presetId ? String(presetId) : null;
+  const ov = document.createElement("div");
+  ov.className = "dl-pdf"; ov.id = "dl-pdf";
+  ov.innerHTML = `
+    <div class="dl-pdf-card">
+      <div class="dl-pdf-head"><span class="dl-pdf-title">🖼 PDF → JPG 변환</span><button class="dl-pdf-x" type="button" aria-label="닫기">✕</button></div>
+      <div class="dl-pdf-sub">JPG 이미지로 바꿀 PDF를 고르세요. <b>페이지마다 JPG 1장</b>으로 저장돼요.<br>저장 위치 = <b>원본 PDF와 같은 폴더</b>.</div>
+      <div class="dl-pdf-list"></div>
+      <div class="dl-pdf-foot"><span class="dl-pdf-count">PDF를 고르세요</span><button class="dl-pdf-go" type="button" disabled>JPG로 변환</button></div>
+    </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector(".dl-pdf-x").addEventListener("click", () => ov.remove());
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  const listEl = ov.querySelector(".dl-pdf-list");
+  const go = ov.querySelector(".dl-pdf-go");
+  const cnt = ov.querySelector(".dl-pdf-count");
+  const render = () => {
+    const pdfs = _pdfItems();
+    listEl.innerHTML = pdfs.map(it => `
+        <div class="dl-pdf-row${String(it.id) === String(sel) ? " on" : ""}" data-id="${it.id}">
+          <span class="dl-pdf-ord">${String(it.id) === String(sel) ? "●" : "○"}</span>
+          <span class="dl-pdf-name" title="${_esc(it.filename)}">${_esc(it.filename)}</span>
+          <span class="dl-pdf-size">${_fmtBytes(it.size)}</span>
+        </div>`).join("") || `<div class="dl-pdf-empty">PDF가 없어요.</div>`;
+    listEl.querySelectorAll(".dl-pdf-row").forEach(row => row.addEventListener("click", () => {
+      sel = (String(sel) === row.dataset.id) ? null : row.dataset.id; render();
+    }));
+    const s = _items.find(x => String(x.id) === String(sel));
+    if (cnt) cnt.textContent = s ? s.filename : "PDF를 고르세요";
+    if (go) go.disabled = !sel;
+  };
+  go.addEventListener("click", async () => {
+    const it = _items.find(x => String(x.id) === String(sel));
+    if (!it) return;
+    const n = await _pdfToJpgConvert(it, go);
+    if (n) ov.remove();   // 성공 시 닫기(실패면 유지 → 재시도)
+  });
+  render();
+}
+
 // 🆕 PDF 도구 드롭다운 — 헤더 버튼 아래 메뉴(합치기/압축/나누기/회전).
 function _openPdfMenu(anchorEl) {
   document.getElementById("dl-pdfmenu")?.remove();
@@ -1201,6 +1294,7 @@ function _openPdfMenu(anchorEl) {
   menu.className = "fs-more-menu";
   menu.innerHTML =
     (pdfN >= 2 ? `<button class="fs-more-item" type="button" data-t="merge">🔗&nbsp; PDF 합치기</button>` : "") +
+    `<button class="fs-more-item" type="button" data-t="tojpg">🖼&nbsp; PDF → JPG 변환</button>` +
     `<button class="fs-more-item" type="button" data-t="compress">🗜&nbsp; PDF 압축 (용량 줄이기)</button>` +
     `<button class="fs-more-item" type="button" data-t="split">✂️&nbsp; PDF 나누기 (페이지 추출)</button>` +
     `<button class="fs-more-item" type="button" data-t="rotate">🔄&nbsp; PDF 회전</button>`;
@@ -1209,7 +1303,7 @@ function _openPdfMenu(anchorEl) {
   menu.style.position = "fixed";
   menu.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 200)}px`;
   menu.style.left = `${Math.max(8, r.left)}px`;
-  const open = { merge: _openPdfMerge, compress: _openPdfCompress, split: _openPdfSplit, rotate: _openPdfRotate };
+  const open = { tojpg: _openPdfToJpg, merge: _openPdfMerge, compress: _openPdfCompress, split: _openPdfSplit, rotate: _openPdfRotate };
   menu.querySelectorAll(".fs-more-item").forEach(b => b.addEventListener("click", () => {
     menu.remove(); (open[b.dataset.t] || (() => {}))();
   }));

@@ -431,14 +431,22 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   border: 1px solid var(--rail-border);
 }
 .dl-pdftool.dl-pdfzip:hover { background: var(--rail-hover-bg); }
-/* 🆕 HWP 새 문서 = 보조(아웃라인) 버튼 — 솔리드 주버튼(열기·PDF도구)과 구분. */
+/* 🆕 2026-06-22 HWP 새 문서 = 블루베리 솔리드 — 아웃라인이라 PDF도구·열기(솔리드) 사이에서 가운데만
+   비어 보여 균형이 안 맞던 것 해소(사용자 요청). */
 .dl-newhwp {
-  flex: 0 0 auto; height: 32px; padding: 0 13px; cursor: pointer;
+  flex: 0 0 auto; height: 32px; padding: 0 13px; cursor: pointer; border: 0;
   border-radius: 8px; font-size: 13px; font-weight: 600; letter-spacing: -0.2px;
-  background: transparent; color: var(--rail-text); border: 1px solid var(--rail-border);
+  background: #5558D9; color: #fff;
   transition: background .14s ease;
 }
-.dl-newhwp:hover { background: var(--rail-hover-bg); }
+.dl-newhwp:hover { background: #6A6DE6; }
+/* 🆕 2026-06-22 PDF 뷰어 'JPG 저장'(PDF→JPG 변환) = 블루베리 솔리드(전면 강조, 검색량 22.4k). */
+.dl-pv-tojpg {
+  flex: 0 0 auto; height: 32px; padding: 0 13px; border: 0; cursor: pointer;
+  border-radius: 8px; font-size: 13px; font-weight: 600; letter-spacing: -0.2px;
+  background: #5558D9; color: #fff; transition: background .14s ease;
+}
+.dl-pv-tojpg:hover { background: #6A6DE6; }
 /* 압축 화질 선택 */
 .dl-pdf-q {
   display: flex; align-items: center; gap: 6px; padding: 10px 18px 2px;
@@ -733,7 +741,7 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 }
 .dl-pv-tool:hover { background: var(--rail-hover-bg); }
 /* 🎨 2026-06-22 버튼 내 SVG 아이콘(이모지 대체) — 아이콘+텍스트 수직 정렬. */
-.dl-pv-tool, .dl-pv-save, .dl-pv-keep, .dl-pv-dl, .dl-newhwp { display: inline-flex; align-items: center; gap: 5px; }
+.dl-pv-tool, .dl-pv-save, .dl-pv-keep, .dl-pv-dl, .dl-newhwp, .dl-pv-tojpg { display: inline-flex; align-items: center; gap: 5px; }
 .dl-ic { flex: 0 0 auto; display: block; }
 /* 🆕 2026-06-19 'PDF로 저장' = 주요 액션 → 블루베리 채움으로 강조 (HWP→PDF 변환). */
 .dl-pv-save {
