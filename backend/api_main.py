@@ -608,6 +608,18 @@ def _kick_preview_bake(cache_dir: Path, it: dict) -> None:
     try:
         if (it.get("type") != "photo"):
             return
+        # 🆕 2026-06-22 로컬(C: 내부 드라이브) 비-HEIC = 풀스크린이 _원본_ 직접 → 2048 프리뷰 불필요(안 굽는다).
+        #   외장(비-C:)=분리 대비 굽기 / HEIC=브라우저가 원본 못 열어 jpg 프리뷰 필요. 그 외 C: 사진은 스킵.
+        #   (이 eager 굽기가 격자에 보이는 C: 스크린샷마다 .ll.jpg 를 양산하던 마지막 누수 경로.)
+        try:
+            import os as _osk
+            _p = it.get("path") or ""
+            _ext = (it.get("ext") or _osk.path.splitext(_p)[1] or "").lower().lstrip(".")
+            _sd = (_osk.environ.get("SystemDrive", "C:") or "C:").upper()
+            if _osk.path.splitdrive(_p)[0].upper() == _sd and _ext not in ("heic", "heif"):
+                return
+        except Exception:
+            pass
         try:
             from backend import thumb_prewarm
             if thumb_prewarm.small_thumb_pass_active():
