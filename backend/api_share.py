@@ -916,18 +916,22 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                     thumbdata = exif.get_thumbnail() if exif else None
                     if thumbdata and len(thumbdata) > 1000:
                         thumb_img = Image.open(io.BytesIO(thumbdata))
-                        if thumb_img.size[0] >= 160:
-                            try:
-                                thumb_img = ImageOps.exif_transpose(thumb_img)
-                            except Exception:
-                                pass
-                            thumb_img = _flatten_to_rgb(thumb_img)
-                            if thumb_img.size[0] > target:
-                                thumb_img.thumbnail((target, target), Image.LANCZOS)
-                            thumb_img.save(str(tmp), "JPEG", quality=qual, optimize=True, progressive=True)
-                            if tmp.is_file() and tmp.stat().st_size > 500:
-                                os.replace(str(tmp), str(cache_path))
-                                return True
+                        try:   # 🆕 2026-06-22 굽기 대량처리 시 디코더/버퍼 즉시 해제(GC 전까지 누적 방지)
+                            if thumb_img.size[0] >= 160:
+                                try:
+                                    thumb_img = ImageOps.exif_transpose(thumb_img)
+                                except Exception:
+                                    pass
+                                thumb_img = _flatten_to_rgb(thumb_img)
+                                if thumb_img.size[0] > target:
+                                    thumb_img.thumbnail((target, target), Image.LANCZOS)
+                                thumb_img.save(str(tmp), "JPEG", quality=qual, optimize=True, progressive=True)
+                                if tmp.is_file() and tmp.stat().st_size > 500:
+                                    os.replace(str(tmp), str(cache_path))
+                                    return True
+                        finally:
+                            try: thumb_img.close()
+                            except Exception: pass
             except Exception:
                 pass
 
@@ -1028,6 +1032,8 @@ def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: 
                 pv.save(str(tmp_p), "JPEG", **kw)
                 os.replace(str(tmp_p), str(preview_path)); tmp_p = None
                 made_p = preview_path.is_file() and preview_path.stat().st_size > 0
+                try: pv.close()   # 🆕 2048 프리뷰 버퍼 즉시 해제(굽기 대량처리 메모리 누적 방지)
+                except Exception: pass
             # ── 격자 400 (q78 / 무손실 q90) ──
             if need_thumb:
                 thumb_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1040,6 +1046,8 @@ def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: 
                 th.save(str(tmp_t), "JPEG", **kw)
                 os.replace(str(tmp_t), str(thumb_path)); tmp_t = None
                 made_t = thumb_path.is_file() and thumb_path.stat().st_size > 0
+                try: th.close()   # 🆕 격자 썸 버퍼 즉시 해제
+                except Exception: pass
         return (made_t, made_p)
     except Exception as e:
         logger.debug(f"[share-thumb] combo skip: {abs_path.name} ({e})")

@@ -2478,6 +2478,9 @@ export const fullscreenView = {
     if (_videoRetryTimer) { clearTimeout(_videoRetryTimer); _videoRetryTimer = null; }
     // PC 원본 LRU 정리 (GC 유도)
     _origLru.clear();
+    // 🆕 2026-06-22 디코드된 프리뷰 비트맵 캐시도 비움 — 영속 iframe/standby 모델이라
+    //   안 비우면 직전 윈도우 ~11장 디코드본이 회수 안 되고 누적(재진입 시 어차피 재디코드 → 부작용 0).
+    _decoded.clear();
     _lastDir = null;
     if (_videoCardEl) {
       try { _videoCardEl.remove(); } catch {}

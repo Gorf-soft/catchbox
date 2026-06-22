@@ -737,7 +737,9 @@ async def main_drop_add(request: Request, paths: list = Body(..., embed=True)):
                         break
                 if skip:
                     continue
-                add_and_scan(idx, str(p))
+                # 🔴 2026-06-22 폴더 walk(add_and_scan)는 동기 무거운 작업 → to_thread 로 오프로드.
+                #   안 그러면 큰 폴더 드롭 시 이벤트루프 블로킹 → 모든 API 멈춤(먹통 사고 원인).
+                await asyncio.to_thread(add_and_scan, idx, str(p))
                 if is_dup:
                     dup += 1
                 else:
@@ -803,7 +805,7 @@ async def main_paste_image(request: Request):
         return JSONResponse({"ok": False, "error": "save_failed"}, status_code=500)
     try:
         from backend.hub_scan import add_and_scan
-        add_and_scan(idx, str(chat_dir))   # hub 표시
+        await asyncio.to_thread(add_and_scan, idx, str(chat_dir))   # hub 표시 (동기 walk → to_thread)
     except Exception:
         pass
     try:

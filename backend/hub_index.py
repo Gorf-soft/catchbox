@@ -232,6 +232,9 @@ class HubIndex:
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_source     ON items(source_id)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_hidden     ON items(is_hidden)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_favorite   ON items(is_favorite)")
+            # 🆕 2026-06-22 굽기 중 위젯 폴링(pending-EXIF / pending-장소)이 매번 items 전체 스캔하던 것 → 인덱스로 해결.
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_exif       ON items(type, exif_scanned)")  # pending-EXIF 카운트/조회
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_place      ON items(place_key) WHERE place_key IS NOT NULL")  # 장소 pending/조회/JOIN
 
             # ── 공유박스 (2026-06-02): 담기로 모은 _가상_ 묶음 = 공유 단위. ──
             #   share = 박스(이름+key), share_items = 담은 item_id (다대다, 파일복사 0).

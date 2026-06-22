@@ -854,6 +854,7 @@ function _enableLocalFonts(editor) {
   // studio 내장 감지 자동 호출(번들이 window.__rhwpFonts.detect 노출). 로드 직후라 약간의 재시도.
   let tries = 0;
   const tick = function () {
+    if (!ifr.isConnected) return;   // 🆕 탭 닫힘(iframe 분리) → 폴링 중단(클로저·win 누수 방지)
     tries++;
     try {
       if (win.__rhwpFonts && typeof win.__rhwpFonts.detect === "function") {
