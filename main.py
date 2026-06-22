@@ -871,7 +871,7 @@ class _V4WindowBridge:
             return False
 
     def doc_portrait_enter(self):
-        return self._portrait_enter(1.41421, 116.0, 1180.0)   # A4 세로 + 메뉴바 _전체_ 펴지는 최소 너비(≈+30%)
+        return self._portrait_enter(1.41421, 116.0, 1300.0)   # A4 세로 + 메뉴바 _전체_ 펴지는 최소 너비
 
     def doc_portrait_exit(self):
         try:
