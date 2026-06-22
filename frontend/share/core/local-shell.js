@@ -614,6 +614,8 @@ try {
         // 🔵 새 파일을 풀스크린으로 열 때 _기존 문서 오버레이 숨김_ — 안 그러면 풀스크린이 문서 뒤에 가려짐.
         //   (문서를 열 땐 숨기지 않음 — openItem 이 _탭으로 추가_ 하므로.)
         try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
+        // 🆕 2026-06-22 사진/영상=가로 → 문서 세로 모드였으면 가로 창 복원.
+        try { window.pywebview && window.pywebview.api && window.pywebview.api.doc_portrait_exit && window.pywebview.api.doc_portrait_exit(); } catch (_) {}
         // 🔵 2026-06-19 풀스크린은 _뷰 전환_ 이라, standby 새 창의 _초기 grid 마운트_ 와 레이스 →
         //   grid 가 덮어 '첫화면만' 뜨던 버그. 풀스크린(.fs-root)이 뜰 때까지 짧게 재시도(self-heal).
         const _openFs = (items, startIdx) => {

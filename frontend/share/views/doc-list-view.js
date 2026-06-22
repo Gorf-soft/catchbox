@@ -491,7 +491,7 @@ function _ensureHubBehind() {
   try { if (!window.__cbxHubView && window.cbxGoDocsHub) window.cbxGoDocsHub(); } catch (_) {}
 }
 // 사용자가 ← / Esc / 배경클릭으로 _닫을 때_ 만 hub 착지(다른 파일 열며 숨기는 cbxCloseDocOverlay 는 제외).
-function _userCloseDoc() { _hideDocOverlay(); _ensureHubBehind(); }
+function _userCloseDoc() { _hideDocOverlay(); _winPortraitExit(); _ensureHubBehind(); }
 
 // 탭 스트립 다시 그림(탭 1개여도 표시 — 추가로 띄울 수 있음을 알려줌).
 function _renderTabStrip() {
@@ -561,6 +561,22 @@ function _openDocTab(item, kind, buildFn) {
   _activeTab = id;
   _renderTabStrip();
   _switchTab(id);
+  // 🆕 2026-06-22 PDF·HWP·DOCX(세로 포맷) 열림 → 창을 A4 세로 비율로(폰 가로↔세로 자동전환의 PC판).
+  //   닫을 때 _winPortraitExit 가 원래 가로 창 복원. (xlsx·csv·text=가로 → 진입 안 함)
+  if (_isPortraitKind(kind, item)) _winPortraitEnter();
+}
+
+// 세로(A4) 포맷 판정 — PDF·HWP/HWPX·DOC/DOCX 는 세로. 엑셀·CSV·텍스트는 가로(진입 안 함).
+function _isPortraitKind(kind, item) {
+  if (kind === "pdf" || kind === "hwp") return true;
+  if (kind === "office") { const e = _ext(item && item.filename); return e === "docx" || e === "doc"; }
+  return false;
+}
+function _winPortraitEnter() {
+  try { window.pywebview && window.pywebview.api && window.pywebview.api.doc_portrait_enter && window.pywebview.api.doc_portrait_enter(); } catch (_) {}
+}
+function _winPortraitExit() {
+  try { window.pywebview && window.pywebview.api && window.pywebview.api.doc_portrait_exit && window.pywebview.api.doc_portrait_exit(); } catch (_) {}
 }
 
 // 🆕 2026-06-21 ephemeral(외부 미인덱싱) 판정 — _ephemeralPath 있으면 경로 뷰어 전용 항목.
@@ -715,6 +731,7 @@ function _destroyDocOverlay() {
   try { _tabs.forEach(t => { try { t.paneEl?._rhwpEditor?.destroy?.(); } catch (_) {} }); } catch (_) {}
   document.getElementById("dl-pv")?.remove();
   _tabs = []; _activeTab = null;
+  _winPortraitExit();   // 🆕 세로 모드였으면 가로 창 복원
   _ensureHubBehind();   // 🆕 마지막 탭 닫음 → 밑에 뷰 없으면(파일연결 실행) 문서 hub 착지
 }
 // 🔵 2026-06-19 cbxOpenFile(파일연결/더블클릭)이 _다른 파일을 열 때_ 기존 문서 오버레이를

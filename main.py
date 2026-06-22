@@ -558,6 +558,8 @@ class _V4WindowBridge:
         # Stage 5-F (2026-04-19): pywebview 의 w.maximized 속성이 버전별로
         #   불안정해서 restore() 로 이어지지 않는 문제 발견 → 자체 상태 추적.
         self._is_maximized = False
+        # 🆕 2026-06-22 문서 세로(A4) 모드 진입 전 창 상태(닫을 때 복원). None=가로(기본).
+        self._doc_portrait_saved = None
 
     def _w(self):
         # 🔴 2026-06-12: _살아있는_ 창 반환 (파일다이얼로그·close 등). self._window 가 stale(파괴된
@@ -817,6 +819,74 @@ class _V4WindowBridge:
         except Exception:
             logger.exception("get_geometry failed")
             return {"x": 0, "y": 0, "w": 0, "h": 0, "scale": sc}
+
+    # 🆕 2026-06-22 문서 세로(A4) 모드 — PDF/HWP/DOC(세로 포맷)을 열면 창을 A4 세로 비율로.
+    #   본문 영역이 정확히 A4가 되도록 _상단 헤더(타이틀바+탭바+도구막대)만큼_ 높이를 더한다.
+    #   닫기/뒤로 시 doc_portrait_exit 가 _원래 가로 창_(크기·위치·최대화)을 그대로 복원.
+    #   설정 doc_portrait(기본 ON)로 끌 수 있음. JS(pywebview.api)에서 호출.
+    def doc_portrait_enter(self):
+        try:
+            if not bool(app_state.config.get("doc_portrait", True)):
+                return False
+            if self._doc_portrait_saved is not None:
+                return True   # 이미 세로 — 중복 호출 무시
+            if self._is_maximized:
+                self._doc_portrait_saved = {"max": True}
+            else:
+                self._doc_portrait_saved = {"max": False, "geo": self.get_geometry()}
+            sc = _get_dpi_scale() or 1.0
+            wa = _get_primary_workarea()
+            wa_x = (wa[0] / sc) if wa else 0.0
+            wa_y = (wa[1] / sc) if wa else 0.0
+            wa_w = (wa[2] / sc) if wa else 1340.0
+            wa_h = (wa[3] / sc) if wa else 980.0
+            HEADER = 116.0          # 논리: 타이틀바 + 문서 탭바 + 도구막대 (본문 A4 위 영역)
+            A4 = 1.41421            # 297/210
+            max_h = wa_h - 8.0
+            w_l = min(780.0, (max_h - HEADER) / A4)   # 화면 높이에 맞춰 폭 산출(A4 본문 기준)
+            w_l = max(520.0, w_l)
+            h_l = w_l * A4 + HEADER
+            if h_l > max_h:                            # 화면보다 길면 높이 clamp 후 폭 재산출
+                h_l = max_h
+                w_l = max(420.0, (h_l - HEADER) / A4)
+            x_l = wa_x + (wa_w - w_l) / 2.0            # 작업영역 중앙
+            y_l = wa_y + (wa_h - h_l) / 2.0
+            try:
+                w = self._w()
+                if self._is_maximized and w:
+                    w.restore()                        # 최대화 해제 먼저(후속 resize 먹통 방지)
+            except Exception:
+                logger.debug("portrait pre-restore failed", exc_info=True)
+            return self.resize_and_move(int(x_l * sc), int(y_l * sc), int(w_l * sc), int(h_l * sc))
+        except Exception:
+            logger.debug("doc_portrait_enter failed", exc_info=True)
+            return False
+
+    def doc_portrait_exit(self):
+        try:
+            saved = self._doc_portrait_saved
+            self._doc_portrait_saved = None
+            if not saved:
+                return False
+            if saved.get("max"):
+                w = self._w()
+                if w:
+                    try:
+                        w.maximize()
+                    except Exception:
+                        logger.debug("portrait restore-maximize failed", exc_info=True)
+                    self._is_maximized = True
+                return True
+            geo = saved.get("geo") or {}
+            if geo.get("w") and geo.get("h"):
+                return self.resize_and_move(int(geo["x"]), int(geo["y"]), int(geo["w"]), int(geo["h"]))
+            w = self._w()
+            if w:
+                self._reset_to_default_size(w)             # geometry 못 얻었으면 기본 가로
+            return True
+        except Exception:
+            logger.debug("doc_portrait_exit failed", exc_info=True)
+            return False
 
     def resize_and_move(self, x, y, w, h):
         """창의 크기와 위치를 atomic 하게 설정. JS 엣지 드래그에서 호출.
