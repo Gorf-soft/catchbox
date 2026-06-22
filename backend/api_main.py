@@ -1402,15 +1402,23 @@ def _next_tc_seq() -> int:
 
 
 def _hub_video_cache_path(cache_dir: Path, src: Path, clip_sec: int = 0) -> Path:
-    """변환 캐시 경로 — src 경로+mtime 해시. 원본 바뀌면(같은 경로 새 파일) 키도 바뀜.
-    clip_sec>0 = hover 미리보기 클립(720p, p720c<N>_), 0 = 풀스크린 전체(1080p, v1080_). 분리.
+    """변환 캐시 경로 — 클립=경로 해시 / 풀변환=경로+mtime 해시.
+    clip_sec>0 = hover/오프라인 미리보기 클립(360p, p360c<N>_), 0 = 풀스크린 전체(1080p, v1080_).
+    🔴 2026-06-22 클립은 _경로만_ 해시(mtime 제외) — 외장하드 _분리 시 stat() 못 해도_ 동일 키로
+       조회돼야 오프라인 클립이 재생됨(분리 대비가 클립의 존재 이유). 옛 구현은 mtime 포함이라,
+       굽기(연결·mtime 있음) ↔ 조회(분리·mtime 없음) 키가 어긋나 캐시를 못 찾아 클립이 안 떴음.
+       풀변환(v1080)은 원본 연결 상태에서만 쓰니 mtime 유지(원본 교체 시 자동 무효화).
     🔴 프리픽스에 해상도 포함 → 화질 정책 바꾸면 옛 캐시 자동 무효화."""
-    try:
-        sig = f"{src}|{src.stat().st_mtime_ns}"
-    except Exception:
-        sig = str(src)
+    is_clip = bool(clip_sec and clip_sec > 0)
+    if is_clip:
+        sig = str(src)                              # 경로만 → 분리돼도 동일 키(오프라인 클립 조회 가능)
+    else:
+        try:
+            sig = f"{src}|{src.stat().st_mtime_ns}"  # 풀변환 = 경로+mtime(원본 연결 시에만 사용)
+        except Exception:
+            sig = str(src)
     h = hashlib.sha1(sig.encode("utf-8", "ignore")).hexdigest()[:16]
-    prefix = f"p360c{int(clip_sec)}_" if clip_sec and clip_sec > 0 else "v1080_"
+    prefix = f"p360c{int(clip_sec)}_" if is_clip else "v1080_"
     return cache_dir / f"{prefix}{h}.mp4"
 
 
