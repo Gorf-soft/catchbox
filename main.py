@@ -880,7 +880,9 @@ class _V4WindowBridge:
             w = float(w or 0); h = float(h or 0)
             if w <= 0 or h <= 0 or (h / w) < 1.15:
                 return False
-            return self._portrait_enter(h / w, 56.0, 0.0)
+            # 🆕 2026-06-23 최소 가로폭 = 허브 기본폭(1340)의 ~85%(1140) — 폴더에 가로/세로 섞였을 때
+            #   세로 창에서 가로 사진 넘기면 너무 작아지던 것 방지(세로 사진은 양옆 레터박스로 표시).
+            return self._portrait_enter(h / w, 56.0, 1140.0)
         except Exception:
             logger.debug("media_portrait_enter failed", exc_info=True)
             return False
