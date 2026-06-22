@@ -616,16 +616,43 @@ try {
         try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
         // 🔵 2026-06-19 풀스크린은 _뷰 전환_ 이라, standby 새 창의 _초기 grid 마운트_ 와 레이스 →
         //   grid 가 덮어 '첫화면만' 뜨던 버그. 풀스크린(.fs-root)이 뜰 때까지 짧게 재시도(self-heal).
-        const _go = () => { try { viewRouter.switch("fullscreen", { items: [it], startIdx: 0, returnView: "grid" }); } catch (_) {} };
-        _go();
-        let _t = 0;
-        const _tick = () => {
-          if (document.querySelector(".fs-root")) return;   // 풀스크린 떴음 → 끝
-          if (_t++ > 8) return;
+        const _openFs = (items, startIdx) => {
+          const _go = () => { try { viewRouter.switch("fullscreen", { items, startIdx, returnView: "grid" }); } catch (_) {} };
           _go();
+          let _t = 0;
+          const _tick = () => {
+            if (document.querySelector(".fs-root")) return;   // 풀스크린 떴음 → 끝
+            if (_t++ > 8) return;
+            _go();
+            setTimeout(_tick, 250);
+          };
           setTimeout(_tick, 250);
         };
-        setTimeout(_tick, 250);
+        // 🆕 2026-06-22 _같은 폴더_ 형제 사진/영상 로드 → 폴더 뷰어식 연속 보기(다음/이전 가능).
+        //   open-file 가 준 _실제 디스크 경로_(item.path) 로 폴더 스캔. 실패·단독이면 단일로 폴백.
+        const _diskPath = String((item && item.path) || it._ephemeralPath || "");
+        if (_diskPath) {
+          fetch("/api/main/folder-images?path=" + encodeURIComponent(_diskPath), { cache: "no-store" })
+            .then(r => r.json())
+            .then(j => {
+              const sibs = (j && j.ok && Array.isArray(j.items)) ? j.items.filter(f => f.type === it.type) : [];
+              if (sibs.length > 1) {
+                const items = sibs.map(f => {
+                  const u = "/api/main/open-file-stream?path=" + encodeURIComponent(f.path);
+                  return { _ephemeralPath: f.path, path: "eph:" + f.path, type: f.type, filename: f.filename,
+                           ephemeral: true, previewUrl: u, thumbUrl: u, streamUrl: u, downloadUrl: u };
+                });
+                let si = items.findIndex(x => x._ephemeralPath === _diskPath);
+                if (si < 0) si = 0;
+                _openFs(items, si);
+              } else {
+                _openFs([it], 0);   // 폴더에 형제 없음 → 단일
+              }
+            })
+            .catch(() => _openFs([it], 0));
+        } else {
+          _openFs([it], 0);
+        }
         return;
       }
       if (it.type === "audio") {
@@ -648,6 +675,18 @@ try {
         .then(m => m.docListView && m.docListView.openItem(it, stateStore))
         .catch(e => console.warn("[cbxOpenFile] doc open failed", e));
     } catch (e) { console.warn("[cbxOpenFile] ", e); }
+  };
+} catch (_) {}
+// 🆕 2026-06-22 문서 뷰어 _닫기_ 시 밑에 메인 뷰가 없으면(파일연결로 소환된 창=초기 격자 스킵) 문서 hub 로
+//   착지. 안 그러면 오버레이만 닫혀 빈 화면(먹통). doc-list-view 가 사용자 닫기에서 호출.
+try {
+  window.cbxGoDocsHub = () => {
+    try {
+      setLocalFilter({ type: "doc" });
+      try { document.body.dataset.hubView = ""; } catch (_) {}
+      try { document.querySelectorAll(".cbx-nav-item").forEach(b => b.classList.toggle("active", b.dataset.id === "doc")); } catch (_) {}
+      viewRouter.switch("doclist");
+    } catch (_) {}
   };
 } catch (_) {}
 // 내 박스(폴더 통째 공유)에서 호출 — 폴더의 item id 묶음 + 폴더명.

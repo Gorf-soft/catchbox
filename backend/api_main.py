@@ -437,6 +437,44 @@ async def main_open_file(request: Request, payload: dict = Body(...)):
     return {"ok": True, "item": item, "copied": copied}
 
 
+@router.get("/main/folder-images")
+async def main_folder_images(request: Request, path: str = Query(...)):
+    """🆕 2026-06-22 파일연결로 연 사진/영상의 _같은 폴더_ 형제 미디어 목록 — 폴더 뷰어식 연속 보기(다음/이전).
+    🔒 loopback(127.0.0.1) 전용. scandir 로 폴더의 이미지/영상만 자연정렬(1,2,10). 인덱싱 불필요(경로 기반)."""
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        return JSONResponse({"ok": False, "error": "loopback_only"}, status_code=403)
+    try:
+        import os as _os, re as _re2
+        raw = str(path or "").strip().strip('"')
+        folder = _os.path.dirname(raw)
+        if not folder or not _os.path.isdir(folder):
+            return {"ok": False, "error": "not_dir"}
+        IMG = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif", ".tif", ".tiff", ".avif"}
+        VID = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".flv", ".3gp", ".mpg", ".mpeg", ".ts"}
+        rows = []
+        with _os.scandir(folder) as _it:
+            for e in _it:
+                try:
+                    if not e.is_file():
+                        continue
+                    ext = _os.path.splitext(e.name)[1].lower()
+                    t = "photo" if ext in IMG else ("video" if ext in VID else None)
+                    if not t:
+                        continue
+                    rows.append({"path": e.path, "filename": e.name, "type": t})
+                except Exception:
+                    continue
+        def _key(r):   # 자연 정렬 — 숫자/문자 혼합 안전(타입 태그로 비교 충돌 방지)
+            return [(1, int(x)) if x.isdigit() else (0, x)
+                    for x in _re2.split(r"(\d+)", r["filename"].lower())]
+        rows.sort(key=_key)
+        return {"ok": True, "items": rows, "folder": folder}
+    except Exception:
+        logger.debug("[folder-images] scan failed", exc_info=True)
+        return {"ok": False, "error": "scan_failed"}
+
+
 @router.post("/main/keep-file")
 async def main_keep_file(request: Request, payload: dict = Body(...)):
     """🆕 2026-06-21 '받은파일함에 담기' — ephemeral(뷰어 전용)로 보던 외부 파일을 _그때_ 복사+인덱싱.

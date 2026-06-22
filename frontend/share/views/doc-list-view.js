@@ -474,9 +474,9 @@ function _ensureDocOverlay() {
     </div>
     <div class="dl-pv-panes"></div>`;
   document.body.appendChild(ov);
-  ov.querySelector(".dl-pv-close").addEventListener("click", _hideDocOverlay);
-  ov.addEventListener("click", (e) => { if (e.target === ov) _hideDocOverlay(); });
-  _onPvKey = (e) => { if (e.key === "Escape" && ov.style.display !== "none") _hideDocOverlay(); };
+  ov.querySelector(".dl-pv-close").addEventListener("click", _userCloseDoc);
+  ov.addEventListener("click", (e) => { if (e.target === ov) _userCloseDoc(); });
+  _onPvKey = (e) => { if (e.key === "Escape" && ov.style.display !== "none") _userCloseDoc(); };
   window.addEventListener("keydown", _onPvKey);
   return ov;
 }
@@ -485,6 +485,13 @@ function _hideDocOverlay() {
   const ov = document.getElementById("dl-pv");
   if (ov) ov.style.display = "none";
 }
+// 🆕 2026-06-22 파일연결로 소환된 창(?open=1)은 _초기 메인 뷰 마운트를 스킵_ → 오버레이 밑이 빔.
+//   그 상태로 닫으면 빈 화면(먹통)이라, 메인 뷰가 안 떠 있으면 문서 hub 로 착지시킨다.
+function _ensureHubBehind() {
+  try { if (!window.__cbxHubView && window.cbxGoDocsHub) window.cbxGoDocsHub(); } catch (_) {}
+}
+// 사용자가 ← / Esc / 배경클릭으로 _닫을 때_ 만 hub 착지(다른 파일 열며 숨기는 cbxCloseDocOverlay 는 제외).
+function _userCloseDoc() { _hideDocOverlay(); _ensureHubBehind(); }
 
 // 탭 스트립 다시 그림(탭 1개여도 표시 — 추가로 띄울 수 있음을 알려줌).
 function _renderTabStrip() {
@@ -708,6 +715,7 @@ function _destroyDocOverlay() {
   try { _tabs.forEach(t => { try { t.paneEl?._rhwpEditor?.destroy?.(); } catch (_) {} }); } catch (_) {}
   document.getElementById("dl-pv")?.remove();
   _tabs = []; _activeTab = null;
+  _ensureHubBehind();   // 🆕 마지막 탭 닫음 → 밑에 뷰 없으면(파일연결 실행) 문서 hub 착지
 }
 // 🔵 2026-06-19 cbxOpenFile(파일연결/더블클릭)이 _다른 파일을 열 때_ 기존 문서 오버레이를
 //   동기로 닫게 전역 노출 (안 그러면 새 풀스크린/문서가 문서 뒤에 가려짐).
