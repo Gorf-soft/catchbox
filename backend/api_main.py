@@ -663,6 +663,94 @@ def _kick_preview_bake(cache_dir: Path, it: dict) -> None:
             _PV_INFLIGHT.discard(iid)
 
 
+def _kick_share_bake(request: Request, item_ids: list) -> None:
+    """🆕 2026-06-22 공유박스 생성/추가 → 항목의 _게스트용 캐시_ 를 배경으로 미리 굽기.
+    게스트는 원격이라 _내 원본에 접근 못 함_ → 프리뷰/포스터/클립이 _필수_. 그래서 **C: 항목도 굽는다**
+    (로컬 굽기 폐지=Stage1 은 _내가 볼 때_ 원본 쓰는 용. 공유는 다름). 미리 구워두면 첫 게스트 즉시 +
+    나중에 드라이브 분리돼도 게스트가 캐시로 계속 감상. 사진=2048 프리뷰(+작은썸) / 영상=포스터+5초 클립.
+    이미 있으면 스킵(idempotent). on-demand 폴백도 있어 실패해도 치명적 아님. 저우선순위 단일 스레드."""
+    try:
+        ids = [int(i) for i in (item_ids or [])]
+    except Exception:
+        return
+    if not ids:
+        return
+    idx = _get_index(request)
+    cache_dir = _hub_cache_dir(request)
+    _ast = request.app.state.app_state
+
+    def _job():
+        try:
+            from backend.thumb_prewarm import _lower_this_thread
+            _lower_this_thread()   # 전경(UI/감상) 양보
+        except Exception:
+            pass
+        ff = {"p": None}
+        def _ffmpeg():
+            if ff["p"] is None:
+                try:
+                    from backend.api_share_video import _ffmpeg_paths
+                    ff["p"] = _ffmpeg_paths()[0] or ""
+                except Exception:
+                    ff["p"] = ""
+            return ff["p"]
+        try:
+            from backend.api_share import _generate_thumb_and_preview
+            items = idx.query_items_by_ids(ids)
+        except Exception:
+            logger.debug("[share-bake] load failed", exc_info=True)
+            return
+        vdir = cache_dir / "videos"
+        made = 0
+        for it in items:
+            if _ast.shutdown_event.is_set():
+                break
+            try:
+                abs_path = Path(it["path"])
+                if not abs_path.is_file():
+                    continue   # 분리/이동 = 지금 못 구움(재연결 시 _maintenance 가 이어 처리)
+                iid = it["id"]
+                typ = it.get("type")
+                if typ == "photo":
+                    ext = (it.get("ext") or abs_path.suffix or "").lower().lstrip(".")
+                    lossless = (ext == "png")
+                    pp = _preview_path(cache_dir, iid, lossless)
+                    if pp.is_file() and pp.stat().st_size > 0:
+                        continue
+                    tp = _thumb_path(cache_dir, iid, lossless)
+                    _generate_thumb_and_preview(abs_path, tp, pp, lossless, which="both")  # 작은썸+2048(없는 것만)
+                    made += 1
+                elif typ == "video":
+                    poster = _video_poster_path(cache_dir, iid)
+                    clip = _hub_video_cache_path(vdir, abs_path, 5)
+                    need_poster = not (poster.is_file() and poster.stat().st_size > 0)
+                    need_clip = not (clip.is_file() and clip.stat().st_size > 0)
+                    if not need_poster and not need_clip:
+                        continue
+                    fm = _ffmpeg()
+                    if not fm:
+                        continue
+                    if need_poster:
+                        from backend.api_share_video import _build_sprite
+                        _build_sprite(fm, abs_path, poster, _clip_seek_sec(it.get("duration")), True)
+                    if need_clip:
+                        try:
+                            vdir.mkdir(parents=True, exist_ok=True)
+                        except Exception:
+                            pass
+                        pregen_preview_clip(vdir, fm, abs_path, 5, it.get("duration"))
+                    made += 1
+            except Exception:
+                logger.debug("[share-bake] item skip", exc_info=True)
+        if made:
+            logger.info("[share-bake] 공유박스 게스트 캐시 %d개 생성(프리뷰/포스터/클립)", made)
+
+    try:
+        threading.Thread(target=_job, name="hub-share-bake", daemon=True).start()
+    except Exception:
+        logger.debug("[share-bake] thread start failed", exc_info=True)
+
+
 def _folder_guard_reason(path) -> "str | None":
     """🔴 2026-06-13 A: 폴더 등록 가드. 차단 사유 문자열 반환(None=허용).
     시스템 드라이브 루트(C:\\) + 시스템/프로그램 폴더(Windows/Program Files(x86)/ProgramData/
@@ -3224,6 +3312,7 @@ async def main_share_create(request: Request, name: str = Body(""), ids: list = 
     idx = _get_index(request)
     key = _new_share_key(idx)
     sid = idx.create_share(key, name, [int(i) for i in (ids or [])])
+    _kick_share_bake(request, ids)   # 🆕 게스트용 프리뷰/포스터/클립 배경 굽기(C: 포함)
     return {"ok": True, "id": sid, "key": key, "count": len(ids or [])}
 
 
@@ -3251,8 +3340,10 @@ async def main_highlight_share(request: Request, storyId: str = Body(...),
             idx.add_share_items(existing["id"], [int(i) for i in (ids or [])])
         except Exception:
             pass
+        _kick_share_bake(request, ids)   # 🆕 게스트용 캐시 굽기
         return {"ok": True, "key": key, "id": existing["id"], "reused": True}
     sid = idx.create_share(key, name, [int(i) for i in (ids or [])], is_auto=True)
+    _kick_share_bake(request, ids)   # 🆕 게스트용 캐시 굽기
     return {"ok": True, "key": key, "id": sid}
 
 
@@ -3284,6 +3375,7 @@ async def main_share_add(request: Request, id: int = Body(...), ids: list = Body
     if not idx.get_share(id):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     n = idx.add_share_items(id, [int(i) for i in (ids or [])])
+    _kick_share_bake(request, ids)   # 🆕 추가 항목도 게스트용 캐시 굽기
     return {"ok": True, "added": n}
 
 
