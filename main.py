@@ -873,6 +873,18 @@ class _V4WindowBridge:
     def doc_portrait_enter(self):
         return self._portrait_enter(1.41421, 116.0, 1300.0)   # A4 세로 + 메뉴바 _전체_ 펴지는 최소 너비
 
+    def media_portrait_enter(self, w, h):
+        """🆕 2026-06-23 세로 사진(반디뷰식, _열 때만_) — 창을 사진 비율로 세로 전환. 가로/거의정사각=무시.
+        헤더 작게(풀스크린 툴바), 최소너비 0(사진은 메뉴 없음 → 사진 비율 그대로)."""
+        try:
+            w = float(w or 0); h = float(h or 0)
+            if w <= 0 or h <= 0 or (h / w) < 1.15:
+                return False
+            return self._portrait_enter(h / w, 56.0, 0.0)
+        except Exception:
+            logger.debug("media_portrait_enter failed", exc_info=True)
+            return False
+
     def doc_portrait_exit(self):
         try:
             saved = self._doc_portrait_saved

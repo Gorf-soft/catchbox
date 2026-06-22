@@ -2469,6 +2469,8 @@ export const fullscreenView = {
   },
 
   unmount() {
+    // 🆕 2026-06-23 세로 사진으로 창을 세로 전환했었으면 닫을 때 가로 창 복원(없었으면 no-op).
+    try { window.pywebview && window.pywebview.api && window.pywebview.api.doc_portrait_exit && window.pywebview.api.doc_portrait_exit(); } catch (_) {}
     _mpvStop();                // 🔴 mpv 영상 정지 (어떤 경로로 닫혀도)
     if (_mpvOnResize) { window.removeEventListener("resize", _mpvOnResize); _mpvOnResize = null; }
     if (_mpvFsTimer) { clearTimeout(_mpvFsTimer); _mpvFsTimer = null; } _mpvFsBusy = false;
