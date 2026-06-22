@@ -172,6 +172,7 @@ export function installLocalAdapter() {
       anim: it.anim || 0,        // 🔴 2026-06-17 움짤(애니 GIF/WebP) — 이걸 안 실어서 배지·hover 안 뜨던 버그.
       broken: !!it.b,            // 🩹 손상/열 수 없는 사진 → placeholder
       disconnected: !!it.disc,   // 🔵 분리된 외장하드 항목 → 영상 Clip 배지 + 5초 클립만 재생
+      ext: !!it.ext,             // 🆕 외장(비-C:) → 풀스크린 프리뷰 사용 / 없으면(C:) 원본 직접
     }));
   };
 

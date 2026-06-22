@@ -89,10 +89,17 @@ function _esc(s) {
 //   2) 줌 scale ≥ 1.8x → 원본 4K 백그라운드 fetch + img.decode() 완료 후 src 교체
 //   3) 다운로드 ⬇ → 원본 stream attachment (Chrome 차단 회피)
 //   4) preload: 현재 ± 2 사진 preview 만 메모리 디코드 (5장 LRU)
+// 🆕 2026-06-22 로컬(C:) 비-HEIC 사진은 _프리뷰를 만들지 않고 원본 직접_ 표시(원본 보유 = 캐치박스 정체성).
+//   → 프리뷰 on-demand 생성 0(PNG→JPG 재인코딩·캐시 GB 폭증 제거). 외장(ext)·HEIC·영상은 프리뷰 유지.
+function _isHeic(p) { return /\.hei[cf]$/i.test((p && p.filename) || ""); }
+function _prefersOriginal(p) {
+  return !!(p && p.type !== "video" && !p.ext && !_isHeic(p));
+}
 function _photoPreviewUrl(p) {
   if (!p) return "";
   if (p.type === "video") return apiClient.getVideoUrl(_state.get("token"), _state.get("key"), p.path);
-  return apiClient.getPhotoPreviewUrl(_state.get("token"), _state.get("key"), p.path);
+  if (_prefersOriginal(p)) return apiClient.getPhotoUrl(_state.get("token"), _state.get("key"), p.path);  // 로컬=원본
+  return apiClient.getPhotoPreviewUrl(_state.get("token"), _state.get("key"), p.path);                    // 외장/HEIC=프리뷰
 }
 function _photoOriginalUrl(p) {
   if (!p) return "";
@@ -336,9 +343,14 @@ function _trimDecodedCache(keepUrls) {
 
 function _updatePreloadWindow() {
   if (!_state) return;
+  // 🆕 로컬 원본 모드는 디코드 비트맵이 무거움(원본 수MB) → preload 윈도우 축소(메모리 보호).
+  //   프리뷰(외장/HEIC)는 가벼워 기존 ±8/±3 유지(빠른 전진 스크롤).
+  const _orig = _prefersOriginal(_photos[_idx]);
+  const ahead = _orig ? 3 : DECODE_AHEAD;
+  const behind = _orig ? 1 : DECODE_BEHIND;
   const keep = new Set();
-  const start = Math.max(0, _idx - DECODE_BEHIND);
-  const end = Math.min(_photos.length - 1, _idx + DECODE_AHEAD);
+  const start = Math.max(0, _idx - behind);
+  const end = Math.min(_photos.length - 1, _idx + ahead);
   for (let i = start; i <= end; i++) {
     const p = _photos[i];
     if (!p || p.type === "video") continue;

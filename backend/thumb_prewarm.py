@@ -256,6 +256,21 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
     except Exception:
         logger.debug("[thumb] prewarm disc-filter skip", exc_info=True)
 
+    # 🆕 2026-06-22 로컬(C: 내부 드라이브) 사진은 2048 프리뷰를 _안 굽는다_ — 원본이 항상 있어
+    #   풀스크린은 원본/on-demand 로 충분(캐치박스 정체성: 원본 보유 로컬 클라우드). 외장(비-C:)만
+    #   프리뷰 굽기(분리 대비). 작은썸·영상포스터는 C:도 유지(격자). 외장 없는 사용자 = 프리뷰 굽기 0
+    #   → 10분 CPU 점유·GB 캐시 폭증 제거. (which=preview 패스에만 적용)
+    if which == "preview":
+        try:
+            import os as _osc
+            _sd = (_osc.environ.get("SystemDrive", "C:") or "C:").upper()
+            before = len(rows)
+            rows = [r for r in rows if _osc.path.splitdrive(r.get("path") or "")[0].upper() != _sd]
+            if before != len(rows):
+                logger.info("[thumb] preview: C: %d개 스킵(원본 보유) → 외장 %d개만 굽기", before - len(rows), len(rows))
+        except Exception:
+            logger.debug("[thumb] C: preview-skip filter skip", exc_info=True)
+
     # 🔴 2026-06-17 외장하드 우선: 시스템드라이브(C:)가 _아닌_ 드라이브 항목을 먼저 굽는다.
     #   외장하드는 빼는 물건 → 먼저 캐시해야 분리해도 감상 가능. C:는 항상 붙어 있으니 후순위.
     #   안정정렬이라 그룹 내부의 added desc 순서는 그대로 보존(외장하드 블록 → C: 블록).

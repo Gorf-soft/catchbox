@@ -957,6 +957,17 @@ async def main_photo_skeleton(
     # 🔴 외장하드 분리 시: 그 드라이브의 _캐시 없는_ 항목은 격자에서 숨김(빈칸 방지). 캐시된 건 계속 감상.
     _filt = _disconnected_render_filter(idx, _hub_cache_dir(request))
     _disc, _cached = _filt if _filt else (set(), set())
+    # 🆕 2026-06-22 외장(비-C:) 소스 = 풀스크린에서 _프리뷰_ 사용(분리 대비·게스트). C:(시스템드라이브) =
+    #   원본이 항상 있어 풀스크린이 _원본 직접_ → 프리뷰 on-demand 생성 0. (HEIC/영상은 프론트가 별도 판정)
+    _ext_src = set()
+    try:
+        import os as _osk
+        _sd = (_osk.environ.get("SystemDrive", "C:") or "C:").upper()
+        for s in idx.get_sources():
+            if _osk.path.splitdrive(s.get("path") or "")[0].upper() != _sd:
+                _ext_src.add(s.get("id"))
+    except Exception:
+        logger.debug("[skeleton] ext-source calc skip", exc_info=True)
     items = []
     for r in rows:
         _src_disc = bool(_disc and r["source_id"] in _disc)   # 이 항목 소스가 분리됨?
@@ -973,6 +984,9 @@ async def main_photo_skeleton(
         # 🔵 2026-06-20 분리된 외장하드 항목(캐시 있어 표시 중) — 영상은 'Clip' 배지 + 5초 클립만 재생.
         if _src_disc:
             d["disc"] = 1
+        # 🆕 2026-06-22 외장 소스 항목 → 풀스크린 프리뷰 사용(C:는 플래그 없음=원본 직접). 드물게만(대부분 C:).
+        if _ext_src and r["source_id"] in _ext_src:
+            d["ext"] = 1
         # 출처 URL 은 _드물게만_ 존재 → 있을 때만 실어 스켈레톤 bloat 0 (대부분 NULL).
         su = r["src_url"] if "src_url" in r.keys() else None
         if su:
