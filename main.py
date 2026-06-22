@@ -824,6 +824,18 @@ class _V4WindowBridge:
     #   본문 영역이 정확히 A4가 되도록 _상단 헤더(타이틀바+탭바+도구막대)만큼_ 높이를 더한다.
     #   닫기/뒤로 시 doc_portrait_exit 가 _원래 가로 창_(크기·위치·최대화)을 그대로 복원.
     #   설정 doc_portrait(기본 ON)로 끌 수 있음. JS(pywebview.api)에서 호출.
+    def _is_window_maximized(self):
+        """🆕 2026-06-23 _실제_ 최대화 상태 — Win32 IsZoomed. 내부 _is_maximized 플래그는 _우리 코드_가
+        maximize() 한 경우만 켜져서 OS 타이틀바 버튼 최대화를 못 잡음 → IsZoomed 로 직접 확인."""
+        try:
+            import ctypes
+            hwnd = _find_catchbox_hwnd()
+            if hwnd:
+                return bool(ctypes.windll.user32.IsZoomed(hwnd))
+        except Exception:
+            logger.debug("IsZoomed check failed", exc_info=True)
+        return bool(self._is_maximized)
+
     def _portrait_enter(self, ratio, header, side_extra):
         """본문 비율 ratio(높이/폭)로 창을 세로 전환. header=상단 크롬(논리), side_extra=가로 여유(논리).
         🆕 최대화 중엔 전환 안 함. 🆕 _첫 진입만_ 현재(가로) 창 상태 저장 → 수동 리사이즈 후 재진입해도
@@ -831,8 +843,8 @@ class _V4WindowBridge:
         try:
             if not bool(app_state.config.get("doc_portrait", True)):
                 return False
-            if self._is_maximized:
-                return False   # 🆕 최대화 상태면 세로 전환 안 함(사용자 요청)
+            if self._is_window_maximized():
+                return False   # 🆕 최대화(OS 버튼 포함) 상태면 세로 전환 안 함 — 그대로 꽉 찬 채 봄
             if self._doc_portrait_saved is None:
                 self._doc_portrait_saved = {"max": False, "geo": self.get_geometry()}
             sc = _get_dpi_scale() or 1.0
@@ -857,7 +869,7 @@ class _V4WindowBridge:
             return False
 
     def doc_portrait_enter(self):
-        return self._portrait_enter(1.41421, 116.0, 120.0)   # A4 본문 + 헤더(타이틀바+탭바+도구막대) + 가로 여유
+        return self._portrait_enter(1.41421, 116.0, 80.0)   # A4 본문 + 헤더(타이틀바+탭바+도구막대) + 가로 여유(작게)
 
     def doc_portrait_exit(self):
         try:
