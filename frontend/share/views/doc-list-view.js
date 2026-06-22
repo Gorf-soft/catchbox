@@ -534,7 +534,58 @@ function _renderActions() {
   _wireActions(box, tab);
 }
 
+// 🆕 2026-06-23 HWP 편집 탭의 _저장 안 됨_ 판별 — 스튜디오(rhwp)의 beforeunload 가드가 dirty 일 때만
+//   preventDefault 하므로, 합성 beforeunload 를 iframe(same-origin)에 보내 defaultPrevented 로 실제
+//   수정 상태를 읽는다(키입력 추정보다 정확). HOP 처럼 닫을 때 저장 확인.
+function _hwpTabDirty(tab) {
+  if (!tab || tab.kind !== "hwp") return false;
+  try {
+    const ifr = tab.paneEl && tab.paneEl._rhwpEditor && tab.paneEl._rhwpEditor.element;
+    const win = ifr && ifr.contentWindow;
+    if (!win) return false;
+    const ev = new win.Event("beforeunload", { cancelable: true });
+    win.dispatchEvent(ev);
+    return !!ev.defaultPrevented;
+  } catch (_) { return false; }
+}
+
+// 저장하시겠어요? — 저장 / 저장 안 함 / 취소. onProceed = 실제 닫기 진행.
+function _confirmSaveClose(tab, onProceed) {
+  document.getElementById("dl-savreq")?.remove();
+  const ov = document.createElement("div");
+  ov.id = "dl-savreq";
+  ov.style.cssText = "position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center";
+  const nm = _esc((tab.item && tab.item.filename) || "문서");
+  ov.innerHTML = `
+    <div style="background:var(--rail-bg,#1c1c20);color:var(--rail-text,#eee);border:1px solid var(--rail-border,#333);border-radius:14px;padding:22px 24px;max-width:380px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.5)">
+      <div style="font-size:16px;font-weight:800;margin-bottom:8px">변경 내용을 저장할까요?</div>
+      <div style="font-size:13.5px;opacity:.82;line-height:1.5;margin-bottom:20px"><b>${nm}</b><br>저장하지 않으면 편집한 내용이 사라져요.</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button class="dl-sav-cancel" type="button" style="padding:9px 14px;border-radius:8px;border:1px solid var(--rail-border,#444);background:transparent;color:inherit;cursor:pointer;font-weight:600">취소</button>
+        <button class="dl-sav-discard" type="button" style="padding:9px 14px;border-radius:8px;border:1px solid var(--rail-border,#444);background:transparent;color:inherit;cursor:pointer;font-weight:600">저장 안 함</button>
+        <button class="dl-sav-save" type="button" style="padding:9px 18px;border-radius:8px;border:0;background:#5558D9;color:#fff;cursor:pointer;font-weight:700">저장</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.addEventListener("click", (e) => { if (e.target === ov) close(); });   // 배경 클릭 = 취소(닫지 않음)
+  ov.querySelector(".dl-sav-cancel").addEventListener("click", close);
+  ov.querySelector(".dl-sav-discard").addEventListener("click", () => { close(); onProceed(); });
+  ov.querySelector(".dl-sav-save").addEventListener("click", async () => {
+    const b = ov.querySelector(".dl-sav-save"); b.disabled = true; b.textContent = "저장 중…";
+    let ok = false;
+    try { ok = await _saveHwp(tab.item, tab.paneEl); } catch (_) {}
+    close();
+    if (ok) onProceed();   // 저장 성공 시에만 닫기(저장 대화상자 취소하면 탭 유지)
+  });
+}
+
 function _closeDocTab(id) {
+  const tab = _tabs.find(t => t.id === id);
+  if (tab && _hwpTabDirty(tab)) { _confirmSaveClose(tab, () => _doCloseDocTab(id)); return; }   // 🆕 저장 확인
+  _doCloseDocTab(id);
+}
+function _doCloseDocTab(id) {
   const i = _tabs.findIndex(t => t.id === id);
   if (i < 0) return;
   const [t] = _tabs.splice(i, 1);
@@ -948,10 +999,10 @@ async function _exportHwpPdf(pane) {
 //   🔒 사용자가 저장 위치/이름을 _직접_ 고르는 '다른 이름으로 저장' 흐름이라 데이터 보호 OK(자동 덮어쓰기 아님).
 async function _saveHwp(item, pane) {
   const editor = pane && pane._rhwpEditor;
-  if (!editor) { _toast("편집기를 불러오는 중이에요 — 잠시 후 다시"); return; }
+  if (!editor) { _toast("편집기를 불러오는 중이에요 — 잠시 후 다시"); return false; }
   try {
     const out = await editor.exportHwp();   // Uint8Array (HWP)
-    if (!out || !out.length) { _toast("저장 실패(빈 결과)"); return; }
+    if (!out || !out.length) { _toast("저장 실패(빈 결과)"); return false; }
     const name = (item.filename || "문서.hwp").replace(/\.hwpx$/i, ".hwp");
     const blob = new Blob([out], { type: "application/x-hwp" });
     if (window.showSaveFilePicker) {   // 저장 위치 선택 대화상자(편집기 내장과 동일)
@@ -961,7 +1012,7 @@ async function _saveHwp(item, pane) {
           suggestedName: name,
           types: [{ description: "한글 문서", accept: { "application/x-hwp": [".hwp"] } }],
         });
-      } catch (e) { if (e && e.name === "AbortError") return; throw e; }   // 취소
+      } catch (e) { if (e && e.name === "AbortError") return false; throw e; }   // 취소
       const w = await handle.createWritable();
       await w.write(blob);
       await w.close();
@@ -972,7 +1023,8 @@ async function _saveHwp(item, pane) {
       setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (_) {} }, 5000);
       _toast("저장됨");
     }
-  } catch (e) { console.warn("[doclist] hwp save", e); _toast("저장 실패"); }
+    return true;
+  } catch (e) { console.warn("[doclist] hwp save", e); _toast("저장 실패"); return false; }
 }
 function _openHwpPreview(item) { _openDocTab(item, "hwp", _buildHwpPane); }
 
