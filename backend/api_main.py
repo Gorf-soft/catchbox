@@ -1418,7 +1418,7 @@ def _hub_video_cache_path(cache_dir: Path, src: Path, clip_sec: int = 0) -> Path
         except Exception:
             sig = str(src)
     h = hashlib.sha1(sig.encode("utf-8", "ignore")).hexdigest()[:16]
-    prefix = f"p360c{int(clip_sec)}_" if is_clip else "v1080_"
+    prefix = f"p480c{int(clip_sec)}_" if is_clip else "v1080_"   # 🔴 2026-06-22 360p→480p (프리픽스 변경=옛 360p 자동 무효화)
     return cache_dir / f"{prefix}{h}.mp4"
 
 
@@ -1498,11 +1498,11 @@ def pregen_preview_clip(cache_dir: Path, ffmpeg: str, src: Path, clip_sec: int =
     cmd += [
         "-i", str(src),
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",   # 🔴 2026-06-22 ultrafast→veryfast (노이즈↓, 풀스크린 화질)
         "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1", "-tag:v", "avc1",
         "-c:a", "aac", "-b:a", "128k", "-sn", "-dn",
         "-r", "30",   # 30fps 캡 (속도·용량·CFR 정규화)
-        "-vf", ("scale='min(iw,640)':'min(ih,360)':"
+        "-vf", ("scale='min(iw,854)':'min(ih,480)':"   # 🔴 2026-06-22 360p→480p (분리/풀스크린 재생용)
                 "force_original_aspect_ratio=decrease:force_divisible_by=2"),
         "-t", str(int(clip_sec)),
         # 🔴 on-demand(hover) 와 _동일_ fragmented 포맷 — 둘 다 같은 캐시라 재생 일관성(끊김 X).
@@ -1543,8 +1543,8 @@ def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0, duration=Non
     # 🔴 미리보기 클립 = 480p + ultrafast (속도 최우선, 작은 격자라 화질 무관) / 풀스크린 = 1080p + veryfast.
     #   QSV·VP9 실측 결과 libx264 가 가장 빠름. 4K 원본 화질은 "원본화질" 버튼(외부 플레이어)로.
     is_clip = bool(clip_sec and clip_sec > 0)
-    preset = "ultrafast" if is_clip else "veryfast"
-    max_w, max_h = (640, 360) if is_clip else (1920, 1080)   # 미리보기=360p(격자 작아 충분, 용량·속도↓)
+    preset = "veryfast"   # 🔴 2026-06-22 클립도 veryfast (ultrafast=노이즈 심함, 분리 풀스크린 재생 대비)
+    max_w, max_h = (854, 480) if is_clip else (1920, 1080)   # 🔴 미리보기=480p(분리 풀스크린 재생용, hover도 무난)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
     if is_clip:
         ss = _clip_seek_sec(duration)   # 썸네일(1초)과 맞춤. 짧은 영상은 0 (빈 클립 방지)
