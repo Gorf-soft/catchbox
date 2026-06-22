@@ -2285,6 +2285,13 @@ async def main_save_upload(request: Request):
             target_dir = None
     if target_dir is None:
         target_dir = Path.home() / "Downloads"
+    # 🆕 2026-06-22 subdir: 하위 폴더에 모아 저장(PDF→JPG = 파일명 폴더). 위생 후 1단계만.
+    sub = form.get("subdir")
+    if sub:
+        sub = _re.sub(r'[\\/:*?"<>|]', "_", str(sub)).strip().strip(". ")
+        sub = Path(sub).name
+        if sub:
+            target_dir = target_dir / sub
     downloads = target_dir
     try:
         downloads.mkdir(parents=True, exist_ok=True)
@@ -2302,7 +2309,7 @@ async def main_save_upload(request: Request):
     except Exception as e:
         logger.warning("[main] save-upload write failed: %s", e)
         return JSONResponse({"ok": False, "error": "write_failed"}, status_code=500)
-    return {"ok": True, "name": dst.name, "path": str(dst)}
+    return {"ok": True, "name": dst.name, "path": str(dst), "dir": str(downloads)}
 
 
 @router.post("/main/bulk-download")

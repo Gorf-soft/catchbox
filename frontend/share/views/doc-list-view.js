@@ -1216,21 +1216,32 @@ async function _pdfToJpgConvert(item, btn) {
     if (!pages.length) throw new Error("no pages");
     const base = (item.filename || "문서.pdf").replace(/\.pdf$/i, "");
     const multi = pages.length > 1;
-    let saved = 0;
+    const pad = String(pages.length).length;   // 페이지 번호 0-패딩(정렬용): 01,02…
+    let saved = 0, folder = null;
     for (const pg of pages) {
-      const name = multi ? `${base}_p${pg.page}.jpg` : `${base}.jpg`;
+      const name = multi ? `${base}_${String(pg.page).padStart(pad, "0")}.jpg` : `${base}.jpg`;
       const fd = new FormData();
       fd.append("file", pg.blob, name);
       fd.append("filename", name);
-      fd.append("near_id", String(item.id));   // 원본 PDF 폴더에 저장 → 목록/사진에 즉시
+      fd.append("near_id", String(item.id));   // 원본 PDF 폴더 기준
+      fd.append("subdir", base);                // 🆕 파일명 폴더에 모아 저장
       try {
         const r = await fetch("/api/main/save-upload", { method: "POST", body: fd });
         const j = await r.json();
-        if (j && j.ok) saved++;
+        if (j && j.ok) { saved++; if (!folder && j.dir) folder = j.dir; }
       } catch (_) {}
       if (btn) busy(`저장 중… ${saved}/${pages.length}`);
     }
-    _toast(saved ? `JPG ${saved}장 저장됨 · 원본과 같은 폴더에서 확인하세요` : "변환 실패");
+    // 🆕 완료 피드백 = _폴더 열기_(가장 확실) + 토스트. (변환 끝나도 반응 없어 답답하던 것 해소)
+    if (saved && folder) {
+      try {
+        await fetch("/api/main/open-folder", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: folder }),
+        });
+      } catch (_) {}
+    }
+    _toast(saved ? `JPG ${saved}장 저장 완료 · '${base}' 폴더를 열었어요` : "변환 실패");
     if (saved) _reloadDocs();
     return saved;
   } catch (err) {
