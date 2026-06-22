@@ -1506,6 +1506,13 @@ async function _onAction(act) {
     _mpvStop();   // 🔴 mpv 영상 정지 (← 닫기)
     const { viewRouter } = await import("../core/view-router.js");
     const back = _returnView || "grid";
+    // 🆕 2026-06-23 외부로 연 사진/영상(cbxOpenFile) = _하던 작업으로 복귀_ (최근추가 점프 X).
+    //   local-shell 이 저장한 컨텍스트(이전 뷰·문서 오버레이)로 복원. cbxRestoreMediaReturn 이 switch 수행.
+    if (back === "__media_return__") {
+      if (window.cbxRestoreMediaReturn) { try { window.cbxRestoreMediaReturn(); return; } catch (_) {} }
+      viewRouter.switch("grid", { restore: true });   // 폴백
+      return;
+    }
     // 🔴 2026-06-17: 격자로 뒤로갈 때도 restore — 스켈레톤 재fetch 없이 캐시 목록 즉시 복원(EXIF 중 4초 지연 해소).
     //   (사이드바로 새로 들어가는 건 이 경로 아님 → fresh fetch 유지.)
     viewRouter.switch(back, (back === "box" || back === "grid") ? { restore: true } : {});

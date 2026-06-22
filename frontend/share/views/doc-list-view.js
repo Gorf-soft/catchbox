@@ -485,6 +485,15 @@ function _hideDocOverlay() {
   const ov = document.getElementById("dl-pv");
   if (ov) ov.style.display = "none";
 }
+// 🆕 2026-06-23 숨겨둔 문서 오버레이 _다시 표시_ (사진 풀스크린 뒤로가기로 문서 뷰어 복귀 시).
+//   활성 탭이 세로 포맷이면 창도 A4 세로 재진입(닫을 때 _winPortraitExit 가 복원).
+function _showDocOverlay() {
+  const ov = document.getElementById("dl-pv");
+  if (!ov) return;
+  ov.style.display = "";
+  const tab = _tabs.find(t => t.id === _activeTab);
+  if (tab && _isPortraitKind(tab.kind, tab.item)) _winPortraitEnter();
+}
 // 🆕 2026-06-22 파일연결로 소환된 창(?open=1)은 _초기 메인 뷰 마운트를 스킵_ → 오버레이 밑이 빔.
 //   그 상태로 닫으면 빈 화면(먹통)이라, 메인 뷰가 안 떠 있으면 문서 hub 로 착지시킨다.
 function _ensureHubBehind() {
@@ -795,6 +804,7 @@ function _destroyDocOverlay() {
 //   동기로 닫게 전역 노출 (안 그러면 새 풀스크린/문서가 문서 뒤에 가려짐).
 //   🆕 2026-06-21 숨김만(탭 유지) — 외부 파일 보고 돌아오면 열어둔 문서 탭 그대로.
 try { window.cbxCloseDocOverlay = _hideDocOverlay; } catch (_) {}
+try { window.cbxShowDocOverlay = _showDocOverlay; } catch (_) {}
 
 // 🔴 2026-06-18: 텍스트 인앱 미리보기 — iframe 대신 직접 fetch → <pre> 렌더. 한글 txt 가 cp949/euc-kr
 //   인 경우가 많아 UTF-8 디코드 실패 시 euc-kr 로 폴백(둘 다 Chromium 내장). 빈 화면/모지바케 방지.

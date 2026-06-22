@@ -611,16 +611,20 @@ try {
         it = { id: String(item.id), path: String(item.id), type: item.type, filename: item.filename || "" };
       }
       if (it.type === "photo" || it.type === "video") {
-        // 🔵 새 파일을 풀스크린으로 열 때 _기존 문서 오버레이 숨김_ — 안 그러면 풀스크린이 문서 뒤에 가려짐.
-        //   (문서를 열 땐 숨기지 않음 — openItem 이 _탭으로 추가_ 하므로.)
-        try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
-        // 🆕 2026-06-23 외부로 연 사진/영상 = 그 _미디어 컨텍스트_ 로 설정 → 풀스크린 뒤로가기 시 해당 격자로
-        //   복귀(문서 컨텍스트에서 열었을 때 빈 격자/사이드바 불일치 방지). 사이드바 활성도 맞춤.
+        // 🆕 2026-06-23 뒤로가기 = _하던 작업으로 복귀_. 사진 열기 _전_ 컨텍스트 저장(이전 뷰·문서 오버레이·필터·사이드바).
+        //   → 풀스크린 뒤로가기 때 최근추가로 점프하지 말고 _원래 있던 곳_(문서 뷰어/문서 메뉴 등)으로 복원.
         try {
-          setLocalFilter({ type: it.type });
-          document.body.dataset.hubView = "";
-          document.querySelectorAll(".cbx-nav-item").forEach(b => b.classList.toggle("active", b.dataset.id === it.type));
-        } catch (_) {}
+          const _ov0 = document.getElementById("dl-pv");
+          window.__cbxMediaReturn = {
+            view: window.__cbxHubView || "grid",
+            docVisible: !!(_ov0 && getComputedStyle(_ov0).display !== "none"),
+            filter: (() => { try { return getLocalFilter(); } catch (_) { return null; } })(),
+            navId: ((document.querySelector(".cbx-nav-item.active") || {}).dataset || {}).id || null,
+          };
+        } catch (_) { window.__cbxMediaReturn = null; }
+        // 🔵 새 파일을 풀스크린으로 열 때 _기존 문서 오버레이 숨김_ — 안 그러면 풀스크린이 문서 뒤에 가려짐.
+        //   (복귀 시 cbxRestoreMediaReturn 이 다시 표시. 문서를 열 땐 숨기지 않음 — openItem 이 _탭으로 추가_ 하므로.)
+        try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
         // 🆕 2026-06-23 세로 사진이면 창을 세로로(반디뷰식, _열 때만_). 가로 사진·영상이면 가로 복원.
         //   사진 치수는 Image probe(open-file-stream)로 자연크기 확인. (좌우로 넘길 땐 안 바뀜 — 풀스크린이 유지)
         (function () {
@@ -637,7 +641,7 @@ try {
         // 🔵 2026-06-19 풀스크린은 _뷰 전환_ 이라, standby 새 창의 _초기 grid 마운트_ 와 레이스 →
         //   grid 가 덮어 '첫화면만' 뜨던 버그. 풀스크린(.fs-root)이 뜰 때까지 짧게 재시도(self-heal).
         const _openFs = (items, startIdx) => {
-          const _go = () => { try { viewRouter.switch("fullscreen", { items, startIdx, returnView: "grid" }); } catch (_) {} };
+          const _go = () => { try { viewRouter.switch("fullscreen", { items, startIdx, returnView: "__media_return__" }); } catch (_) {} };
           _go();
           let _t = 0;
           const _tick = () => {
@@ -707,6 +711,25 @@ try {
       try { document.querySelectorAll(".cbx-nav-item").forEach(b => b.classList.toggle("active", b.dataset.id === "doc")); } catch (_) {}
       viewRouter.switch("doclist");
     } catch (_) {}
+  };
+} catch (_) {}
+// 🆕 2026-06-23 풀스크린(외부로 연 사진/영상) _뒤로가기_ = 하던 작업으로 복귀. cbxOpenFile 이 저장한
+//   __cbxMediaReturn(이전 뷰·문서 오버레이·필터·사이드바)으로 복원 → 최근추가 점프 방지.
+try {
+  window.cbxRestoreMediaReturn = () => {
+    const r = window.__cbxMediaReturn; window.__cbxMediaReturn = null;
+    try { if (r && r.filter) setLocalFilter(r.filter); } catch (_) {}
+    try { if (r && r.navId) document.querySelectorAll(".cbx-nav-item").forEach(b => b.classList.toggle("active", b.dataset.id === r.navId)); } catch (_) {}
+    // 이전 뷰로 복귀(풀스크린 언마운트). fullscreen/없음이면 grid.
+    const _v = (r && r.view && r.view !== "fullscreen") ? r.view : "grid";
+    try { viewRouter.switch(_v, { restore: true }); } catch (_) {}
+    // 문서 오버레이가 떠 있었으면 다시 표시(탭·세로모드 유지) — 밑 뷰 위에 덮음.
+    if (r && r.docVisible) {
+      try {
+        if (window.cbxShowDocOverlay) window.cbxShowDocOverlay();
+        else { const ov = document.getElementById("dl-pv"); if (ov) ov.style.display = ""; }
+      } catch (_) {}
+    }
   };
 } catch (_) {}
 // 내 박스(폴더 통째 공유)에서 호출 — 폴더의 item id 묶음 + 폴더명.
