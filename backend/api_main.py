@@ -75,8 +75,12 @@ def _thumb_path(cd: Path, iid, lossless: bool = False) -> Path:
 
 
 def _preview_path(cd: Path, iid, lossless: bool = False) -> Path:
-    """큰 썸네일(2048 프리뷰). preview/{id}.pv2048.jpg."""
-    return cd / "preview" / f"{iid}.pv2048{'.ll' if lossless else ''}.jpg"
+    """큰 썸네일(2048 프리뷰). preview/{id}.pv2048.jpg.
+    🆕 2026-06-22 PNG(lossless)=WebP _무손실_(.pv2048.ll.webp) — 글씨/QR crisp(JPEG q92 뭉개짐·용량↑ 제거).
+      ≤2048 은 축소 없이 원본해상도 무손실(=lossless 복사), >2048 만 2048 무손실 축소. 사진(JPG)은 그대로 JPEG."""
+    if lossless:
+        return cd / "preview" / f"{iid}.pv2048.ll.webp"
+    return cd / "preview" / f"{iid}.pv2048.jpg"
 
 
 def _video_poster_path(cd: Path, iid) -> Path:

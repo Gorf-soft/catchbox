@@ -303,9 +303,10 @@ def _run_thumb_prewarm_inner(hub_index, data_dir, stop_check, arrival_check, idl
         if it.get("type") == "video":
             return (cache_dir / "video" / f"{iid}.poster.jpg", None)   # 영상 포스터 JPG
         ext = (it.get("ext") or Path(it["path"]).suffix or "").lower().lstrip(".")
-        ll = ".ll" if ext == "png" else ""
-        tp = cache_dir / "thumb" / f"{iid}{ll}.jpg"
-        return (tp, cache_dir / "preview" / f"{iid}.pv2048{ll}.jpg")
+        png = (ext == "png")
+        tp = cache_dir / "thumb" / f"{iid}{'.ll' if png else ''}.jpg"        # 작은 썸은 PNG도 JPEG(.ll)
+        pp = cache_dir / "preview" / (f"{iid}.pv2048.ll.webp" if png else f"{iid}.pv2048.jpg")  # 🆕 PNG 프리뷰=WebP 무손실
+        return (tp, pp)
 
     def _cached(p):
         return bool(p) and p.is_file() and p.stat().st_size > 0

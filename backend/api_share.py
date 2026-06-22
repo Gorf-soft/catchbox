@@ -963,13 +963,16 @@ def _generate_image_thumb(abs_path: Path, cache_path: Path, target: int = _IMAGE
                 except Exception:
                     pass
             if lossless:
-                # 🔴 2026-06-17 JPG 전환: 스크린샷/그래픽(PNG)=JPEG q92(글씨·QR 비교적 선명·범용).
-                save_kwargs = {"quality": 92, "optimize": True, "progressive": True}
+                # 🆕 2026-06-22 PNG(스크린샷/글씨/QR)=WebP _무손실_ — JPEG q92 글씨 뭉개짐 0, 대개 원본 PNG보다 작음.
+                #   ≤2048 은 위 thumbnail 이 축소를 안 해 원본해상도 그대로 무손실 인코드(=lossless 복사).
+                save_kwargs = {"lossless": True, "quality": 100, "method": 4}
+                _fmt = "WEBP"
             else:
                 save_kwargs = {"quality": qual, "optimize": True, "progressive": True}
+                _fmt = "JPEG"
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
-            img.save(str(tmp), "JPEG", **save_kwargs)
+            img.save(str(tmp), _fmt, **save_kwargs)
         os.replace(str(tmp), str(cache_path))
         return cache_path.is_file() and cache_path.stat().st_size > 0
     except Exception as e:
@@ -1021,15 +1024,23 @@ def _generate_thumb_and_preview(abs_path: Path, thumb_path: Path, preview_path: 
                 preview_path.parent.mkdir(parents=True, exist_ok=True)
                 pv = src.copy()
                 pv.thumbnail((_IMAGE_PREVIEW_MAX_W, _IMAGE_PREVIEW_MAX_W), Image.LANCZOS)
-                try:
-                    pv = pv.filter(ImageFilter.UnsharpMask(radius=0.6, percent=45, threshold=2))
-                except Exception:
-                    pass
-                kw = {"quality": 92 if lossless else 85, "optimize": True, "progressive": True}
+                if not lossless:   # 🆕 무손실(PNG 글씨/QR)은 샤픈하면 halo·뭉개짐 → 픽셀 그대로 유지
+                    try:
+                        pv = pv.filter(ImageFilter.UnsharpMask(radius=0.6, percent=45, threshold=2))
+                    except Exception:
+                        pass
+                if lossless:
+                    # 🆕 2026-06-22 PNG 프리뷰=WebP 무손실(.pv2048.ll.webp, preview_path 가 그 경로로 옴).
+                    #   ≤2048 은 thumbnail 이 축소 안 해 원본해상도 무손실(=lossless 복사), >2048 만 2048 무손실 축소.
+                    kw = {"lossless": True, "quality": 100, "method": 4}
+                    _pfmt = "WEBP"
+                else:
+                    kw = {"quality": 85, "optimize": True, "progressive": True}
+                    _pfmt = "JPEG"
                 if icc:
                     kw["icc_profile"] = icc
-                tmp_p = preview_path.with_name(preview_path.name + f".{uuid.uuid4().hex[:8]}.tmp.jpg")
-                pv.save(str(tmp_p), "JPEG", **kw)
+                tmp_p = preview_path.with_name(preview_path.name + f".{uuid.uuid4().hex[:8]}.tmp")
+                pv.save(str(tmp_p), _pfmt, **kw)
                 os.replace(str(tmp_p), str(preview_path)); tmp_p = None
                 made_p = preview_path.is_file() and preview_path.stat().st_size > 0
                 try: pv.close()   # 🆕 2048 프리뷰 버퍼 즉시 해제(굽기 대량처리 메모리 누적 방지)
