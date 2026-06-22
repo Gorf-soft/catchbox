@@ -614,6 +614,13 @@ try {
         // 🔵 새 파일을 풀스크린으로 열 때 _기존 문서 오버레이 숨김_ — 안 그러면 풀스크린이 문서 뒤에 가려짐.
         //   (문서를 열 땐 숨기지 않음 — openItem 이 _탭으로 추가_ 하므로.)
         try { window.cbxCloseDocOverlay && window.cbxCloseDocOverlay(); } catch (_) {}
+        // 🆕 2026-06-23 외부로 연 사진/영상 = 그 _미디어 컨텍스트_ 로 설정 → 풀스크린 뒤로가기 시 해당 격자로
+        //   복귀(문서 컨텍스트에서 열었을 때 빈 격자/사이드바 불일치 방지). 사이드바 활성도 맞춤.
+        try {
+          setLocalFilter({ type: it.type });
+          document.body.dataset.hubView = "";
+          document.querySelectorAll(".cbx-nav-item").forEach(b => b.classList.toggle("active", b.dataset.id === it.type));
+        } catch (_) {}
         // 🆕 2026-06-23 세로 사진이면 창을 세로로(반디뷰식, _열 때만_). 가로 사진·영상이면 가로 복원.
         //   사진 치수는 Image probe(open-file-stream)로 자연크기 확인. (좌우로 넘길 땐 안 바뀜 — 풀스크린이 유지)
         (function () {

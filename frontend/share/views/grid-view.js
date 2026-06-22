@@ -1067,6 +1067,23 @@ function _setupSectionIO() {
   for (const s of _sections) { _sectionByEl.set(s.sec, s); _io.observe(s.sec); }
 }
 
+// 🆕 2026-06-23 [빈화면 버그 안전망] IntersectionObserver 의 _초기 비동기 콜백_ 이 (외부 사진→뒤로
+//   등으로 격자가 첫 마운트되거나 창 리사이즈 직후) 상단 섹션을 못 칠하면 빈 격자가 뜬다.
+//   → 마운트/스크롤복원 직후 _현재 보이는 섹션을 직접 렌더_ (옵저버와 독립. _renderSection 은 멱등이라
+//   옵저버가 나중에 또 불러도 부작용 0). rootMargin(1200) 동일하게 선렌더.
+function _renderVisibleSectionsNow() {
+  try {
+    if (!_scroller || !Array.isArray(_sections)) return;
+    const sr = _scroller.getBoundingClientRect();
+    const vh = _scroller.clientHeight || sr.height || window.innerHeight || 800;
+    for (const s of _sections) {
+      if (!s || s.rendered || !s.sec) continue;
+      const r = s.sec.getBoundingClientRect();
+      if ((r.bottom - sr.top) >= -1200 && (r.top - sr.top) <= vh + 1200) _renderSection(s);
+    }
+  } catch (_) {}
+}
+
 // 리사이즈 → 폭 변동에 맞춰 모든 섹션 높이 재계산(+렌더된 셀 재배치).
 function _relayoutVirtual() {
   const gridEl = _mounted && _mounted.querySelector(".gv-grid");
@@ -1336,6 +1353,8 @@ async function _mountLocal(container, state, params = {}) {
     // 🔴 2026-06-16: 그리드 안 배너 → 셸 전역 작업현황 위젯(#cbx-bgwork)으로 대체.
     //   (스크롤 시 사라지던 문제 + 모든 단계 큐 표시 요구 → local-shell._installProgressWidget)
     _setupSectionIO();
+    // 🆕 옵저버 초기 콜백 누락(외부 사진→뒤로/창 리사이즈 직후) 대비 — 보이는 섹션 직접 렌더(안전망).
+    requestAnimationFrame(() => { _renderVisibleSectionsNow(); requestAnimationFrame(_renderVisibleSectionsNow); });
     _buildScrubber(container, list);
     // 하이라이트/회상 카드 — 촬영일 타임라인에서만. 세션 캐시 있으면 _동기_ 렌더(불쑥 없이
     //   자리 잡힘), 없으면 1회 fetch→캐시→렌더(첫 진입만 비동기). 메뉴 열 때마다 재fetch X.
@@ -1375,6 +1394,7 @@ async function _mountLocal(container, state, params = {}) {
   if (restoring && savedScroll) {
     const _restore = () => {
       try { if (_scroller) _scroller.scrollTop = savedScroll; else window.scrollTo(0, savedScroll); } catch (_) {}
+      _renderVisibleSectionsNow();   // 🆕 복원 위치의 섹션도 직접 렌더(옵저버 누락 안전망)
     };
     requestAnimationFrame(() => requestAnimationFrame(_restore));           // 1차: 즉시(근사)
     if (_cardsReady) _cardsReady.then(() => requestAnimationFrame(_restore)); // 2차: 카드 삽입 후(정확)
