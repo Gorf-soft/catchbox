@@ -160,6 +160,31 @@ export async function pdfToJpegs(buffer, { scale = 2.0, quality = 0.92, onProgre
   return out;
 }
 
+// ── 이미지(JPG/PNG) → PDF (이미지마다 1페이지) ──────────────────
+//   🆕 2026-06-22 네이버 'JPGPDF변환' 22,500/월. images = [{bytes:Uint8Array, type:'jpg'|'png'}].
+//   pdf-lib embedJpg/embedPng — 이미지 원본 그대로 임베드(재인코딩 0). 페이지=이미지 픽셀 크기.
+export async function imagesToPdf(images, { onProgress } = {}) {
+  const { PDFDocument } = await _loadPdfLib();
+  const doc = await PDFDocument.create();
+  let n = 0;
+  for (let i = 0; i < images.length; i++) {
+    const { bytes, type } = images[i];
+    let img = null;
+    try { img = (type === "png") ? await doc.embedPng(bytes) : await doc.embedJpg(bytes); }
+    catch (_) {   // 타입 오판 시 반대로 1회 재시도
+      try { img = (type === "png") ? await doc.embedJpg(bytes) : await doc.embedPng(bytes); }
+      catch (_) { img = null; }
+    }
+    if (!img) continue;   // 임베드 불가 이미지는 건너뜀
+    const page = doc.addPage([img.width, img.height]);
+    page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+    n++;
+    if (onProgress) onProgress(n, images.length);
+  }
+  if (!n) throw new Error("no embeddable images");
+  return doc.save();
+}
+
 // ── SVG 페이지 → PDF (HWP/HWPX → PDF 변환) ───────────────────────
 //   rhwp 가 페이지별로 렌더한 <svg> 요소들을 흰 배경 캔버스에 래스터(시스템 폰트 사용)→
 //   JPEG → pdf-lib 페이지로 조립. 🔴 글자가 _그림_ 이 됨(선택/검색 X)이지만, 한글 미설치 PC 에서도
