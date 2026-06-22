@@ -1540,7 +1540,7 @@ def _start_hub_transcode(ffmpeg: str, src: Path, clip_sec: int = 0, duration=Non
     """이전 변환 kill 후, src → H.264 fragmented mp4 를 stdout 으로 내는 ffmpeg 시작.
     clip_sec>0 = 앞 N초만 인코딩(hover 미리보기 클립) → 빠르고 캐시 작음."""
     _kill_hub_transcode()  # ① 동시 1개만
-    # 🔴 미리보기 클립 = 480p + ultrafast (속도 최우선, 작은 격자라 화질 무관) / 풀스크린 = 1080p + veryfast.
+    # 🔴 미리보기 클립 = 480p + veryfast (분리 시 풀스크린 재생 대비 노이즈↓) / 풀스크린 = 1080p + veryfast.
     #   QSV·VP9 실측 결과 libx264 가 가장 빠름. 4K 원본 화질은 "원본화질" 버튼(외부 플레이어)로.
     is_clip = bool(clip_sec and clip_sec > 0)
     preset = "veryfast"   # 🔴 2026-06-22 클립도 veryfast (ultrafast=노이즈 심함, 분리 풀스크린 재생 대비)
