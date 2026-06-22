@@ -2793,7 +2793,7 @@ async def main_rescan(request: Request):
         added = (after != before)
         def _maintenance():
             # 🔴 2026-06-17 굽기 파이프라인 재설계(사용자 결정 "동시생성 폐기·작은 썸 먼저"):
-            #   ①사진EXIF → ②영상/오디오EXIF → ③작은썸네일 _전체_(draft 고속) → ④2048 프리뷰 _전체_ → ⑤영상 5초클립.
+            #   ④작은썸(EXIF와 병렬·즉시) ‖ ①영상EXIF(치수 먼저=격자 비율 빨리) → ②사진EXIF → ⑤2048 → ⑥영상포스터 → ⑦5초클립.
             #   장소(geocode)는 1초당 1건이라 통째 돌면 수 분 → 썸네일을 막지 않게 _별도 스레드_ 로 동시에
             #   흘려보냄(②직후 시작, await 안 함). 라벨이 늦게 붙어도 격자는 이미 채워짐.
             #   왜 분리: 옛 "원본1번 디코드→400+2048 동시"는 AVIF(장당 ~0.5s) 궁여지책. JPG+draft 로 작은 썸이
@@ -2810,8 +2810,12 @@ async def main_rescan(request: Request):
                     target=lambda: run_thumb_prewarm(idx, _ast.data_dir, stop_check=_stop, arrival_check=_arr, idle_check=_idle, which="thumb"),
                     name="hub-thumb-fast", daemon=True)
                 _t_thumb.start()                                                                      # ④ 작은 썸(병렬)
-                run_exif_backfill(idx, types=("photo",), stop_check=_stop)                            # ① 사진 EXIF
-                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop, idle_check=_idle)  # ② 영상/오디오 EXIF
+                # 🔴 2026-06-22 영상 EXIF _먼저_ — 영상 치수(가로세로)가 늦으면 격자 셀 비율이 안 맞아
+                #   hover 영상이 _늘어나_(노이즈처럼 보임). 영상은 수가 적어 먼저 빨리 끝남 → 격자 비율 빨리 확정.
+                #   사진은 cover라 비율 틀려도 안 늘어나(crop)니 뒤로. 영상 치수 우선이라 idle 양보 제거(끊김
+                #   최소 영향=메타 probe 만, 풀디코드 아님). (옛 순서 ①사진→②영상이 영상 치수를 제일 늦게 줬음.)
+                run_exif_backfill(idx, types=("video", "audio"), stop_check=_stop)                    # ① 영상/오디오 EXIF 먼저(치수)
+                run_exif_backfill(idx, types=("photo",), stop_check=_stop)                            # ② 사진 EXIF
                 def _geo():                                                                          # ③ 장소(병렬·논블로킹)
                     try:
                         run_geocode_backfill(idx, enabled=_ast.config.get("location_enabled", True), stop_check=_stop)
