@@ -1026,6 +1026,35 @@ class HubIndex:
             )
             return cur.rowcount if cur.rowcount is not None else 0
 
+    def reset_failed_scans_for_drives(self, drive_letters) -> int:
+        """🔵 2026-06-23: 드라이브 _재연결_ 시 그 드라이브 width-NULL 사진의 scan_attempts 를 0 으로 리셋.
+        분리/불안정 중 EXIF 가 못 읽혀 3회캡(_REQUEUE_MAX_ATTEMPTS)에 걸려 _영구 동결_ 된 멀쩡한 JPG 를,
+        재연결되면 _깨끗한 재시도 예산_ 으로 되살린다(분리가 broken-file 예산 까먹던 버그 fix).
+        → 백필이 치수·EXIF 다시 추출 → 하이라이트 점수·justified 정렬·굽기 복구. 반환 = 리셋 행 수."""
+        letters = {str(d).upper().rstrip(":") for d in (drive_letters or set()) if d}
+        if not letters:
+            return 0
+        try:
+            srcs = self.get_sources()
+        except Exception:
+            return 0
+        sids = []
+        for s in srcs:
+            p = s.get("path") or ""
+            drv = p[0].upper() if len(p) >= 2 and p[1] == ":" else None
+            if drv and drv in letters:
+                sids.append(s["id"])
+        if not sids:
+            return 0
+        marks = ",".join("?" * len(sids))
+        with self._conn() as c:
+            cur = c.execute(
+                f"UPDATE items SET exif_scanned = 0, scan_attempts = 0 "
+                f"WHERE type = 'photo' AND width IS NULL AND source_id IN ({marks})",
+                tuple(sids),
+            )
+            return cur.rowcount if cur.rowcount is not None else 0
+
     def set_exif(self, item_id: int, *, taken_at=None, gps_lat=None, gps_lon=None,
                  width=None, height=None, cam_make=None, cam_model=None, duration=None,
                  vcodec=None, fps=None, mtitle=None, martist=None, src_url=None,

@@ -2966,11 +2966,21 @@ async def main_rescan(request: Request):
         #   파일 하나 추가/포커스 복귀마다 EXIF·prewarm·클립 패스를 통째로 다시 띄우던 부담 제거.
         #   재가동 조건 = (a) 새 항목 추가됨  또는  (b) 외장하드가 _방금 재연결_ 됨(남은 굽기 이어서).
         _prev_mounted = getattr(_ast, "_last_mounted_letters", None)
-        _reconnected = bool(_mounted and _prev_mounted is not None and (_mounted - _prev_mounted))
+        _newly = (_mounted - _prev_mounted) if (_mounted and _prev_mounted is not None) else set()
+        _reconnected = bool(_newly)
         try:
             _ast._last_mounted_letters = _mounted
         except Exception:
             pass
+        # 🔵 2026-06-23 재연결된 드라이브 = 분리 중 3회캡으로 _영구 동결_ 된 width-NULL 사진의 재시도 예산 리셋
+        #   → 백필이 치수·EXIF 재추출(하이라이트·정렬·굽기 복구). 분리가 broken-file 예산 까먹던 버그 fix.
+        if _reconnected:
+            try:
+                _rn = idx.reset_failed_scans_for_drives(_newly)
+                if _rn:
+                    logger.info("[rescan] 재연결 %s — 동결 사진 %d장 재스캔 예약", sorted(_newly), _rn)
+            except Exception:
+                logger.debug("[rescan] reset_failed_scans 실패", exc_info=True)
         if added or _reconnected:
             # 그리드 첫 페인트 확보 후(3초) 단일 워커 스레드에서 순차 실행 (병렬 경합 제거).
             threading.Timer(3.0, lambda: threading.Thread(
