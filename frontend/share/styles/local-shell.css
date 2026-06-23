@@ -25,6 +25,7 @@ body.cbx-local {
 }
 
 body.cbx-local[data-hub-theme="light"] {
+  background: #ffffff;   /* 🔵 2026-06-23 index.html 의 html,body{background:#000} 오버라이드 — 라이트 우측 빈영역 검정 방지 */
   --rail-bg: #ffffff;
   --rail-text: #202124;
   --rail-sub: #5f6368;
@@ -230,11 +231,12 @@ body.cbx-local ::-webkit-scrollbar-track { background: #000; }
 body.cbx-local ::-webkit-scrollbar-thumb { background: #2c2c30; border-radius: 6px; border: 2px solid #000; }
 body.cbx-local ::-webkit-scrollbar-thumb:hover { background: #3c3c42; }
 body.cbx-local ::-webkit-scrollbar-corner { background: #000; }
-/* 🌞 2026-06-19 라이트 모드 스크롤바 — 다크의 검정(track #000·thumb border #000)이 라이트에서 튐. */
-body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-track { background: transparent; }
-body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(0,0,0,.24); border-color: transparent; }
-body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,.36); }
-body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-corner { background: transparent; }
+/* 🌞 2026-06-19 라이트 모드 스크롤바 — 다크의 검정(track #000·thumb border #000)이 라이트에서 튐.
+   🔵 2026-06-23: transparent 트랙이 뒤의 검정(다크 허브 배경)을 비쳐 검게 보임 → _흰색 트랙 + 회색 막대기_ 로 명시. */
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-track { background: #ffffff; }
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-thumb { background: #c4c4c8; border-color: #ffffff; }
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #a8a8ae; }
+body.cbx-local[data-hub-theme="light"] ::-webkit-scrollbar-corner { background: #ffffff; }
 body.cbx-rail-collapsed #cbx-chat-host { left: var(--rail-w-collapsed); }
 /* 🔵 2026-06-07: 채팅 2단 — 좌측 대화(iframe) + 우측 상시 연결 패널(cv-rail). */
 #cbx-chat-host.show { display: flex; }
@@ -652,13 +654,21 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
   flex: 0 0 auto; width: 74px; text-align: right; letter-spacing: -0.1px;
   font-size: 12px; color: var(--rail-sub); font-variant-numeric: tabular-nums;
 }
-.dl-more {
-  flex: 0 0 auto; width: 28px; height: 28px; border: 0; background: transparent;
-  cursor: pointer; font-size: 18px; line-height: 1; color: var(--rail-sub);
-  border-radius: 6px; opacity: 0; transition: opacity .12s ease, background .12s ease;
+/* 🔵 2026-06-23 행 우측 액션(담기·더보기) = 평소 _접힘(폭0)_ → 날짜·용량이 우측 끝에 붙음.
+   행 hover(또는 선택=has-sel) 시 좌측으로 밀며 펼쳐짐. margin-left:-14px = 접혔을 때 행 gap(14px) 상쇄. */
+.dl-actions {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
+  width: 0; overflow: hidden; opacity: 0; margin-left: -14px;
+  transition: width .16s ease, opacity .14s ease, margin-left .16s ease;
 }
-.dl-row:hover .dl-more { opacity: 1; }
-.dl-more:hover { background: var(--rail-hover-bg); }
+.dl-row:hover .dl-actions, .dl-actions.has-sel { width: 64px; opacity: 1; margin-left: 0; }
+.dl-more {
+  flex: 0 0 auto; width: 30px; height: 30px; border: 0; background: transparent;
+  cursor: pointer; font-size: 18px; line-height: 1; color: var(--rail-sub);
+  border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  transition: background .12s ease, color .12s ease;
+}
+.dl-more:hover { background: var(--rail-hover-bg); color: var(--rail-text); }
 
 .dl-empty { padding: 56px 12px; text-align: center; color: var(--rail-sub); font-size: 14px; }
 .dl-more-hint { padding: 14px; text-align: center; color: var(--rail-sub); font-size: 12px; }
@@ -671,7 +681,9 @@ body.cbx-local[data-hub-theme="light"] .cvr-card-light { display: block; }
 /* PDF·텍스트 인앱 미리보기 오버레이 */
 .dl-pv {
   position: fixed; inset: 0; z-index: 1200;
-  background: rgba(0, 0, 0, 0.55);
+  /* 🔵 2026-06-23 풀스크린 문서 뷰어 = 딤 백드롭(rgba 검정) 불필요. 창>본문 폭일 때 _우측 빈 영역_ 이
+     검게 드러나던 것 → 테마 배경(라이트=흰색/다크=#0f0f0f)으로 채워 자연스럽게. */
+  background: var(--rail-bg);
   display: flex; flex-direction: column;
 }
 /* 🆕 2026-06-21 문서 풀스크린 _탭_ — 여러 문서를 띄워놓고 왔다갔다 비교(브라우저식).
@@ -1237,10 +1249,10 @@ body[data-hub-theme="light"] ::-webkit-scrollbar-thumb:hover {
   flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 8px;
   background: transparent; cursor: pointer; color: var(--rail-sub);
   display: flex; align-items: center; justify-content: center;
-  transition: background .12s ease, color .12s ease;
+  transition: background .12s ease, color .12s ease;   /* 표시/숨김은 .dl-actions 래퍼가 담당(접기/펼치기) */
 }
 .dl-cart:hover { background: var(--rail-hover-bg); color: var(--rail-text); }
-.dl-cart.in { background: transparent; color: var(--dl-accent, #5558D9); }  /* 선택 = 블루베리 채운 사각+체크 */
+.dl-cart.in { background: transparent; color: var(--dl-accent, #5558D9); }  /* 선택 = 블루베리 체크(래퍼 has-sel 로 계속 표시) */
 .dl-cart.in svg { filter: drop-shadow(0 0 5px var(--dl-glow, rgba(99,104,210,0.32))); }  /* Superhuman 글로우 */
 
 /* ── 🔗 공유박스 메뉴 (박스 카드 목록) — 2026-06-02 칸3 ── */

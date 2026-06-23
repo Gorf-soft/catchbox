@@ -836,6 +836,14 @@ function _applyTitlebar(isDark) {
 // 테마 적용 = body 속성 + 영속 + OS 타이틀바까지 한 번에.
 function _applyTheme(theme) {            // 'dark' | 'light'
   document.body.dataset.hubTheme = theme;
+  // 🔵 2026-06-23 뷰포트(문서) 스크롤바가 index.html 의 color-scheme:dark 탓에 _라이트에서도 검정_ 으로
+  //   뜨던 것 fix. 자손 ::-webkit-scrollbar(흰 트랙)와 달리 _뷰포트 스크롤바_ 는 루트 color-scheme 을 따름.
+  //   + html/body 하드코딩 배경(#000)도 테마 따라가게 → 콘텐츠 미커버 우측 빈영역이 검게 보이던 것 해결.
+  try {
+    const _lt = (theme === "light");
+    document.documentElement.style.colorScheme = _lt ? "light" : "dark";
+    document.documentElement.style.background = _lt ? "#ffffff" : "#000000";
+  } catch (_) {}
   localStorage.setItem(THEME_KEY, theme);
   _applyTitlebar(theme !== "light");
   // 채팅 iframe(tray-view) 도 같은 테마로 동기화 (마운트 중일 때만 효과). (2026-06-02)
@@ -1179,6 +1187,11 @@ export function installLocalShell() {
     } catch (_) { _savedTheme = "dark"; }
   }
   document.body.dataset.hubTheme = _savedTheme;
+  try {   // 🔵 2026-06-23 뷰포트 스크롤바 + html/body 배경 라이트=흰색(초기 부팅)
+    const _lt0 = (_savedTheme === "light");
+    document.documentElement.style.colorScheme = _lt0 ? "light" : "dark";
+    document.documentElement.style.background = _lt0 ? "#ffffff" : "#000000";
+  } catch (_) {}
   _applyTitlebar(_savedTheme !== "light");   // OS 타이틀바도 초기 동기화
   document.body.classList.toggle("cbx-rail-collapsed",
     localStorage.getItem(COLLAPSE_KEY) === "1");

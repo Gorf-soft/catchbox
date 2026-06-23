@@ -28,6 +28,9 @@ shareCart.subscribe(() => {
     const inn = !!(id && shareCart.has(id));
     btn.classList.toggle("in", inn);
     btn.innerHTML = inn ? CHECK_SVG : FWD_SVG;
+    // 🔵 2026-06-23 선택된 행은 액션 래퍼 계속 펼침(hover 아니어도 체크 보이게)
+    const act = btn.closest(".dl-actions");
+    if (act) act.classList.toggle("has-sel", inn);
   });
 });
 
@@ -230,8 +233,10 @@ function _rowHtml(it) {
       </span>
       <span class="dl-date">${_fmtDate(it.takenAt || it.addedAt)}</span>
       <span class="dl-size">${_fmtBytes(it.size)}</span>
-      <button class="dl-cart${shareCart.has(it.id) ? " in" : ""}" data-act="cart" aria-label="담기" title="공유박스에 담기 (전달)">${shareCart.has(it.id) ? CHECK_SVG : FWD_SVG}</button>
-      <button class="dl-more" data-act="more" aria-label="더보기">⋯</button>
+      <span class="dl-actions${shareCart.has(it.id) ? " has-sel" : ""}">
+        <button class="dl-cart${shareCart.has(it.id) ? " in" : ""}" data-act="cart" aria-label="담기" title="공유박스에 담기 (전달)">${shareCart.has(it.id) ? CHECK_SVG : FWD_SVG}</button>
+        <button class="dl-more" data-act="more" aria-label="더보기">⋯</button>
+      </span>
     </div>`;
 }
 
