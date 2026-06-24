@@ -301,6 +301,12 @@ export default {
       const token = (url.searchParams.get('ct') || '').replace(/[^A-Za-z0-9\-]/g, '').slice(0, 40);
       const obj = await env.STUB.get('CatchBox_Setup.exe');
       if (!obj) return new Response('stub not found', { status: 404 });
+      // 🆕 완료 다운로드 카운트(비차단) — 실제 파일 서빙 = 버튼클릭(intent)과 구분.
+      //   NAS 에서 DISTINCT token 으로 세므로 range/재요청 중복 안 됨. NAS 다운타임에도 다운로드 안 끊김.
+      if (token) ctx.waitUntil(fetch('https://police.synology.me:8443/track/download_served', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      }).catch(() => {}));
       const fname = token ? `CatchBox_Setup_${token}.exe` : 'CatchBox_Setup.exe';
       return new Response(obj.body, {
         headers: {

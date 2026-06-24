@@ -40,6 +40,7 @@
   <meta name="twitter:title" content="폰 용량 부족, 1분 만에 해결 — 캐치박스">
   <meta name="twitter:description" content="케이블 없이, 앱 설치 없이 PC로 사진 1초당 100장씩 쾌속 전송! 비싼 클라우드 결제하지 말고 무료로 해결하세요.">
   <meta name="twitter:image" content="https://catchbox.co.kr/og-homepage.png?v=20260611">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -213,6 +214,22 @@
       padding: 12px; box-shadow: 0 26px 64px rgba(15, 23, 42, .14);
     }
     .shot img { width: 100%; display: block; border-radius: 12px; border: 1px solid var(--border); }
+    /* 🔵 인포그래픽(캡처 대신 그래픽 설명) — Signal/Opera 식 소프트 패널 + 흰 카드 */
+    .ig-shot {
+      border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+      display: grid; place-items: center; padding: clamp(18px, 2.4vw, 34px);
+      background:
+        radial-gradient(120% 100% at 0% 0%, rgba(85,88,217,.10), transparent 55%),
+        linear-gradient(150deg, #eef0f6, #e9ecf4 60%, #e7e6f2);
+    }
+    .ig-shot svg { width: 100%; height: auto; max-height: 100%; }
+    .ig-shot.wide { aspect-ratio: 16 / 6.4; }
+    .ig-shot.tall { aspect-ratio: 4 / 3; }
+    .ig-card { fill: #fff; } .ig-shadow { fill: rgba(18,16,25,.07); }
+    .ig-line { stroke: #c9d2dc; stroke-width: 2; fill: none; }
+    .ig-ink { fill: #252836; } .ig-muted { fill: #6B7280; }
+    .ig-primary { fill: var(--primary); } .ig-accent { fill: var(--accent); }
+    .ig-label { font-weight: 800; } .ig-sub { font-weight: 600; }
     .shot-badge {
       position: absolute; top: -16px; right: 10px; z-index: 3;
       padding: 11px 16px; border-radius: 13px; background: var(--dark);
@@ -370,9 +387,37 @@
     <!-- 상단 CTA+영상 바로 밑 — 큰 본문 사진 (PC 화면) -->
     <section class="hero-shot-section" aria-label="캐치박스 PC 화면 미리보기">
       <div class="wrap">
-        <div class="shot">
-          <!-- [이미지 넣기] 사진 갤러리 큰 화면 -->
-          <img src="assets/photos-shot.png" alt="캐치박스 사진 갤러리 — 원본 화질 큰 화면 감상">
+        <div class="ig-shot wide" role="img" aria-label="날짜별로 자동 정리된 사진 갤러리와 연도 스크러버 그림">
+          <svg viewBox="0 0 800 320" xmlns="http://www.w3.org/2000/svg">
+            <!-- 사이드바 -->
+            <rect class="ig-card" x="24" y="24" width="150" height="272" rx="14"/>
+            <rect class="ig-primary" x="44" y="48" width="14" height="14" rx="4"/>
+            <rect class="ig-muted" x="68" y="50" width="78" height="9" rx="4" opacity=".5"/>
+            <g fill="#c9d2dc"><rect x="44" y="84" width="14" height="14" rx="4"/><rect x="44" y="116" width="14" height="14" rx="4"/><rect x="44" y="148" width="14" height="14" rx="4"/></g>
+            <g fill="#dde3ec"><rect x="68" y="86" width="64" height="9" rx="4"/><rect x="68" y="118" width="58" height="9" rx="4"/><rect x="68" y="150" width="70" height="9" rx="4"/></g>
+            <!-- 갤러리 -->
+            <text class="ig-sub ig-muted" x="200" y="52" font-size="14">2026 · 5월</text>
+            <g>
+              <rect class="ig-card" x="200" y="64" width="80" height="80" rx="10"/><rect x="208" y="72" width="64" height="64" rx="6" fill="#c7d4e2"/>
+              <rect class="ig-card" x="292" y="64" width="80" height="80" rx="10"/><rect x="300" y="72" width="64" height="64" rx="6" fill="#d4cdf0"/>
+              <rect class="ig-card" x="384" y="64" width="80" height="80" rx="10"/><rect x="392" y="72" width="64" height="64" rx="6" fill="#cfe0d6"/>
+              <rect class="ig-card" x="476" y="64" width="80" height="80" rx="10"/><rect x="484" y="72" width="64" height="64" rx="6" fill="#d7dee8"/>
+            </g>
+            <text class="ig-sub ig-muted" x="200" y="184" font-size="14">2026 · 4월</text>
+            <g>
+              <rect class="ig-card" x="200" y="196" width="80" height="80" rx="10"/><rect x="208" y="204" width="64" height="64" rx="6" fill="#d4cdf0"/>
+              <rect class="ig-card" x="292" y="196" width="80" height="80" rx="10"/><rect x="300" y="204" width="64" height="64" rx="6" fill="#cfe0d6"/>
+              <rect class="ig-card" x="384" y="196" width="80" height="80" rx="10"/><rect x="392" y="204" width="64" height="64" rx="6" fill="#c7d4e2"/>
+              <rect class="ig-card" x="476" y="196" width="80" height="80" rx="10"/><rect x="484" y="204" width="64" height="64" rx="6" fill="#d4cdf0"/>
+            </g>
+            <!-- 연도 스크러버 -->
+            <rect class="ig-card" x="596" y="24" width="180" height="272" rx="14"/>
+            <line x1="620" y1="56" x2="620" y2="264" class="ig-line"/>
+            <circle cx="620" cy="80" r="7" class="ig-primary"/>
+            <text class="ig-label ig-ink" x="638" y="85" font-size="15">2026</text>
+            <g fill="#c9d2dc"><circle cx="620" cy="128" r="5"/><circle cx="620" cy="176" r="5"/><circle cx="620" cy="224" r="5"/></g>
+            <g class="ig-muted" font-size="14" fill="#9aa3b2"><text x="636" y="133">2025</text><text x="636" y="181">2024</text><text x="636" y="229">2023</text></g>
+          </svg>
         </div>
       </div>
     </section>
@@ -388,7 +433,35 @@
         <div class="zz">
           <div class="zz-row">
             <div class="zz-media">
-              <div class="shot"><!-- [이미지 넣기] 날짜별 타임라인 --><img src="assets/photos-1.png" alt="촬영일 기준 자동 타임라인" loading="lazy"></div>
+              <div class="ig-shot tall" role="img" aria-label="흩어진 사진이 날짜와 장소 폴더로 자동 분류되는 그림">
+                <svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg">
+                  <!-- 흩어진 사진 -->
+                  <g>
+                    <g transform="rotate(-12 70 56)"><rect class="ig-shadow" x="42" y="32" width="56" height="52" rx="7"/><rect class="ig-card" x="40" y="30" width="56" height="52" rx="7"/><rect x="46" y="36" width="44" height="40" rx="4" fill="#c7d4e2"/></g>
+                    <g transform="rotate(8 196 50)"><rect class="ig-shadow" x="170" y="26" width="56" height="52" rx="7"/><rect class="ig-card" x="168" y="24" width="56" height="52" rx="7"/><rect x="174" y="30" width="44" height="40" rx="4" fill="#d4cdf0"/></g>
+                    <g transform="rotate(-6 320 58)"><rect class="ig-shadow" x="294" y="34" width="56" height="52" rx="7"/><rect class="ig-card" x="292" y="32" width="56" height="52" rx="7"/><rect x="298" y="38" width="44" height="40" rx="4" fill="#cfe0d6"/></g>
+                  </g>
+                  <!-- 분류 화살표 -->
+                  <g fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round" opacity=".55">
+                    <path d="M110 110 130 150"/><path d="M200 104 200 150"/><path d="M290 110 270 150"/>
+                  </g>
+                  <!-- 날짜/장소 트레이 -->
+                  <g>
+                    <rect class="ig-shadow" x="46" y="166" width="138" height="104" rx="14"/>
+                    <rect class="ig-card" x="42" y="162" width="138" height="104" rx="14"/>
+                    <rect class="ig-primary" x="42" y="162" width="138" height="34" rx="14"/><rect class="ig-primary" x="42" y="182" width="138" height="14"/>
+                    <text class="ig-label" x="64" y="185" font-size="15" fill="#fff">📅 날짜</text>
+                    <g fill="#dce2ea"><rect x="58" y="210" width="48" height="44" rx="6"/><rect x="116" y="210" width="48" height="44" rx="6"/></g>
+                  </g>
+                  <g>
+                    <rect class="ig-shadow" x="220" y="166" width="138" height="104" rx="14"/>
+                    <rect class="ig-card" x="216" y="162" width="138" height="104" rx="14"/>
+                    <rect class="ig-accent" x="216" y="162" width="138" height="34" rx="14"/><rect class="ig-accent" x="216" y="182" width="138" height="14"/>
+                    <text class="ig-label" x="238" y="185" font-size="15" fill="#fff">📍 장소</text>
+                    <g fill="#dce2ea"><rect x="232" y="210" width="48" height="44" rx="6"/><rect x="290" y="210" width="48" height="44" rx="6"/></g>
+                  </g>
+                </svg>
+              </div>
             </div>
             <div class="zz-text">
               <div class="zz-step">자동 정리</div>
@@ -399,7 +472,30 @@
 
           <div class="zz-row alt">
             <div class="zz-media">
-              <div class="shot"><!-- [이미지 넣기] 추억/하이라이트 카드 --><img src="assets/photos-2.png" alt="몇 년 전 오늘 등 추억 카드" loading="lazy"></div>
+              <div class="ig-shot tall" role="img" aria-label="몇 년 전 오늘 사진을 모아 보여주는 추억 카드 그림">
+                <svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg">
+                  <!-- 뒤 카드 -->
+                  <g transform="rotate(-7 200 150)"><rect class="ig-shadow" x="92" y="56" width="220" height="150" rx="16"/><rect class="ig-card" x="88" y="52" width="220" height="150" rx="16"/></g>
+                  <!-- 메인 추억 카드 -->
+                  <rect class="ig-shadow" x="76" y="74" width="248" height="168" rx="18"/>
+                  <rect class="ig-card" x="72" y="70" width="248" height="168" rx="18"/>
+                  <rect x="72" y="70" width="248" height="104" rx="18" fill="#7a86f0"/>
+                  <rect x="72" y="140" width="248" height="34" fill="#7a86f0"/>
+                  <!-- 사진 느낌 산/해 -->
+                  <circle cx="128" cy="108" r="14" fill="#fff" opacity=".85"/>
+                  <path d="M72 168l54-44 34 30 28-22 60 50z" fill="#fff" opacity=".55"/>
+                  <!-- 라벨 -->
+                  <rect class="ig-accent" x="92" y="190" width="118" height="30" rx="15"/>
+                  <text class="ig-label" x="151" y="210" font-size="15" fill="#fff" text-anchor="middle">3년 전 오늘</text>
+                  <circle cx="288" cy="205" r="7" class="ig-primary"/>
+                  <!-- 캘린더 플래시백 아이콘 -->
+                  <g transform="translate(286 96)">
+                    <rect class="ig-card" x="-4" y="-4" width="44" height="44" rx="8"/>
+                    <rect class="ig-accent" x="-4" y="-4" width="44" height="14" rx="8"/><rect class="ig-accent" x="-4" y="2" width="44" height="8"/>
+                    <text class="ig-label ig-ink" x="18" y="30" font-size="16" text-anchor="middle">↺</text>
+                  </g>
+                </svg>
+              </div>
             </div>
             <div class="zz-text">
               <div class="zz-step">추억 회상</div>
@@ -410,7 +506,42 @@
 
           <div class="zz-row">
             <div class="zz-media">
-              <div class="shot"><!-- [이미지 넣기] 원본 풀스크린 감상 --><img src="assets/photos-3.png" alt="원본 화질 풀스크린 감상" loading="lazy"></div>
+              <div class="ig-shot tall" role="img" aria-label="압축 없는 원본 화질, 용량 무제한, 외장하드 빼도 오프라인 감상 그림">
+                <svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg">
+                  <!-- 원본 vs 압축 비교 -->
+                  <g>
+                    <rect class="ig-shadow" x="40" y="40" width="150" height="120" rx="12"/>
+                    <rect class="ig-card" x="36" y="36" width="150" height="120" rx="12"/>
+                    <circle cx="74" cy="78" r="13" fill="#ffd27a"/>
+                    <path d="M48 146l34-32 22 18 18-14 38 28z" fill="#9bb3cf"/>
+                    <rect class="ig-primary" x="36" y="126" width="150" height="30" rx="0"/>
+                    <text class="ig-label" x="111" y="146" font-size="14" fill="#fff" text-anchor="middle">원본 100%</text>
+                  </g>
+                  <g opacity=".8">
+                    <rect class="ig-shadow" x="214" y="40" width="150" height="120" rx="12"/>
+                    <rect class="ig-card" x="210" y="36" width="150" height="120" rx="12"/>
+                    <g filter="url(#blur)"><circle cx="248" cy="78" r="13" fill="#e7cf9e"/><path d="M222 146l34-32 22 18 18-14 38 28z" fill="#b9c4d2"/></g>
+                    <rect x="210" y="126" width="150" height="30" fill="#9aa3b2"/>
+                    <text class="ig-label" x="285" y="146" font-size="14" fill="#fff" text-anchor="middle">압축·화질↓</text>
+                    <line x1="226" y1="52" x2="348" y2="144" stroke="#ec5b62" stroke-width="4" stroke-linecap="round"/>
+                  </g>
+                  <defs><filter id="blur"><feGaussianBlur stdDeviation="2.4"/></filter></defs>
+                  <!-- 무제한 / 오프라인 배지 -->
+                  <g>
+                    <rect class="ig-card" x="40" y="196" width="150" height="72" rx="14"/>
+                    <text class="ig-primary" x="115" y="238" font-size="40" font-weight="900" text-anchor="middle">∞</text>
+                    <text class="ig-sub ig-muted" x="115" y="258" font-size="13" text-anchor="middle">용량 무제한</text>
+                  </g>
+                  <g>
+                    <rect class="ig-card" x="214" y="196" width="150" height="72" rx="14"/>
+                    <g transform="translate(289 222)" stroke="var(--primary)" stroke-width="3.4" fill="none" stroke-linecap="round">
+                      <path d="M-9 0a9 9 0 0 1 18 0"/><path d="M-15 -6a15 15 0 0 1 30 0" opacity=".5"/><circle cx="0" cy="6" r="2.5" fill="var(--primary)" stroke="none"/>
+                      <line x1="-16" y1="-14" x2="16" y2="16" stroke="#ec5b62"/>
+                    </g>
+                    <text class="ig-sub ig-muted" x="289" y="258" font-size="13" text-anchor="middle">오프라인도 감상</text>
+                  </g>
+                </svg>
+              </div>
             </div>
             <div class="zz-text">
               <div class="zz-step">원본 무제한</div>
@@ -510,8 +641,8 @@
       <div>사업자등록번호: 513-15-62961 | 대표자: 한성욱</div>
       <div>소재지: 서울시 강동구 고덕로 266 고덕역대명벨리온 1432호</div>
       <nav class="footer-links" aria-label="푸터 링크">
-        <a href="/terms.html">이용약관</a>
-        <a href="/privacy.html">개인정보처리방침</a>
+        <a href="/terms">이용약관</a>
+        <a href="/privacy">개인정보처리방침</a>
         <a href="https://cafe.naver.com/catchbox" target="_blank" rel="noopener">공식 카페</a>
       </nav>
       <div>© 2010~2026 Hanmacro. All rights reserved.</div>
@@ -544,6 +675,7 @@
     document.querySelectorAll('a[data-conversion^="download"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         gtag('event', 'conversion', { 'send_to': 'AW-18229930676/8MRlCKLI67wcELTV2vRD' });
+      if (window.wcs && typeof wcs_do==='function') { try{ wcs_do({cnv: wcs.cnv("4","0")}); }catch(e){} }   // 네이버 전환(다운로드)
       });
     });
   </script>

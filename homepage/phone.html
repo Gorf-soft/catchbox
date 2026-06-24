@@ -40,6 +40,7 @@
   <meta name="twitter:title" content="폰 용량 부족, 1분 만에 해결 — 캐치박스">
   <meta name="twitter:description" content="케이블 없이, 앱 설치 없이 PC로 사진 1초당 100장씩 쾌속 전송! 비싼 클라우드 결제하지 말고 무료로 해결하세요.">
   <meta name="twitter:image" content="https://catchbox.co.kr/og-homepage.png?v=20260611">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -236,6 +237,15 @@
       background: #000; box-shadow: 0 26px 56px rgba(17, 24, 39, .24);
     }
     .zz-phone img { width: 100%; display: block; }
+    /* 🔵 화면 UI 인포그래픽(캡처 대신 그래픽) — 폰/ PC 프레임 안에 그린다 */
+    .shot svg { width: 100%; height: auto; display: block; border-radius: 12px; }
+    .zz-phone svg { width: 100%; height: auto; display: block; }
+    .scr { fill: #f3f5f9; }
+    .ig-card { fill: #fff; } .ig-shadow { fill: rgba(18,16,25,.06); }
+    .ig-line { stroke: #d3dae3; stroke-width: 2; fill: none; }
+    .ig-ink { fill: #252836; } .ig-muted { fill: #8a93a3; }
+    .ig-primary { fill: var(--primary); } .ig-accent { fill: var(--accent); }
+    .ig-label { font-weight: 800; } .ig-sub { font-weight: 600; }
 
     /* ── Speed ── */
     .speed-section { background: var(--dark); color: #fff; }
@@ -373,8 +383,43 @@
     <!-- 상단 CTA+영상 바로 밑 — 큰 본문 사진 (PC 화면) -->
     <section class="hero-shot-section" aria-label="캐치박스 PC 화면 미리보기">
       <div class="wrap">
-        <div class="shot">
-          <img src="assets/main-hero.png" alt="캐치박스 PC 화면 — 폰 사진 가져오기 QR 코드">
+        <div class="shot" role="img" aria-label="PC 캐치박스 가져오기 화면 — 같은 와이파이에서 폰으로 QR을 스캔하는 그림">
+          <svg viewBox="0 0 800 460" xmlns="http://www.w3.org/2000/svg">
+            <rect class="scr" x="0" y="0" width="800" height="460" rx="12"/>
+            <!-- 사이드바 -->
+            <rect class="ig-card" x="20" y="20" width="170" height="420" rx="12"/>
+            <rect class="ig-primary" x="42" y="44" width="16" height="16" rx="5"/>
+            <rect class="ig-muted" x="68" y="46" width="92" height="10" rx="5" opacity=".4"/>
+            <g fill="#cdd5df"><rect x="42" y="86" width="16" height="16" rx="5"/><rect x="42" y="122" width="16" height="16" rx="5"/><rect x="42" y="158" width="16" height="16" rx="5"/></g>
+            <g fill="#dde3ec"><rect x="68" y="88" width="80" height="10" rx="5"/><rect x="68" y="124" width="68" height="10" rx="5"/><rect x="68" y="160" width="74" height="10" rx="5"/></g>
+            <!-- 메인: QR 카드 -->
+            <rect class="ig-card" x="220" y="56" width="360" height="350" rx="18"/>
+            <text class="ig-label ig-ink" x="400" y="104" font-size="22" text-anchor="middle">폰으로 QR을 스캔하세요</text>
+            <rect x="312" y="130" width="176" height="176" rx="14" fill="#fff" stroke="#e4e9f0" stroke-width="2"/>
+            <g fill="var(--ink, #1b2030)">
+              <rect x="330" y="148" width="40" height="40"/><rect x="430" y="148" width="40" height="40"/><rect x="330" y="248" width="40" height="40"/>
+              <rect x="342" y="160" width="16" height="16" fill="#fff"/><rect x="442" y="160" width="16" height="16" fill="#fff"/><rect x="342" y="260" width="16" height="16" fill="#fff"/>
+              <rect x="388" y="148" width="12" height="12"/><rect x="408" y="166" width="12" height="12"/><rect x="388" y="196" width="12" height="12"/><rect x="430" y="210" width="12" height="12"/>
+              <rect x="388" y="248" width="12" height="12"/><rect x="412" y="260" width="14" height="14"/><rect x="442" y="248" width="12" height="12"/><rect x="442" y="284" width="12" height="12"/><rect x="410" y="288" width="12" height="12"/>
+            </g>
+            <rect class="ig-accent" x="300" y="334" width="200" height="44" rx="22"/>
+            <text class="ig-label" x="400" y="362" font-size="17" fill="#fff" text-anchor="middle">같은 Wi-Fi · 앱 설치 없음</text>
+            <!-- 폰이 연결되는 모습 -->
+            <g transform="translate(636 150)">
+              <rect class="ig-shadow" x="4" y="4" width="120" height="216" rx="22"/>
+              <rect class="ig-card" x="0" y="0" width="120" height="216" rx="22"/>
+              <rect x="12" y="16" width="96" height="160" rx="8" fill="#e7ecf3"/>
+              <circle cx="60" cy="196" r="9" fill="#e0e6ee"/>
+              <!-- 카메라 스캔 프레임 -->
+              <g stroke="var(--primary)" stroke-width="4" fill="none" stroke-linecap="round">
+                <path d="M28 52v-10h10"/><path d="M82 42h10v10"/><path d="M92 130v10h-10"/><path d="M38 140h-10v-10"/>
+              </g>
+              <rect x="40" y="64" width="40" height="40" fill="#cdd5df"/>
+            </g>
+            <g fill="none" stroke="var(--primary)" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="2 9" opacity=".7">
+              <path d="M500 232 H636"/>
+            </g>
+          </svg>
         </div>
       </div>
     </section>
@@ -390,7 +435,31 @@
         <div class="zz">
           <div class="zz-row">
             <div class="zz-media">
-              <div class="zz-phone"><img src="assets/Step1.jpg" alt="폰에서 캐치박스 보내기 화면이 열린 모습" loading="lazy"></div>
+              <div class="zz-phone" role="img" aria-label="폰 카메라로 PC 화면의 QR을 스캔하는 그림">
+                <svg viewBox="0 0 270 564" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="0" y="0" width="270" height="564" fill="#15181f"/>
+                  <!-- 카메라 뷰파인더 -->
+                  <text x="135" y="64" font-size="18" class="ig-label" fill="#fff" text-anchor="middle">QR 스캔</text>
+                  <!-- QR 타겟 -->
+                  <rect x="55" y="150" width="160" height="160" rx="10" fill="#fff"/>
+                  <g fill="#15181f">
+                    <rect x="73" y="168" width="40" height="40"/><rect x="157" y="168" width="40" height="40"/><rect x="73" y="252" width="40" height="40"/>
+                    <rect x="85" y="180" width="16" height="16" fill="#fff"/><rect x="169" y="180" width="16" height="16" fill="#fff"/><rect x="85" y="264" width="16" height="16" fill="#fff"/>
+                    <rect x="125" y="168" width="14" height="14"/><rect x="145" y="188" width="14" height="14"/><rect x="125" y="216" width="14" height="14"/><rect x="165" y="230" width="14" height="14"/>
+                    <rect x="125" y="252" width="14" height="14"/><rect x="149" y="266" width="16" height="16"/><rect x="173" y="252" width="14" height="14"/><rect x="173" y="288" width="14" height="14"/>
+                  </g>
+                  <!-- 스캔 코너 브래킷 -->
+                  <g stroke="var(--primary)" stroke-width="6" fill="none" stroke-linecap="round">
+                    <path d="M44 178v-22h22"/><path d="M204 156h22v22"/><path d="M226 282v22h-22"/><path d="M66 304h-22v-22"/>
+                  </g>
+                  <!-- 스캔 라인 -->
+                  <rect x="55" y="226" width="160" height="4" rx="2" fill="var(--accent)" opacity=".9"/>
+                  <!-- 하단 안내 -->
+                  <rect x="40" y="392" width="190" height="44" rx="12" fill="#23262f"/>
+                  <text x="135" y="419" font-size="14" class="ig-sub" fill="#cfd5de" text-anchor="middle">보내기 화면이 열려요</text>
+                  <text x="135" y="470" font-size="13" class="ig-sub" fill="#7d8492" text-anchor="middle">앱 설치 · 로그인 없음</text>
+                </svg>
+              </div>
             </div>
             <div class="zz-text">
               <div class="zz-step">STEP 1</div>
@@ -401,7 +470,35 @@
 
           <div class="zz-row alt">
             <div class="zz-media">
-              <div class="zz-phone"><img src="assets/Step2.jpg" alt="사진 폴더를 통째로 선택하는 모습" loading="lazy"></div>
+              <div class="zz-phone" role="img" aria-label="폰에서 사진 폴더를 통째로 선택해 업로드하는 그림">
+                <svg viewBox="0 0 270 564" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="0" y="0" width="270" height="564" fill="#fff"/>
+                  <!-- 상단바 -->
+                  <rect x="0" y="0" width="270" height="76" fill="var(--primary)"/>
+                  <text x="24" y="48" font-size="18" class="ig-label" fill="#fff">전체 선택</text>
+                  <circle cx="238" cy="42" r="14" fill="#fff"/><path d="M231 42l5 5 9-10" stroke="var(--primary)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                  <!-- 사진 격자 (모두 선택됨) -->
+                  <g>
+                    <!-- helper: 각 셀 + 체크 -->
+                    <g>
+                      <rect x="20" y="96" width="68" height="68" rx="8" fill="#c7d4e2"/><rect x="101" y="96" width="68" height="68" rx="8" fill="#d4cdf0"/><rect x="182" y="96" width="68" height="68" rx="8" fill="#cfe0d6"/>
+                      <rect x="20" y="176" width="68" height="68" rx="8" fill="#d7dee8"/><rect x="101" y="176" width="68" height="68" rx="8" fill="#c7d4e2"/><rect x="182" y="176" width="68" height="68" rx="8" fill="#d4cdf0"/>
+                      <rect x="20" y="256" width="68" height="68" rx="8" fill="#cfe0d6"/><rect x="101" y="256" width="68" height="68" rx="8" fill="#d7dee8"/><rect x="182" y="256" width="68" height="68" rx="8" fill="#c7d4e2"/>
+                      <rect x="20" y="336" width="68" height="68" rx="8" fill="#d4cdf0"/><rect x="101" y="336" width="68" height="68" rx="8" fill="#cfe0d6"/><rect x="182" y="336" width="68" height="68" rx="8" fill="#d7dee8"/>
+                    </g>
+                    <!-- 체크 배지 (우상단) -->
+                    <g>
+                      <g fill="var(--primary)"><circle cx="78" cy="106" r="9"/><circle cx="159" cy="106" r="9"/><circle cx="240" cy="106" r="9"/><circle cx="78" cy="186" r="9"/><circle cx="159" cy="186" r="9"/><circle cx="240" cy="186" r="9"/><circle cx="78" cy="266" r="9"/><circle cx="159" cy="266" r="9"/><circle cx="240" cy="266" r="9"/><circle cx="78" cy="346" r="9"/><circle cx="159" cy="346" r="9"/><circle cx="240" cy="346" r="9"/></g>
+                      <g stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M74 106l3 3 5-6"/><path d="M155 106l3 3 5-6"/><path d="M236 106l3 3 5-6"/><path d="M74 186l3 3 5-6"/><path d="M155 186l3 3 5-6"/><path d="M236 186l3 3 5-6"/><path d="M74 266l3 3 5-6"/><path d="M155 266l3 3 5-6"/><path d="M236 266l3 3 5-6"/><path d="M74 346l3 3 5-6"/><path d="M155 346l3 3 5-6"/><path d="M236 346l3 3 5-6"/>
+                      </g>
+                    </g>
+                  </g>
+                  <!-- 업로드 버튼 -->
+                  <rect x="20" y="440" width="230" height="58" rx="14" fill="var(--accent)"/>
+                  <text x="135" y="476" font-size="18" class="ig-label" fill="#fff" text-anchor="middle">사진 2,418장 업로드 ↑</text>
+                </svg>
+              </div>
             </div>
             <div class="zz-text">
               <div class="zz-step">STEP 2</div>
@@ -412,7 +509,36 @@
 
           <div class="zz-row">
             <div class="zz-media">
-              <div class="shot"><img src="assets/Step3.jpg" alt="PC 캐치박스에 사진이 가득 도착한 화면" loading="lazy"></div>
+              <div class="shot" role="img" aria-label="PC 캐치박스에 사진이 도착해 자동으로 앨범이 만들어진 화면">
+                <svg viewBox="0 0 800 460" xmlns="http://www.w3.org/2000/svg">
+                  <rect class="scr" x="0" y="0" width="800" height="460" rx="12"/>
+                  <!-- 사이드바 -->
+                  <rect class="ig-card" x="20" y="20" width="160" height="420" rx="12"/>
+                  <g fill="#cdd5df"><rect x="40" y="44" width="16" height="16" rx="5"/><rect x="40" y="80" width="16" height="16" rx="5"/><rect x="40" y="116" width="16" height="16" rx="5"/></g>
+                  <g fill="#dde3ec"><rect x="66" y="46" width="84" height="10" rx="5"/><rect x="66" y="82" width="70" height="10" rx="5"/><rect x="66" y="118" width="76" height="10" rx="5"/></g>
+                  <!-- 헤더: 새 앨범 -->
+                  <text class="ig-label ig-ink" x="210" y="58" font-size="22">2026년 5월 · 새 앨범</text>
+                  <rect class="ig-primary" x="600" y="38" width="172" height="34" rx="17"/>
+                  <text class="ig-label" x="686" y="61" font-size="14" fill="#fff" text-anchor="middle">방금 도착 · 318장</text>
+                  <!-- 사진 격자 -->
+                  <g>
+                    <rect class="ig-card" x="210" y="88" width="132" height="100" rx="10"/><rect x="218" y="96" width="116" height="84" rx="6" fill="#c7d4e2"/>
+                    <rect class="ig-card" x="354" y="88" width="132" height="100" rx="10"/><rect x="362" y="96" width="116" height="84" rx="6" fill="#d4cdf0"/>
+                    <rect class="ig-card" x="498" y="88" width="132" height="100" rx="10"/><rect x="506" y="96" width="116" height="84" rx="6" fill="#cfe0d6"/>
+                    <rect class="ig-card" x="642" y="88" width="130" height="100" rx="10"/><rect x="650" y="96" width="114" height="84" rx="6" fill="#d7dee8"/>
+                    <rect class="ig-card" x="210" y="200" width="132" height="100" rx="10"/><rect x="218" y="208" width="116" height="84" rx="6" fill="#d4cdf0"/>
+                    <rect class="ig-card" x="354" y="200" width="132" height="100" rx="10"/><rect x="362" y="208" width="116" height="84" rx="6" fill="#cfe0d6"/>
+                    <rect class="ig-card" x="498" y="200" width="132" height="100" rx="10"/><rect x="506" y="208" width="116" height="84" rx="6" fill="#c7d4e2"/>
+                    <rect class="ig-card" x="642" y="200" width="130" height="100" rx="10"/><rect x="650" y="208" width="114" height="84" rx="6" fill="#d4cdf0"/>
+                    <rect class="ig-card" x="210" y="312" width="132" height="100" rx="10"/><rect x="218" y="320" width="116" height="84" rx="6" fill="#cfe0d6"/>
+                    <rect class="ig-card" x="354" y="312" width="132" height="100" rx="10"/><rect x="362" y="320" width="116" height="84" rx="6" fill="#d7dee8"/>
+                    <rect class="ig-card" x="498" y="312" width="132" height="100" rx="10"/><rect x="506" y="320" width="116" height="84" rx="6" fill="#c7d4e2"/>
+                    <rect class="ig-card" x="642" y="312" width="130" height="100" rx="10"/><rect x="650" y="320" width="114" height="84" rx="6" fill="#d4cdf0"/>
+                  </g>
+                  <!-- 원본 배지 -->
+                  <g><rect class="ig-card" x="226" y="104" width="74" height="26" rx="13"/><text class="ig-sub ig-primary" x="263" y="122" font-size="13" text-anchor="middle">원본화질</text></g>
+                </svg>
+              </div>
             </div>
             <div class="zz-text">
               <div class="zz-step">STEP 3</div>
@@ -512,8 +638,8 @@
       <div>사업자등록번호: 513-15-62961 | 대표자: 한성욱</div>
       <div>소재지: 서울시 강동구 고덕로 266 고덕역대명벨리온 1432호</div>
       <nav class="footer-links" aria-label="푸터 링크">
-        <a href="/terms.html">이용약관</a>
-        <a href="/privacy.html">개인정보처리방침</a>
+        <a href="/terms">이용약관</a>
+        <a href="/privacy">개인정보처리방침</a>
         <a href="https://cafe.naver.com/catchbox" target="_blank" rel="noopener">공식 카페</a>
       </nav>
       <div>© 2010~2026 Hanmacro. All rights reserved.</div>
@@ -546,6 +672,7 @@
     document.querySelectorAll('a[data-conversion^="download"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         gtag('event', 'conversion', { 'send_to': 'AW-18229930676/8MRlCKLI67wcELTV2vRD' });
+      if (window.wcs && typeof wcs_do==='function') { try{ wcs_do({cnv: wcs.cnv("4","0")}); }catch(e){} }   // 네이버 전환(다운로드)
       });
     });
   </script>
